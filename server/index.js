@@ -24,6 +24,7 @@ import { projectsModule } from './projects.js';
 import { invoicesModule } from './invoices.js';
 import { jobFlowsModule, isJobRun } from './jobflows.js';
 import { inventoryModule } from './inventory.js';
+import { formsModule } from './forms.js';
 import { publicApiModule } from './publicapi.js';
 import { quickbooksModule } from './quickbooks.js';
 import { twoStepModule } from './twostep.js';
@@ -4152,6 +4153,7 @@ function applyAutomation(x, body, ws) {
       to: allow.has('to') ? cleanText(t.to, 40) || null : null,
       over: allow.has('over') && Number.isFinite(over) && over > 0 ? Math.round(over * 100) / 100 : null,
       direction: allow.has('direction') && ['in', 'out'].includes(t.direction) ? t.direction : null,
+      formId: allow.has('form') && t.formId && db.forms[t.formId]?.wsId === ws.id ? t.formId : null,
       // One step of a campaign, by name (2026-11-20): a saved campaign's next run has new steps with the same names.
       step: allow.has('step') ? cleanText(t.step, 200) || null : null,
     };
@@ -4326,7 +4328,7 @@ function autoVars(ctx, wsId) {
   return { task: ctx.task?.text, done: ctx.task ? (ctx.task.done ? 'yes' : 'no') : '', step: ctx.goal?.title, campaign: ctx.campaign?.name, contact: ctx.contact ? ctx.contact.name || ctx.contact.company || ctx.contact.email || ctx.contact.phone : '', file: ctx.file?.name,
     from: ctx.from, who: ctx.who, stage: ctx.stageLabel || (ctx.stage ? stageLabel(ctx.stage) : ''), outcome: ctx.outcome, document: ctx.document, note: ctx.note, date: ctx.date || teamDay(wsId),
     record: ctx.recordName, project: ctx.project?.name, list: ctx.list?.name, customer: ctx.customer, amount: ctx.amount != null ? '$' + Number(ctx.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '',
-    invoice: ctx.invoice, time: ctx.time, crew: ctx.crew, phone: ctx.phone, text: ctx.text, doc: ctx.doc, pin: ctx.pin, category: ctx.category, status: ctx.status, answer: ctx.answer, item: ctx.item, was: ctx.was, now: ctx.now, quotes: ctx.quotes != null ? String(ctx.quotes) : undefined, qty: ctx.qty, unit: ctx.unitName, place: ctx.place, supplier: ctx.supplier, repo: ctx.repo, branch: ctx.branch, url: ctx.url, version: ctx.version, app: ctx.app, error: ctx.error, booking: ctx.booking, metric: ctx.metric, value: ctx.value, target: ctx.target, period: ctx.period };
+    invoice: ctx.invoice, time: ctx.time, crew: ctx.crew, phone: ctx.phone, text: ctx.text, doc: ctx.doc, pin: ctx.pin, category: ctx.category, status: ctx.status, answer: ctx.answer, item: ctx.item, was: ctx.was, now: ctx.now, quotes: ctx.quotes != null ? String(ctx.quotes) : undefined, qty: ctx.qty, unit: ctx.unitName, place: ctx.place, supplier: ctx.supplier, repo: ctx.repo, branch: ctx.branch, url: ctx.url, version: ctx.version, app: ctx.app, error: ctx.error, booking: ctx.booking, metric: ctx.metric, value: ctx.value, target: ctx.target, period: ctx.period, form: ctx.form };
 }
 function autoMatches(t, ctx) {
   if (t.campaignId && ctx.campaign?.id !== t.campaignId && ctx.campaign?.parentId !== t.campaignId) return false;
@@ -4335,6 +4337,7 @@ function autoMatches(t, ctx) {
   if (t.to && !sameText(ctx.stageLabel, t.to)) return false;
   if (t.over != null && !(Number(ctx.amount) >= t.over)) return false;
   if (t.direction && ctx.direction !== t.direction) return false;
+  if (t.formId && ctx.formId !== t.formId) return false;
   if (t.stackId && ctx.file?.stackId !== t.stackId) return false;
   if (t.stage && !sameText(ctx.stage, t.stage)) return false;
   if (t.outcome && ctx.outcome !== t.outcome) return false;
@@ -4371,7 +4374,8 @@ function automate(wsId, kind, ctx = {}) {
     if (cx.record?.id && db.records[cx.record.id] && !PJ.seesRec(db.records[cx.record.id], x.memberId)) continue;
     if (priv) {
       const mine = (x.trigger.campaignId && x.trigger.campaignId === (cx.campaign?.parentId || cx.campaign?.id) && seesCampaign(x.trigger.campaignId, x.memberId))
-        || (x.trigger.projectId && x.trigger.projectId === cx.project?.id && PJ.sees(cx.project, x.memberId));
+        || (x.trigger.projectId && x.trigger.projectId === cx.project?.id && PJ.sees(cx.project, x.memberId))
+        || (x.trigger.formId && x.trigger.formId === cx.formId && !!cx.seenBy?.(x.memberId)); // a form sent in a chat its maker is in
       if (!mine) continue;
     }
     runAutomation(x, cx);
@@ -4778,7 +4782,7 @@ async function resumeSteps(x, ctx, stack, i, log) {
   return r;
 }
 // What a waiting run keeps: what it's about, by id, and the words as they were.
-const CTX_WORDS = ['metric', 'value', 'target', 'period', 'booking', 'app', 'error', 'repo', 'branch', 'url', 'version', 'answer', 'item', 'was', 'now', 'quotes', 'qty', 'unitName', 'place', 'supplier', 'who', 'whoId', 'from', 'stage', 'stageLabel', 'outcome', 'document', 'note', 'date', 'recordName', 'customer', 'amount', 'invoice', 'time', 'crew', 'phone', 'text', 'doc', 'pin', 'category', 'status', 'direction', 'private', 'ownersOnly'];
+const CTX_WORDS = ['form', 'formId', 'metric', 'value', 'target', 'period', 'booking', 'app', 'error', 'repo', 'branch', 'url', 'version', 'answer', 'item', 'was', 'now', 'quotes', 'qty', 'unitName', 'place', 'supplier', 'who', 'whoId', 'from', 'stage', 'stageLabel', 'outcome', 'document', 'note', 'date', 'recordName', 'customer', 'amount', 'invoice', 'time', 'crew', 'phone', 'text', 'doc', 'pin', 'category', 'status', 'direction', 'private', 'ownersOnly'];
 function ctxSnap(ctx) {
   const out = { ids: { task: ctx.task?.id, goal: ctx.goal?.id, campaign: ctx.campaign?.id, contact: ctx.contact?.id || null, contactName: ctx.contact && !ctx.contact.id ? ctx.contact.name || '' : null, file: ctx.file?.id, project: ctx.project?.id, list: ctx.list?.id, record: ctx.record?.id } };
   for (const k of CTX_WORDS) if (ctx[k] !== undefined && ctx[k] !== null) out[k] = ctx[k];
@@ -9212,6 +9216,7 @@ async function api(req, res, url) {
     const out = await STOCK.route(req, res, parts, auth, ws);
     if (out !== null) return;
   }
+  if (a === 'forms') return FORMS.route(req, res, parts, auth, ws);
   if (a === 'calendly' || a === 'calcom') return BOOK.route(req, res, parts, auth, ws);
   if (a === 'shifts' || a === 'availability') return SHIFTS.route(req, res, parts, auth, ws);
   if (a === 'analytics') return ANALYTICS.route(req, res, parts, auth, ws);
@@ -12428,6 +12433,7 @@ async function api(req, res, url) {
       if (body.text !== undefined) {
         // Notes (text cards) are shared, like text files. Messages belong to whoever sent them.
         if (it.type !== 'text' && (it.type !== 'message' || !own)) return send(res, 403, { error: 'You can only edit your own messages.' });
+        if (it.form) return send(res, 400, { error: 'A sent form can’t be edited. Send it again, or delete this one.' });
         if (it.type === 'text' && !canEditDoc(it, auth)) return send(res, 403, { error: 'This doc is locked.' });
         const t = String(body.text).slice(0, 200_000);
         if (!t.trim()) return send(res, 400, { error: 'Empty' });
@@ -13346,6 +13352,11 @@ const INV = invoicesModule({ docsOf, bizHtml, onInvoice: (inv) => { JF.invoiceNe
   },
   dropMoneyId: (id) => { if (db.money[id]) dropMoney(db.money[id]); },
 });
+// Forms in chat (forms.js, docs/forms/PLAN.md): a team's own /commands, sent as a message with its answers; what one
+// does goes through the tool's own request as whoever sends it.
+const FORMS = formsModule({ db, save, broadcast, rid, cleanText, readJson, send, isAdmin, isDay, replayAs: (...a) => replayAs(...a), addItem, baseItem, validStack, validChannel, chatOff: chatOffFor,
+  canSeeItem: (auth, it) => canSee(auth, 'item', it), recordAt: (id, wsId, memberId) => PJ.recordAt(id, wsId, memberId), recordName: (at) => PJ.recName(at.p, at.rec),
+  inventoryOk: (ws, auth) => !!toolsOf(ws).inventory && memberMay(ws, auth, 'inventory'), automate: (...a) => automate(...a), audience: (ws, it) => placeAudience(ws, topItem(it)) });
 const ANALYTICS = analyticsModule({ db, save, rid, readJson, cleanText, notifyAdmins: (...a) => notifyAdmins(...a), automate: (...a) => automate(...a), offline, send, isAdmin, isDay, addDays, teamDay, memberMay, memberOff, taskDoers, canSee, INV, PJ });
 // Goals and alerts are checked every 15 minutes (and whenever one is set).
 setInterval(() => { try { ANALYTICS.checkAll(); } catch (e) { alarm('Checking goals and alerts failed', e); } }, Number(process.env.KPI_WATCH_MS) || 15 * 60_000).unref?.();

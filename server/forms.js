@@ -1,0 +1,293 @@
+// Forms in chat (docs/forms/PLAN.md): a team's own /commands. Owners and admins make a form: its name, its command
+// (/inventorycheckout), its fields and what sending it does. Anyone on the team (or only owners and admins, if the
+// form says so) sends it in a chat or a stack, and it's posted there as a message carrying its answers, so whoever sees
+// that chat sees them and nobody else does: the responses list is those messages, read with the reader's visibility.
+//
+// What a form does when it's sent is never a copy of another tool's state. Checking equipment out or bringing it back
+// is Inventory's own request, and making a task is Tasks' own, run as the sender (replayAs), so every rule they have
+// holds here too: it can't go out twice, a tool switched off stays off, a rule that needs an OK waits for one, and the
+// work history and the automations they set off are theirs. If the action is refused, nothing is posted.
+//
+// Answers are copied onto the message with their labels when sent, so changing or deleting the form later never
+// changes what was sent.
+const FORMS_MAX = 50, FIELDS_MAX = 30, OPTIONS_MAX = 30, SENDS_A_MINUTE = 60;
+export const FIELD_TYPES = ['text', 'long', 'number', 'date', 'yesno', 'choice', 'member', 'job', 'equipment', 'place'];
+export const ACTIONS = ['save', 'checkout', 'return', 'task'];
+// The app's own slash commands (client/app.js slashCommands) and the words kept for forms themselves. A form can't take
+// one: tests/forms.mjs checks every command the app has is here.
+export const RESERVED = new Set(['task', 'day', 'todo', 'saved', 'preset', 'bundle', 'doc', 'vault', 'sealed', 'secret', 'spent', 'expense', 'income', 'earned', 'bill', 'budget', 'finance', 'money',
+  'contact', 'contacts', 'campaign', 'job', 'jobs', 'projects', 'boards', 'meeting', 'record', 'sidekick', 'ask', 'plan', 'proof', 'coi', 'insurance', 'whiteboard', 'wb', 'card', 'map', 'miles', 'mileage', 'drove',
+  'sign', 'signature', 'email', 'folders', 'request', 'form', 'forms', 'help']);
+const CMD = /^[a-z][a-z0-9]{1,29}$/;
+
+export function formsModule({ db, save, broadcast, rid, cleanText, readJson, send, isAdmin, isDay, replayAs, addItem, baseItem, validStack, validChannel, chatOff = () => false, canSeeItem, recordAt, recordName, inventoryOk = () => false, automate = () => {}, audience = () => 'team' }) {
+  db.forms ||= {};
+  const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
+  const formsOf = (wsId) => Object.values(db.forms).filter((x) => x.wsId === wsId).sort((a, b) => a.createdAt - b.createdAt);
+  const formIn = (ws, id) => { const x = id && db.forms[id]; return x && x.wsId === ws.id ? x : null; };
+  const publicForm = (x) => { const { wsId, ...rest } = x; return rest; };
+  const news = (wsId) => broadcast(wsId, { type: 'forms' });
+  const sent = new Map(); // memberId -> when they sent a form in the last minute
+  function tooMany(auth) {
+    const now = Date.now();
+    const list = (sent.get(auth.memberId) || []).filter((x) => now - x < 60_000);
+    if (list.length >= SENDS_A_MINUTE) return true;
+    list.push(now);
+    sent.set(auth.memberId, list);
+    if (sent.size > 5000) for (const [k, v] of sent) if (!v.some((x) => now - x < 60_000)) sent.delete(k);
+    return false;
+  }
+
+  // ---------- making a form ----------
+  function cleanFields(list) {
+    if (!Array.isArray(list) || !list.length) throw err('Give the form at least one field.');
+    if (list.length > FIELDS_MAX) throw err(`A form can have ${FIELDS_MAX} fields at most.`);
+    const seen = new Set(), ids = new Set();
+    return list.map((f) => {
+      const label = cleanText(f?.label, 80);
+      if (!label) throw err('Every field needs a name.');
+      if (seen.has(label.toLowerCase())) throw err(`Two fields are called “${label}”. Give each its own name.`);
+      seen.add(label.toLowerCase());
+      const type = FIELD_TYPES.includes(f.type) ? f.type : null;
+      if (!type) throw err(`Pick what kind of answer “${label}” takes.`);
+      let id = /^[\w-]{4,24}$/.test(String(f.id || '')) ? String(f.id) : rid(8);
+      if (ids.has(id)) id = rid(8);
+      ids.add(id);
+      const out = { id, label, type, required: !!f.required };
+      const hint = cleanText(f.hint, 120);
+      if (hint) out.hint = hint;
+      if (type === 'choice') {
+        const opts = [...new Set((Array.isArray(f.options) ? f.options : []).map((o) => cleanText(o, 60)).filter(Boolean))].slice(0, OPTIONS_MAX);
+        if (!opts.length) throw err(`“${label}” needs its choices.`);
+        out.options = opts;
+      }
+      return out;
+    });
+  }
+  function cleanAction(a, fields) {
+    const kind = ACTIONS.includes(a?.kind) ? a.kind : 'save';
+    const has = (t) => fields.some((f) => f.type === t);
+    if ((kind === 'checkout' || kind === 'return') && !has('equipment')) throw err('To check equipment out or bring it back, the form needs an equipment field.');
+    if (kind === 'return' && !has('place')) throw err('To bring equipment back, the form needs a field for where it goes (a place).');
+    const out = { kind };
+    if (kind === 'task') out.text = cleanText(a.text, 300) || `{${fields[0].label}}`;
+    return out;
+  }
+  function apply(ws, x, body, fresh) {
+    if (fresh || body.name !== undefined) { x.name = cleanText(body.name, 60); if (!x.name) throw err('Name the form.'); }
+    if (fresh || body.cmd !== undefined) {
+      const cmd = String(body.cmd ?? '').trim().replace(/^\//, '').toLowerCase();
+      if (!CMD.test(cmd)) throw err('A command is 2 to 30 letters and digits, starting with a letter (like inventorycheckout).');
+      if (RESERVED.has(cmd)) throw err(`/${cmd} is one of Kloomie’s own commands. Pick another.`);
+      if (formsOf(ws.id).some((y) => y.id !== x.id && y.cmd === cmd)) throw err(`The team already has /${cmd}.`, 409);
+      x.cmd = cmd;
+    }
+    if (fresh || body.icon !== undefined) x.icon = cleanText(body.icon, 8) || '📋';
+    if (fresh || body.who !== undefined) x.who = body.who === 'admins' ? 'admins' : 'all';
+    if (fresh || body.fields !== undefined) x.fields = cleanFields(body.fields);
+    if (fresh || body.action !== undefined || body.fields !== undefined) x.action = cleanAction(body.action !== undefined ? body.action : x.action, x.fields);
+    if (fresh || body.about !== undefined) x.about = cleanText(body.about, 200);
+  }
+
+  // ---------- the answers ----------
+  const dayShow = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const unitIn = (ws, id) => { const u = id && db.invUnits?.[id]; return u && u.wsId === ws.id && u.status !== 'lost' && u.status !== 'retired' ? u : null; };
+  const placeIn = (ws, id) => { const pl = id && db.invPlaces?.[id]; return pl && pl.wsId === ws.id && !pl.archived ? pl : null; };
+  function answer(ws, auth, f, raw) {
+    const empty = raw === undefined || raw === null || raw === '';
+    if (empty) {
+      if (f.required) throw err(`“${f.label}” is needed.`);
+      return null;
+    }
+    const v = (value, show) => ({ id: f.id, label: f.label, type: f.type, value, show });
+    switch (f.type) {
+      case 'text': { const s = cleanText(raw, 2000); if (!s && f.required) throw err(`“${f.label}” is needed.`); return s ? v(s, s) : null; }
+      case 'long': { const s = String(raw).replace(/\r\n?/g, '\n').trim().slice(0, 5000); if (!s && f.required) throw err(`“${f.label}” is needed.`); return s ? v(s, s) : null; }
+      case 'number': {
+        const n = Number(String(raw).replace(/[,\s$]/g, ''));
+        if (!Number.isFinite(n) || Math.abs(n) > 1e12) throw err(`“${f.label}” takes a number.`);
+        return v(n, n.toLocaleString('en-US', { maximumFractionDigits: 4 }));
+      }
+      case 'date': if (!isDay(String(raw))) throw err(`“${f.label}” takes a date.`); return v(String(raw), dayShow(String(raw)));
+      case 'yesno': { const b = raw === true || raw === 'yes' || raw === 'true'; return v(b, b ? 'Yes' : 'No'); }
+      case 'choice': { const s = cleanText(raw, 60); if (!f.options.includes(s)) throw err(`“${f.label}” is one of: ${f.options.join(', ')}.`); return v(s, s); }
+      case 'member': { const m = ws.members.find((x) => x.id === raw); if (!m) throw err(`“${f.label}”: they aren’t on the team.`); return v(m.id, m.name); }
+      case 'job': { const at = recordAt(String(raw), ws.id, auth.memberId); if (!at) throw err(`“${f.label}”: that job is gone, or you can’t see it.`, 404); return v(at.rec.id, recordName(at) || 'Untitled'); }
+      case 'equipment': case 'place': {
+        if (!inventoryOk(ws, auth)) throw err('Inventory is switched off for you, so this form’s equipment can’t be picked.', 403);
+        const x = f.type === 'equipment' ? unitIn(ws, String(raw)) : placeIn(ws, String(raw));
+        if (!x) throw err(`“${f.label}”: ${f.type === 'equipment' ? 'that equipment is gone' : 'that place is gone'}.`, 404);
+        return v(x.id, x.name);
+      }
+    }
+    return null;
+  }
+  const first = (answers, type) => answers.find((a) => a.type === type) || null;
+  const fill = (pattern, answers) => String(pattern || '').replace(/\{([^{}]{1,80})\}/g, (m, k) => { const a = answers.find((y) => y.label.toLowerCase() === k.trim().toLowerCase()); return a ? String(a.show) : ''; }).replace(/\s+/g, ' ').trim();
+
+  // The action, through the tool's own request as the sender. Throws its refusal; { pending } when it waits for an OK.
+  async function act(ws, auth, method, path, body) {
+    const r = await replayAs(ws, auth.memberId, null, { method, path, body });
+    if (r.status === 202 && r.body?.pending) return { pending: true, body: r.body };
+    if (r.status >= 300) throw err(cleanText(r.body?.error, 300) || 'That couldn’t be done.', r.status);
+    return { body: r.body };
+  }
+  async function runAction(ws, auth, x, answers) {
+    const k = x.action.kind;
+    const who = first(answers, 'member'), job = first(answers, 'job'), note = first(answers, 'long') || first(answers, 'text');
+    if (k === 'checkout' || k === 'return') {
+      const eq = first(answers, 'equipment');
+      if (!eq) throw err('Pick the equipment.');
+      if (k === 'checkout') {
+        const r = await act(ws, auth, 'POST', `/api/inventory/units/${eq.value}/act`, { act: 'checkout', memberId: who?.value || auth.memberId, jobId: job?.value || undefined, note: note ? String(note.show).slice(0, 300) : '' });
+        if (r.pending) return { kind: k, ok: false, pending: true, text: `Waiting for an OK to check out ${eq.show}.` };
+        return { kind: k, ok: true, unitId: eq.value, text: `${eq.show} is out with ${who?.show || auth.member}${job ? ', for ' + job.show : ''}.` };
+      }
+      const pl = first(answers, 'place');
+      if (!pl) throw err('Pick where it’s going.');
+      const r = await act(ws, auth, 'POST', `/api/inventory/units/${eq.value}/act`, { act: 'return', placeId: pl.value, note: note ? String(note.show).slice(0, 300) : '' });
+      if (r.pending) return { kind: k, ok: false, pending: true, text: `Waiting for an OK to bring back ${eq.show}.` };
+      return { kind: k, ok: true, unitId: eq.value, text: `${eq.show} is back at ${pl.show}.` };
+    }
+    if (k === 'task') {
+      const text = fill(x.action.text, answers) || x.name;
+      const due = first(answers, 'date');
+      const r = await act(ws, auth, 'POST', '/api/tasks', { text, assigneeId: who?.value || auth.memberId, due: due?.value || null, ...(job ? { recordId: job.value } : {}) });
+      if (r.pending) return { kind: k, ok: false, pending: true, text: 'Waiting for an OK to make the task.' };
+      return { kind: k, ok: true, taskId: r.body?.id || null, text: `Task “${text}” for ${who?.show || auth.member}${due ? ', due ' + due.show : ''}.` };
+    }
+    return { kind: 'save', ok: true, text: '' };
+  }
+
+  // Where it's posted: a reply in a thread, a stack, or a chat (#general when none is named). One the sender can see.
+  function placeFor(ws, auth, b) {
+    if (b.parentId) {
+      const par = db.items[b.parentId];
+      if (!par || par.wsId !== ws.id || par.type !== 'message' || par.parentId || !canSeeItem(auth, par)) throw err('That thread is gone.', 404);
+      return { parentId: par.id, channelId: par.channelId || null, stackId: par.stackId || null };
+    }
+    if (b.stackId) {
+      const s = validStack(ws, b.stackId, auth.memberId);
+      if (!s) throw err('That stack is gone, or you can’t see it.', 404);
+      return { stackId: s, channelId: null };
+    }
+    if (chatOff(ws, auth.memberId)) throw err('Your team’s owners and admins have turned Chat off for members.', 403);
+    if (b.channelId) {
+      const ch = validChannel(ws, b.channelId, auth.memberId);
+      if (!ch) throw err('That chat is gone, or you aren’t in it.', 404);
+      return { stackId: null, channelId: ch };
+    }
+    return { stackId: null, channelId: null };
+  }
+  const cardText = (x, answers, result) => [`${x.icon} ${x.name}`, ...answers.map((a) => `${a.label}: ${a.show}`), result.text].filter(Boolean).join('\n');
+
+  async function sendForm(ws, auth, x, b) {
+    if (x.who === 'admins' && !isAdmin(auth)) throw err(`Only owners and admins can send /${x.cmd}.`, 403);
+    if (tooMany(auth)) throw err('That’s a lot of forms in a minute. Wait a moment, then try again.', 429);
+    const where = placeFor(ws, auth, b);
+    const raw = b.answers && typeof b.answers === 'object' ? b.answers : {};
+    const answers = x.fields.map((f) => answer(ws, auth, f, raw[f.id])).filter(Boolean);
+    const result = await runAction(ws, auth, x, answers);
+    const item = addItem(baseItem(auth, { type: 'message', text: cardText(x, answers, result), ...where, form: { id: x.id, name: x.name, icon: x.icon, cmd: x.cmd, answers, result } }));
+    const job = first(answers, 'job');
+    const at = job && recordAt(job.value, ws.id, auth.memberId);
+    automate(ws.id, 'form.sent', {
+      form: x.name, formId: x.id, who: auth.member, whoId: auth.memberId, text: answers.map((a) => `${a.label}: ${a.show}`).join('\n'),
+      ...(at ? { record: at.rec, project: at.p, list: at.t, recordName: recordName(at) } : {}),
+      // Sent in a chat not everyone sees: only an automation narrowed to this form, whose maker sees the message, hears it.
+      private: audience(ws, item) !== 'team', seenBy: (memberId) => canSeeItem({ wsId: ws.id, memberId }, item),
+    });
+    return item;
+  }
+
+  // Bringing back what a sent checkout took out, from its card: Inventory's own request, as whoever taps it.
+  async function bringBack(ws, auth, it, b) {
+    const r = it.form?.result;
+    if (r?.kind !== 'checkout' || !r.ok) throw err('Nothing went out with this form.');
+    if (r.back) throw err('It’s already back.');
+    const pl = placeIn(ws, String(b.placeId || ''));
+    if (!pl) throw err('Pick where it’s going.');
+    const out = await act(ws, auth, 'POST', `/api/inventory/units/${r.unitId}/act`, { act: 'return', placeId: pl.id });
+    if (out.pending) throw err('Bringing it back waits for an OK from an owner or admin. Try again once it’s given.', 409);
+    r.back = { by: auth.member, byId: auth.memberId, at: Date.now(), place: pl.name };
+    it.text += `\nBrought back to ${pl.name} by ${auth.member}.`;
+    save();
+    broadcast(ws.id, { type: 'item:update', item: (({ wsId, ...rest }) => rest)(it) });
+    return it;
+  }
+
+  // ---------- the pickers ----------
+  function pick(ws, auth, kind, q) {
+    const s = String(q || '').trim().toLowerCase();
+    const hit = (...t) => !s || t.some((y) => String(y || '').toLowerCase().includes(s));
+    if (kind === 'member') return ws.members.filter((m) => hit(m.name)).slice(0, 50).map((m) => ({ id: m.id, label: m.name }));
+    if (kind === 'job') {
+      const out = [];
+      for (const rec of Object.values(db.records || {})) {
+        if (rec.wsId !== ws.id) continue;
+        const at = recordAt(rec.id, ws.id, auth.memberId);
+        const name = at && recordName(at);
+        if (name && hit(name)) out.push({ id: rec.id, label: name, sub: at.p.name, at: rec.updatedAt || rec.createdAt || 0 });
+      }
+      return out.sort((a, b) => b.at - a.at).slice(0, 30).map(({ at, ...o }) => o);
+    }
+    if (kind === 'equipment' || kind === 'place') {
+      if (!inventoryOk(ws, auth)) throw err('Inventory is switched off for you.', 403);
+      if (kind === 'place') return Object.values(db.invPlaces || {}).filter((pl) => pl.wsId === ws.id && !pl.archived && hit(pl.name)).slice(0, 50).map((pl) => ({ id: pl.id, label: pl.name }));
+      return Object.values(db.invUnits || {}).filter((u) => u.wsId === ws.id && u.status !== 'lost' && u.status !== 'retired' && hit(u.name, u.serial, db.invItems?.[u.itemId]?.name))
+        .sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { numeric: true })).slice(0, 50)
+        .map((u) => ({ id: u.id, label: u.name, status: u.status, sub: [db.invItems?.[u.itemId]?.name, u.serial].filter(Boolean).join(' · ') }));
+    }
+    throw err('Pick what to list.');
+  }
+
+  // ---------- routes: /api/forms ----------
+  async function route(req, res, parts, auth, ws) {
+    const m = req.method, [, b, c, d] = parts;
+    try {
+      if (!b && m === 'GET') return send(res, 200, { forms: formsOf(ws.id).map(publicForm) });
+      if (!b && m === 'POST') {
+        if (!isAdmin(auth)) throw err('Only owners and admins make forms.', 403);
+        if (formsOf(ws.id).length >= FORMS_MAX) throw err(`A team can keep ${FORMS_MAX} forms. Delete one first.`);
+        const x = { id: rid(), wsId: ws.id, by: auth.member, byId: auth.memberId, createdAt: Date.now() };
+        apply(ws, x, await readJson(req, 100_000), true);
+        db.forms[x.id] = x;
+        save(); news(ws.id);
+        return send(res, 200, publicForm(x));
+      }
+      if (b === 'pick' && m === 'GET') { const u = new URL(req.url, 'http://x'); return send(res, 200, { options: pick(ws, auth, u.searchParams.get('kind'), u.searchParams.get('q')) }); }
+      if (b === 'sent' && c && d === 'return' && m === 'POST') {
+        const it = db.items[c];
+        if (!it || it.wsId !== ws.id || !it.form || !canSeeItem(auth, it)) throw err('That form is gone.', 404);
+        const out = await bringBack(ws, auth, it, await readJson(req, 10_000));
+        return send(res, 200, (({ wsId, ...rest }) => rest)(out));
+      }
+      const x = formIn(ws, b);
+      if (!x) throw err('That form is gone.', 404);
+      if (!c && m === 'GET') return send(res, 200, publicForm(x));
+      if (c === 'send' && m === 'POST') {
+        const it = await sendForm(ws, auth, x, await readJson(req, 100_000));
+        return send(res, 200, { item: (({ wsId, ...rest }) => rest)(it) });
+      }
+      if (c === 'responses' && m === 'GET') {
+        const out = Object.values(db.items).filter((it) => it.wsId === ws.id && it.form?.id === x.id && canSeeItem(auth, it))
+          .sort((p, q) => q.createdAt - p.createdAt).slice(0, 2000)
+          .map((it) => ({ id: it.id, at: it.createdAt, by: it.by, answers: it.form.answers, result: it.form.result, channelId: it.channelId || null, stackId: it.stackId || null, parentId: it.parentId || null }));
+        return send(res, 200, { responses: out });
+      }
+      if (!c && (m === 'PATCH' || m === 'DELETE')) {
+        if (!isAdmin(auth)) throw err('Only owners and admins change forms.', 403);
+        if (m === 'DELETE') delete db.forms[x.id];
+        else { const y = { ...x }; apply(ws, y, await readJson(req, 100_000), false); Object.assign(x, y, { editedAt: Date.now() }); }
+        save(); news(ws.id);
+        return send(res, 200, m === 'DELETE' ? { ok: true } : publicForm(x));
+      }
+      return send(res, 405, { error: 'Method not allowed' });
+    } catch (e) {
+      if (!e.status) throw e;
+      return send(res, e.status, { error: e.message });
+    }
+  }
+
+  return { route, formsOf, publicForm, RESERVED };
+}
