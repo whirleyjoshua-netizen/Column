@@ -135,6 +135,9 @@ try {
   await A.ev(`[...document.querySelectorAll('#tool [data-jb]')].find((b) => b.dataset.jb === 'jobs')?.click(); true`);
   ok(await A.until(`!!document.querySelector('#tool [data-act="new-job"]')`, 8000), 'Jobs has + New job with no job flow yet');
   ok(await A.ev(`document.querySelector('#appDock [data-go="tab:jobs"]').classList.contains('on')`), 'Jobs is lit');
+  // ---- step 6: a page from the tab bar isn't a pop-up (no ✕); a row of tabs that runs off the edge scrolls ----
+  ok(await A.until(`!${vis('#tool > h2 > .icon-btn')}`, 3000), 'Jobs, from the tab bar, has no ✕');
+  ok(await A.ev(`(() => { const t = document.querySelector('#tool .jb-tabs'); return getComputedStyle(t).overflowX === 'auto' && t.scrollWidth > t.clientWidth && [...t.children].every((b) => b.scrollWidth <= b.clientWidth + 1); })()`), 'Jobs’ tabs scroll sideways, none squashed');
   await A.until(`!!document.querySelector('#tool .jb-main')`, 8000);
   await A.ev(`[...document.querySelectorAll('#tool .jb-main')].find((b) => /Burns Home/.test(b.textContent)).click(); true`);
   ok(await A.until(`!document.querySelector('#projects').classList.contains('hidden') && document.querySelector('#projects').classList.contains('pj-solo') && !!document.querySelector('#projects .pj-panel')`, 8000), 'tapping a job opens it as its own page');
@@ -151,6 +154,7 @@ try {
   ok(await A.ev(`document.querySelector('#projects .pj-panel .pj-panel-h [aria-label="Close"] svg') && document.querySelector('#projects .pj-panel .pj-panel-h [aria-label="Close"]').title === 'Back'`), 'the corner button reads Back');
   await A.ev(`document.querySelector('#projects .pj-solo-bar [data-act="solo-chat"]').click(); true`);
   ok(await A.until(`!document.querySelector('#split').classList.contains('hidden') && /burns-home/.test(document.querySelector('#chat .ch-title, #chat .chat-title, #chat')?.textContent || '')`, 8000), 'Chat opens the job’s chat');
+  ok(!(await A.ev(vis('#split .split-back'))), 'no “Back to Tools” on a phone (there’s no Tools menu)');
   await A.ev(`document.querySelector('#split .split-close').click(); true`);
   await A.until(`document.querySelector('#split').classList.contains('hidden')`, 3000);
   ok(await A.ev(`!document.querySelector('#projects').classList.contains('hidden') && !!document.querySelector('#projects .pj-panel')`), 'closing the chat is back on the job');

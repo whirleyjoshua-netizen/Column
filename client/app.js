@@ -3843,6 +3843,8 @@
     renderAppDock();
     const away = S.tab !== 'home' || toolOpen || splitOpen || !$('#projects').classList.contains('hidden') || !$('#settings').classList.contains('hidden');
     document.body.classList.toggle('not-home', !!away);
+    // A page you reach from the tab bar isn't a pop-up: no ✕ on it (the redesign, step 6).
+    $('#tool').classList.toggle('tab-dest', !!toolOpen && tabBarKeys().includes('tab:' + toolOpen));
   }
   $('#homeBtn').addEventListener('click', () => goHome());
   $('#gearBtn').addEventListener('click', () => ($('#settings').classList.contains('hidden') ? openSettingsPage() : ($('#settings').classList.add('hidden'), shellMark())));

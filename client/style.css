@@ -5402,3 +5402,19 @@ body:not(.wide).not-home #confirmBar { display: none; }
 /* A job as its own page, step 5: a bar at the bottom with its chat and next step. */
 .pj-solo-bar { position: sticky; bottom: -40px; margin: auto -16px -40px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); display: flex; gap: 8px; z-index: 2; }
 .pj-solo-bar .btn { flex: 1; justify-content: center; min-height: 44px; font-size: 15px; }
+
+/* Look and feel, step 6: a page from the tab bar has no ✕; no Back to Tools in a phone's split; tab rows that run off
+   the edge scroll, with a shade at the side that has more. */
+body:not(.wide) #tool.tab-dest > h2 > .icon-btn { display: none; }
+body:not(.wide) #split .split-back { display: none; }
+body:not(.wide) .jb-tabs { display: flex; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+body:not(.wide) .jb-tabs::-webkit-scrollbar { display: none; }
+body:not(.wide) .jb-tabs button { flex: none; padding: 6px 12px; white-space: nowrap; }
+body:not(.wide) .jb-tabs, body:not(.wide) .pj-tabs {
+  background:
+    linear-gradient(to right, var(--panel) 40%, transparent) left center / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--panel) 40%, transparent) right center / 24px 100% no-repeat local,
+    linear-gradient(to right, color-mix(in srgb, var(--text) 14%, transparent), transparent) left center / 12px 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in srgb, var(--text) 14%, transparent), transparent) right center / 12px 100% no-repeat scroll,
+    var(--panel);
+}
