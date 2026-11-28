@@ -58,7 +58,13 @@ try {
   const p = await rico('POST', '/projects', { template: 'trades', trades: ['cleaning'] });
   const tp = p.types[0];
   const job = await rico('POST', `/projects/${p.id}/records`, { typeId: tp.id, values: { job: 'Burns Home' } });
+  // Step 3: a visit later today, for Home's Next job.
+  const ricoId = st.workspace.members.find((m) => m.name === 'Rico Vega').id;
+  const today0 = new Date(); const dayK = `${today0.getFullYear()}-${String(today0.getMonth() + 1).padStart(2, '0')}-${String(today0.getDate()).padStart(2, '0')}`;
+  await rico('POST', `/records/${job.id}/visits`, { kind: 'Clean', date: dayK, start: 1430, end: 1439, memberIds: [ricoId] });
   for (const text of ['Order blinds for Smith', 'Call Lopez back', 'Restock van']) await rico('POST', '/tasks', { text, due: new Date().toISOString().slice(0, 10) });
+  // Step 4: Sam joins and says something in #general, so Rico has an unread chat.
+  const samTok = (await api()('POST', '/auth', { mode: 'join', workspace: 'Sunline ' + t, code: st.workspace.inviteCode, name: 'Sam Reed', email: `sam${t}@t.test`, password: 'longenough3', device: 'Mac', deviceId: 'd3' })).token;
   // A team that doesn't run jobs.
   const o = await api()('POST', '/auth', { mode: 'create', workspace: 'Plain ' + t, name: 'Olly', email: `olly${t}@t.test`, password: 'longenough2', device: 'iPhone', deviceId: 'd2' });
 
@@ -74,6 +80,22 @@ try {
   ok(await A.ev(`document.querySelector('#appDock [data-go="go:home"]').classList.contains('on')`), 'Home is lit on Home');
   ok(!(await A.ev(vis('#menuBtn'))) && !(await A.ev(vis('#homeBtn'))), 'no ☰ and no house up top');
   ok(await A.ev(`document.querySelectorAll('#home .home-grid > .home-card').length > 0`), 'Home still has its widgets');
+
+  // ---- step 3: Home is Today, one list down the screen, the next job first ----
+  ok(await A.until(`!!document.querySelector('#home .home-card.next') && /Burns Home/.test(document.querySelector('#home .home-card.next').textContent)`, 6000), 'Home starts with the next job: Burns Home');
+  ok(await A.ev(`document.querySelector('#home .home-grid > .home-card')?.classList.contains('next')`), 'first of all');
+  ok(await A.ev(`!!document.querySelector('#home .home-card.next [data-act="next-open"]') && !!document.querySelector('#home .home-card.next [data-act="next-chat"]')`), 'with Open job and Chat');
+  ok(await A.ev(`(() => { const cs = [...document.querySelectorAll('#home .home-grid > .home-card')].map((c) => c.getBoundingClientRect()); return cs.length >= 3 && cs.every((r, i) => !i || (Math.abs(r.left - cs[0].left) < 2 && r.top >= cs[i - 1].bottom - 1)); })()`), 'the widgets run down the screen, one under another, not side by side');
+  ok(!(await A.ev(vis('#home .home-dots'))) && await A.ev(`getComputedStyle(document.querySelector('#home .home-grid')).overflowX !== 'auto'`), 'no carousel, no dots');
+  const sc = await A.ev(rect('#home .home-card.start'));
+  ok(sc && sc.h <= 72, 'Get started is one row: ' + JSON.stringify(sc));
+  await A.ev(`document.querySelector('#home .home-card.start [data-act="start-open"]').click(); true`);
+  ok(await A.until(vis('#home .home-card.start .start-list')), 'tapping it opens its steps');
+  await A.shot('phone-home-today');
+  await A.ev(`document.querySelector('#home .home-card.next [data-act="next-open"]').click(); true`);
+  ok(await A.until(`document.querySelector('#projects').classList.contains('pj-solo') && document.querySelector('#projects .pj-panel')?.dataset.id === ${JSON.stringify(job.id)}`, 8000), 'Open job opens the job’s page');
+  await A.ev(`document.querySelector('#projects .pj-panel .pj-panel-h [aria-label="Close"]').click(); true`);
+  ok(await A.until(`document.querySelector('#projects').classList.contains('hidden') && !document.querySelector('#home').classList.contains('hidden')`, 5000), 'and closing it is back on Home');
 
   // ---- step 1: the confirm-your-email box is one line, on Home only ----
   const cb = await A.ev(rect('#confirmBar'));
@@ -113,6 +135,9 @@ try {
   await A.ev(`[...document.querySelectorAll('#tool [data-jb]')].find((b) => b.dataset.jb === 'jobs')?.click(); true`);
   ok(await A.until(`!!document.querySelector('#tool [data-act="new-job"]')`, 8000), 'Jobs has + New job with no job flow yet');
   ok(await A.ev(`document.querySelector('#appDock [data-go="tab:jobs"]').classList.contains('on')`), 'Jobs is lit');
+  // ---- step 6: a page from the tab bar isn't a pop-up (no ✕); a row of tabs that runs off the edge scrolls ----
+  ok(await A.until(`!${vis('#tool > h2 > .icon-btn')}`, 3000), 'Jobs, from the tab bar, has no ✕');
+  ok(await A.ev(`(() => { const t = document.querySelector('#tool .jb-tabs'); return getComputedStyle(t).overflowX === 'auto' && t.scrollWidth > t.clientWidth && [...t.children].every((b) => b.scrollWidth <= b.clientWidth + 1); })()`), 'Jobs’ tabs scroll sideways, none squashed');
   await A.until(`!!document.querySelector('#tool .jb-main')`, 8000);
   await A.ev(`[...document.querySelectorAll('#tool .jb-main')].find((b) => /Burns Home/.test(b.textContent)).click(); true`);
   ok(await A.until(`!document.querySelector('#projects').classList.contains('hidden') && document.querySelector('#projects').classList.contains('pj-solo') && !!document.querySelector('#projects .pj-panel')`, 8000), 'tapping a job opens it as its own page');
@@ -122,6 +147,17 @@ try {
   ok(!(await A.ev(`(() => { const e = document.querySelector('#projects .pj-top'); if (!e) return false; const r = e.getBoundingClientRect(); const x = document.elementFromPoint(r.left + 10, r.top + 10); return r.height > 0 && e.contains(x); })()`)), 'the board’s header isn’t showing');
   ok(await A.ev(`document.querySelector('#appDock [data-go="tab:jobs"]').classList.contains('on')`), 'Jobs stays lit (not Boards)');
   await A.shot('phone-job');
+  // ---- step 5: the job's page ends in a bar: Chat (and its next step, when it has one for you) ----
+  ok(await A.until(vis('#projects .pj-panel .pj-solo-bar [data-act="solo-chat"]'), 4000), 'a bar at the bottom of the job with 💬 Chat');
+  const pb = await A.ev(rect('#projects .pj-panel .pj-solo-bar')), pp = await A.ev(rect('#projects .pj-panel'));
+  ok(pb && pp && Math.abs(pb.b - pp.b) <= 2, 'kept at the bottom of the page: ' + JSON.stringify({ pb, pp }));
+  ok(await A.ev(`document.querySelector('#projects .pj-panel .pj-panel-h [aria-label="Close"] svg') && document.querySelector('#projects .pj-panel .pj-panel-h [aria-label="Close"]').title === 'Back'`), 'the corner button reads Back');
+  await A.ev(`document.querySelector('#projects .pj-solo-bar [data-act="solo-chat"]').click(); true`);
+  ok(await A.until(`!document.querySelector('#split').classList.contains('hidden') && /burns-home/.test(document.querySelector('#chat .ch-title, #chat .chat-title, #chat')?.textContent || '')`, 8000), 'Chat opens the job’s chat');
+  ok(!(await A.ev(vis('#split .split-back'))), 'no “Back to Tools” on a phone (there’s no Tools menu)');
+  await A.ev(`document.querySelector('#split .split-close').click(); true`);
+  await A.until(`document.querySelector('#split').classList.contains('hidden')`, 3000);
+  ok(await A.ev(`!document.querySelector('#projects').classList.contains('hidden') && !!document.querySelector('#projects .pj-panel')`), 'closing the chat is back on the job');
   await A.ev(`document.querySelector('#projects .pj-panel .pj-panel-h [aria-label="Close"]').click(); true`);
   ok(await A.until(`document.querySelector('#projects').classList.contains('hidden') && !!document.querySelector('#tool .jb-main')`, 5000), 'closing it goes back to the Jobs list');
   await A.ev(`document.querySelector('#tool [data-act="new-job"]').click(); true`);
@@ -139,11 +175,28 @@ try {
   await A.ev(`document.querySelector('#sheet .btns .primary-btn').click(); true`);
   ok(await (async () => { for (let i = 0; i < 40; i++) { const s2 = await rico('GET', '/state'); if ((s2.tasks || []).some((x) => x.text === 'Call the supplier')) return true; await sleep(150); } return false; })(), 'and makes the task');
 
-  // ---- step 1: Chat's closed drawer casts no shadow; Chat is lit ----
+  // ---- step 4: Chat opens on the list of chats, unread first; a message's buttons come with a tap ----
+  await api(samTok)('POST', '/items', { type: 'message', text: 'Gate code is 4410' });
+  await sleep(600);
   await tapGo(A, 'tool:chat');
   ok(await A.until(`!!document.querySelector('.ch-side')`, 6000), 'Chat opens');
   ok(await A.ev(`document.querySelector('#appDock [data-go="tool:chat"]').classList.contains('on')`), 'Chat is lit');
-  ok(await A.ev(`getComputedStyle(document.querySelector('.ch-side')).boxShadow === 'none'`), 'the closed feed drawer casts no shadow: ' + await A.ev(`getComputedStyle(document.querySelector('.ch-side')).boxShadow`));
+  ok(await A.until(`document.querySelector('#chat').classList.contains('side-open')`, 3000), 'on the list of chats');
+  await sleep(300);
+  const side = await A.ev(rect('#chat .ch-side'));
+  ok(side && side.w >= 380, 'the list fills the screen: ' + JSON.stringify(side));
+  ok(await A.until(`(() => { const h = document.querySelector('#chat .ch-sec-h'); const r = h?.nextElementSibling; return /Unread/.test(h?.textContent || '') && /general/.test(r?.textContent || ''); })()`, 4000), 'Unread first, with #general');
+  await A.shot('phone-chat-list');
+  await A.ev(`document.querySelector('#chat .ch-sec-h').nextElementSibling.click(); true`);
+  ok(await A.until(`!document.querySelector('#chat').classList.contains('side-open') && /Gate code is 4410/.test(document.querySelector('#chat .chat-pane .list')?.textContent || '')`, 4000), 'tapping it opens the chat');
+  ok(await A.ev(`getComputedStyle(document.querySelector('.ch-side')).boxShadow === 'none'`), 'the closed list casts no shadow: ' + await A.ev(`getComputedStyle(document.querySelector('.ch-side')).boxShadow`));
+  const acts = `(() => { const a = [...document.querySelectorAll('#chat .msg')].find((m) => /Gate code/.test(m.textContent))?.querySelector('.actions'); return !!a && getComputedStyle(a).display !== 'none' && a.getBoundingClientRect().height > 0; })()`;
+  ok(!(await A.ev(acts)), 'a message’s buttons aren’t showing all the time');
+  await A.ev(`[...document.querySelectorAll('#chat .msg')].find((m) => /Gate code/.test(m.textContent)).querySelector('.bubble, .body, .text, p, div').click(); true`);
+  ok(await A.until(acts, 2000), 'tapping the message shows them');
+  await sleep(500); await A.shot('phone-chat-msg');
+  await A.ev(`document.querySelector('#chat .ch-menu').click(); true`);
+  ok(await A.until(`document.querySelector('#chat').classList.contains('side-open')`, 2000), '☰ goes back to the list');
   await tapGo(A, 'go:home');
   ok(await A.until(`!document.querySelector('#home').classList.contains('hidden') && document.querySelector('#split').classList.contains('hidden')`, 4000), 'Home goes back home');
   ok(!A.errors.length, 'no errors on the page: ' + A.errors.join(' | ').slice(0, 300));
