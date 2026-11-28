@@ -363,6 +363,7 @@ function authFrom(req, url) {
   const ws = session ? db.workspaces[session.wsId] : null;
   const member = ws?.members.find((x) => x.id === session.memberId);
   if (!member) return null;
+  if (member.paused) return null; // paused by the team (the team audit, step 2): signed out until they're back
   if (ws.deleteAt && member.role !== 'owner') return null; // a team being deleted is closed to all but its owners
   // The person's own time zone, from their browser; the team takes the first one it hears.
   const own = okTz(req.headers['x-time-zone']);
@@ -417,7 +418,8 @@ function signOutMember(ws, memberId) {
   push.drop((x) => x.wsId === ws.id && x.memberId === memberId);
   for (const s of sockets.get(ws.id) || []) if (s.meta.memberId === memberId) s.close(4001, 'Signed out');
 }
-const publicMember = (m) => ({ id: m.id, name: m.name, role: m.role, roleIds: m.roleIds || [], hasPassword: hasPass(m) });
+const publicMember = (m) => ({ id: m.id, name: m.name, role: m.role, roleIds: m.roleIds || [], hasPassword: hasPass(m), ...(m.paused ? { paused: true, pausedAt: m.paused.at } : {}) });
+const PAUSED_MSG = 'Your team has paused your account. Ask an owner or admin to turn it back on.';
 
 // ---------- accounts: one email and password for every team you're in ----------
 // A person in a team is a member; a member can belong to an account (users), which holds the email
@@ -8794,7 +8796,9 @@ async function api(req, res, url) {
       // Two-step sign-in: the code from their app too.
       const g = TS.gate(u, body.otp, () => loginFailed(keys));
       if (g) return send(res, g.status, g.body);
-      const teams = membersOf(u).filter(({ ws, m }) => !ws.deleteAt || m.role === 'owner');
+      const all0 = membersOf(u).filter(({ ws, m }) => !ws.deleteAt || m.role === 'owner');
+      const teams = all0.filter(({ m }) => !m.paused);
+      if (!teams.length && all0.length) return send(res, 403, { error: PAUSED_MSG });
       if (!teams.length) return send(res, 404, { error: 'This account isn’t in a team yet. Use Join team with an invite code, or Create team.' });
       const all = teams.map(({ ws, m }) => ({ token: session(ws, m), workspace: publicWorkspace(ws, m.id), member: m.name }));
       save();
@@ -8893,6 +8897,7 @@ async function api(req, res, url) {
         if (g) return send(res, g.status, g.body);
       }
     }
+    if (member.paused) return send(res, 403, { error: PAUSED_MSG });
     const token = session(ws, member);
     if (inv) {
       delete db.invites[inv.id];
@@ -11768,7 +11773,18 @@ async function api(req, res, url) {
         broadcast(ws.id, { type: 'workspace' });
         return send(res, 200, { ...publicWorkspace(ws, auth.memberId), claimCode: claim });
       } else if (m === 'PATCH') {
-        const { role } = await readJson(req);
+        const body = await readJson(req);
+        const { role } = body;
+        // Pausing instead of removing (the team audit, step 2): signed out and kept out until they're back, still
+        // themselves on the team, with their roles, visits and jobs.
+        if (body.paused !== undefined && role === undefined) {
+          if (typeof body.paused !== 'boolean') return send(res, 400, { error: 'paused is true or false.' });
+          if (body.paused && target.role === 'owner' && !ws.members.some((x) => x.role === 'owner' && x.id !== target.id && !x.paused)) return send(res, 400, { error: 'A team needs an owner who isn’t paused.' });
+          if (body.paused) { target.paused = { at: Date.now(), by: auth.member }; signOutMember(ws, target.id); } else delete target.paused;
+          save();
+          broadcast(ws.id, { type: 'workspace' });
+          return send(res, 200, publicWorkspace(ws, auth.memberId));
+        }
         if (role === 'owner' && auth.role !== 'owner') return send(res, 403, { error: 'Only team owners can make someone an owner.' });
         if (!['owner', 'admin', 'member'].includes(role)) return send(res, 400, { error: 'Pick owner, admin or member.' });
         if (target.role === 'owner' && role !== 'owner' && !ws.members.some((x) => x.role === 'owner' && x.id !== target.id)) return send(res, 400, { error: 'A team needs an owner.' });

@@ -27653,6 +27653,16 @@
       // People
       const onlineIds = new Set(S.online.map((d) => d.memberId));
       const peopleCall = (method, path, body) => api(method, path, body).then((w) => { S.workspace = w; renderSettings(); }).catch((e) => toast(e.message));
+      // Pausing instead of removing (the team audit, step 2): for a seasonal tech or someone on leave.
+      const pauseSheet = (mb) => sheet(`Pause ${mb.name}?`, [
+        h('p', {}, `${mb.name} is signed out and can’t sign in or use the team’s API keys they made until you turn them back on.`),
+        h('p', {}, `They stay on the team as themselves: their roles, jobs, visits and history stay as they are. Give their upcoming visits to someone else if they won’t be there.`),
+        h('p', { class: 'day-hint' }, 'They still count as a seat on the team’s plan while paused.'),
+      ], async () => {
+        S.workspace = await api('PATCH', '/members/' + mb.id, { paused: true });
+        renderSettings();
+        toast(`${mb.name} is paused.`);
+      }, 'Pause');
       // Removing someone says first what happens to their visits, and after where they went (the team audit, 2026-11-28).
       const removeSheet = async (mb) => {
         const x = await api('GET', `/members/${mb.id}/removal`).catch((e) => { toast(e.message); return null; });
@@ -27673,7 +27683,7 @@
       const sorted = [...ws.members].sort((a, b) => (b.id === me?.id) - (a.id === me?.id) || a.name.localeCompare(b.name));
       for (const mb of sorted) {
         const you = mb.id === me?.id;
-        const notes = [{ owner: 'Owner', admin: 'Admin' }[mb.role] || 'Member', ...rolesOf(mb.id).map((r) => r.name), mb.hasPassword ? null : 'no password yet', onlineIds.has(mb.id) ? 'online' : null].filter(Boolean).join(' · ');
+        const notes = [mb.paused ? 'Paused' : null, { owner: 'Owner', admin: 'Admin' }[mb.role] || 'Member', ...rolesOf(mb.id).map((r) => r.name), mb.hasPassword ? null : 'no password yet', onlineIds.has(mb.id) ? 'online' : null].filter(Boolean).join(' · ');
         const row = h('div', { class: 'srow person' },
           h('span', {}, h('span', { class: 'live' + (onlineIds.has(mb.id) ? ' on' : '') }), mb.name, you ? ' (you)' : '', h('small', {}, notes)));
         // Owners change anyone; admins look after members.
@@ -27688,6 +27698,8 @@
               // Only shown now: the code that lets this one person set a new password.
               sheet(`${mb.name}’s reset code`, [h('p', {}, `${mb.name} is signed out. Give them this code (it works once, for 7 days). They choose Join team, type their name, the invite code and this reset code, and pick a new password.`), h('p', { class: 'reset-code' }, h('code', {}, w.claimCode), ' ', h('button', { class: 'btn small', onclick: () => { copyText(w.claimCode); toast('Copied'); } }, 'Copy'))], null);
             }).catch((e) => toast(e.message)) },
+            mb.paused ? { label: 'Turn back on', run: () => peopleCall('PATCH', '/members/' + mb.id, { paused: false }).then(() => toast(`${mb.name} can sign in again.`)) }
+              : { label: 'Pause…', run: () => pauseSheet(mb) },
             { label: 'Remove from team', danger: true, run: () => removeSheet(mb) },
           ].filter(Boolean)) }));
         }

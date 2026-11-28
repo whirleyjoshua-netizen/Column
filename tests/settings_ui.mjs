@@ -79,6 +79,15 @@ try {
   await sleep(500);
   await open('members');
   await A.until(`[...document.querySelectorAll('#settings .srow.person')].some((r) => r.textContent.startsWith('Ty'))`);
+  // Pausing instead of removing (the team audit, step 2).
+  const tyRow = `[...document.querySelectorAll('#settings .srow.person')].find((r) => r.textContent.startsWith('Ty'))`;
+  const tyMenu = (label) => A.ev(`(() => { ${tyRow}.querySelector('.icon-btn').click(); [...document.querySelectorAll('#menu button')].find((b) => b.textContent === ${JSON.stringify(label)}).click(); return true; })()`);
+  await tyMenu('Pause…');
+  ok(await A.until(`document.querySelector('#sheet .sheet h2')?.textContent === 'Pause Ty?' && document.querySelector('#sheet .sheet').textContent.includes('stay on the team as themselves')`), 'Pause… says what pausing does');
+  await A.ev(`[...document.querySelectorAll('#sheet .btns button')].find((b) => b.textContent === 'Pause').click(); true`);
+  ok(await A.until(`${tyRow}?.textContent.includes('Paused')`), 'the People list says Ty is paused');
+  await tyMenu('Turn back on');
+  ok(await A.until(`!${tyRow}?.textContent.includes('Paused')`), 'Turn back on brings Ty back');
   await A.ev(`[...document.querySelectorAll('#settings .srow.person')].find((r) => r.textContent.startsWith('Ty')).querySelector('.icon-btn').click(); true`);
   await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent === 'Remove from team').click(); true`);
   await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent === 'Click again to confirm').click(); true`);
