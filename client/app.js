@@ -3719,6 +3719,14 @@
     $('#settings').classList.add('hidden');
     if (S.tab === 'menu') setTab('home'); // what opens next sits over Home, so closing it lands there
     if (kind === 'tab') { if (k === 'apps') return openApps(); clearCovers(); return openBarItem(k); }
+    if (kind === 'tool' && k === 'chat' && narrowNow()) {
+      // Chat on a phone or in a column opens on the list of chats, unread first (the redesign, step 4); picking one opens it.
+      if (toolOpen) clearCovers();
+      C.listing = true;
+      openChat();
+      $('#chat').classList.add('side-open');
+      return renderChatSide();
+    }
     if (kind === 'tool') { const { ROWS } = toolRows(); if (toolOpen !== k) clearCovers(); return ROWS[k]?.run ? ROWS[k].run() : openTool(k); }
     if (kind === 'pin') return openPin(k);
     if (k === 'home') return goHome();
@@ -3836,6 +3844,8 @@
     renderAppDock();
     const away = S.tab !== 'home' || toolOpen || splitOpen || !$('#projects').classList.contains('hidden') || !$('#settings').classList.contains('hidden');
     document.body.classList.toggle('not-home', !!away);
+    // A page you reach from the tab bar isn't a pop-up: no ✕ on it (the redesign, step 6).
+    $('#tool').classList.toggle('tab-dest', !!toolOpen && tabBarKeys().includes('tab:' + toolOpen));
   }
   $('#homeBtn').addEventListener('click', () => goHome());
   $('#gearBtn').addEventListener('click', () => ($('#settings').classList.contains('hidden') ? openSettingsPage() : ($('#settings').classList.add('hidden'), shellMark())));
@@ -6950,6 +6960,13 @@
     const st = S.start;
     if (!st?.some((x) => !x.done)) return null;
     const done = st.filter((x) => x.done).length;
+    // On a phone or in a column it's one row until tapped (the redesign, step 3: it filled the first screen).
+    if (!wideMq.matches && !HM.startOpen) {
+      return h('section', { class: 'home-card start start-mini' },
+        h('button', { class: 'start-mini-row', 'data-act': 'start-open', onclick: () => { HM.startOpen = true; renderHome(); } },
+          h('b', {}, amAdmin() ? 'Get started' : `Welcome to ${S.workspace?.name || 'the team'}`), h('span', { class: 'hc-n' }, `${done} of ${st.length}`),
+          h('span', { class: 'start-bar' }, h('i', { style: `width:${Math.round((done / st.length) * 100)}%` })), h('span', { class: 'more-chev', 'aria-hidden': 'true' }, '›')));
+    }
     return card('start wide', amAdmin() ? 'Get started' : `Welcome to ${S.workspace?.name || 'the team'}`, `${done} of ${st.length}`, ['Hide', hideStart],
       h('div', { class: 'start-bar' }, h('i', { style: `width:${Math.round((done / st.length) * 100)}%` })),
       h('div', { class: 'start-list' }, st.filter((x) => START[x.key]).map((x, i) => {
@@ -7026,7 +7043,7 @@
       renderHome();
     });
   }
-  const WIDGET_NAMES = { start: 'Get started', notes: 'For you', needs: 'Needs you', today: 'Today', steps: 'Your steps', camps: 'Your campaigns', came: 'What came in', code: 'Code', news: 'News', bills: 'Bills this week' };
+  const WIDGET_NAMES = { next: 'Next job', start: 'Get started', notes: 'For you', needs: 'Needs you', today: 'Today', steps: 'Your steps', camps: 'Your campaigns', came: 'What came in', code: 'Code', news: 'News', bills: 'Bills this week' };
   function homeData() {
     const me = S.me?.memberId;
     const today = todayKey();
@@ -7085,6 +7102,19 @@
     HM.busy = false;
     renderHome();
   }
+  // Next job (the redesign, step 3): your next visit today, first on Home, with the job and its chat a tap away.
+  function nextJobCard(card, d) {
+    const v = d.next.find((e) => e.visitId && e.recordId && e.projectId);
+    if (!v) return null;
+    const rest = d.next.filter((e) => e.visitId && e !== v).length;
+    return card('next wide', 'Next job', null, rest ? [`${rest} more today`, () => homeOpenDay(d.today)] : null,
+      h('div', { class: 'next-job' },
+        h('div', { class: 'nj-when' }, v.start != null ? fmtTime(v.start) : 'Today'),
+        h('b', { class: 'nj-name' }, v.text),
+        h('div', { class: 'btns' },
+          h('button', { class: 'btn primary-btn', 'data-act': 'next-open', onclick: () => openJob(v.projectId, v.recordId, v.visitId) }, 'Open job'),
+          jbChatOff() ? null : h('button', { class: 'btn', 'data-act': 'next-chat', onclick: () => jbOpenChat(v.recordId, null) }, '💬 Chat'))));
+  }
   function homeView() {
     const d = homeData();
     const hr = new Date().getHours();
@@ -7113,6 +7143,7 @@
           h('button', { class: 'btn small widgets-edit', title: 'Pick and order Home’s widgets', onclick: widgetsSheet }, 'Edit widgets'))),
       HM.brief ? h('div', { class: 'home-brief' }, h('p', {}, HM.brief.text), h('small', {}, `Sidekick · ${ago(HM.brief.at)}`)) : null,
       h('div', { class: 'home-grid' },
+        nextJobCard(card, d),
         startCard(card),
         notes.length ? card('notes wide', 'For you', notes.length, ['Clear all', () => clearNote(null)],
           h('div', {}, notes.slice(0, 8).map((n) => h('div', { class: 'note-row' },
@@ -11531,7 +11562,7 @@
   }
   const unreadAt = (view) => unreadItems(view).some(mentionsMe);
   function markRead() {
-    if (!chatOn() || document.hidden) return jbChatBadges();
+    if (!chatOn() || document.hidden || C.listing) return jbChatBadges(); // the list of chats is showing, not a chat
     C.lastRead[C.view] = Date.now();
     store.set('lastRead', C.lastRead);
     jbChatBadges();
@@ -11548,14 +11579,23 @@
     C.title = h('div', { class: 'ch-title' });
     C.main = h('div', { class: 'ch-main' },
       h('div', { class: 'ch-head' },
-        h('button', { class: 'icon-btn ch-menu', 'aria-label': 'Feeds', html: I.menu, onclick: () => root.classList.toggle('side-open') }),
+        h('button', { class: 'icon-btn ch-menu', 'aria-label': 'Feeds', html: I.menu, onclick: () => { C.listing = root.classList.toggle('side-open') && !wideMq.matches; if (!C.listing) chatChanged(); else renderChatSide(); } }),
         C.title,
         h('button', { class: 'icon-btn ch-search', title: 'Search  (⌘K)', 'aria-label': 'Search', html: I.search, onclick: () => openPalette() })
       ),
       (C.pinbar = h('div', { class: 'ch-pins', 'aria-label': 'Pinned to this chat' })),
       (C.tabs = h('div', { class: 'ch-tabs', role: 'tablist', 'aria-label': 'Show' }))
     );
-    root.append(C.side, h('div', { class: 'ch-scrim', onclick: () => root.classList.remove('side-open') }), C.main);
+    root.append(C.side, h('div', { class: 'ch-scrim', onclick: () => { root.classList.remove('side-open'); if (C.listing) { C.listing = false; chatChanged(); } } }), C.main);
+    // With touch, a message's buttons show when you tap it, not all the time (the redesign, step 4).
+    root.addEventListener('click', (e) => {
+      if (!matchMedia('(hover: none)').matches) return;
+      const m = e.target.closest('.msg');
+      if (!m || e.target.closest('a, button, input, textarea, select, .actions, video, audio')) return;
+      const was = m.classList.contains('acts-on');
+      for (const x of root.querySelectorAll('.msg.acts-on')) x.classList.remove('acts-on');
+      if (!was) m.classList.add('acts-on');
+    });
   }
 
   function openChannel(view) {
@@ -12109,7 +12149,7 @@
   function chanRow(view, name) {
     const n = view === C.view ? 0 : unread(view);
     const ch = channelById(viewChannel(view));
-    const row = h('div', { class: 'ch-row' + (view === C.view ? ' on' : '') + (n ? ' unread' : ''), onclick: () => openChannel(view) },
+    const row = h('div', { class: 'ch-row' + (view === C.view ? ' on' : '') + (n ? ' unread' : ''), onclick: () => { const was = C.listing; C.listing = false; openChannel(view); if (was) chatChanged(); } },
       h('span', { class: 'hash' }, '#'),
       h('span', { class: 'ch-name' }, name),
       campById(ch?.campaignId)?.private ? h('span', { class: 'ch-lock', title: 'Private campaign', html: I.lock })
@@ -12214,7 +12254,13 @@
       { label: '# New feed', run: () => newChannel(head) },
       { label: 'New folder', run: () => askName(head, 'Folder name', (name) => wsCall('POST', '/chat-folders', { name })) },
     ]) }));
-    const out = [head, chanRow('chat', 'general')];
+    const out = [head];
+    // On a phone or in a column, what has news comes first (the redesign, step 4), and again in its place below.
+    if (!wideMq.matches) {
+      const news = [['chat', 'general'], ...channels.map((c) => ['ch:' + c.id, c.name])].filter(([v]) => unread(v));
+      if (news.length) out.push(h('div', { class: 'ch-sec-h' }, 'Unread'), ...news.map(([v, name]) => chanRow(v, name)), h('div', { class: 'ch-sec-h' }, 'All chats'));
+    }
+    out.push(chanRow('chat', 'general'));
     for (const ch of channels.filter((c) => !c.folderId)) out.push(chanRow('ch:' + ch.id, ch.name));
     for (const f of folders) {
       const shut = !!C.collapsed[f.id];
@@ -17807,14 +17853,25 @@
     return h('aside', { class: 'pj-panel' + (itemFields.length || richFields.length ? ' wide' : '') + (tabBar ? ' tabbed' : ''), 'data-id': r.id, 'data-tab': tab },
       h('div', { class: 'pj-panel-h' }, h('small', {}, `${t.icon || ''} ${t.singular || t.name}`), h('span', { style: 'flex:1' }),
         h('button', { class: 'icon-btn', 'aria-label': 'Record options', html: I.more, onclick: (e) => openMenu(e.currentTarget, [pinRow('rec:' + r.id, recName(t, r)), { label: 'Share to chat…', run: () => shareMenu(e.target, linkToken('record', r.id)) }, t.scan ? { label: 'New label (the old one stops working)…', run: async () => { try { await api('POST', `/records/${r.id}/tag`); prLabels(p, t, [r.id]); } catch (er) { toast(er.message); } } } : null, { label: `Delete this ${(t.singular || 'record').toLowerCase()}`, danger: true, run: async () => { if (await prCall('DELETE', '/records/' + r.id)) { PR.records.set(p.id, prRecs(p.id).filter((x) => x.id !== r.id)); PR.panel = null; renderProjects(); } } }].filter(Boolean)) }),
-        h('button', { class: 'icon-btn', 'aria-label': 'Close', html: I.close, onclick: () => { PR.panel = null; PR.visit = null; renderProjects(); } })),
+        h('button', { class: 'icon-btn', 'aria-label': 'Close', title: PR.solo ? 'Back' : 'Close', html: PR.solo ? I.back : I.close, onclick: () => { PR.panel = null; PR.visit = null; renderProjects(); } })),
       title,
       t.scan ? assetBar(p, t, r) : null,
       custFields.length ? prVisitBar(p, t, r) : null,
       jbRunCard(p, t, r), // a job's flow, above its tabs: where it is stays in sight whichever tab Next opens
       tabBar,
       h('div', { class: 'pj-tab-body', role: tabBar ? 'tabpanel' : null }, ...body),
-      h('small', { class: 'pj-meta' }, `Added by ${r.by} · ${ago(r.createdAt)}${r.updatedAt > r.createdAt + 1000 ? ` · changed ${ago(r.updatedAt)}` : ''}${r.extId ? ` · from another app (${r.extId})` : ''}`));
+      h('small', { class: 'pj-meta' }, `Added by ${r.by} · ${ago(r.createdAt)}${r.updatedAt > r.createdAt + 1000 ? ` · changed ${ago(r.updatedAt)}` : ''}${r.extId ? ` · from another app (${r.extId})` : ''}`),
+      jobSoloBar(p, t, r));
+  }
+  // A job opened as its own page (a phone or a docked column) ends in a bar under your thumb: its chat, and its next
+  // step when that step is yours to do (the redesign, step 5).
+  function jobSoloBar(p, t, r) {
+    if (!PR.solo || !jbIsJobList(t)) return null;
+    const run = JB.runs.get(r.id);
+    const cur = run?.steps?.find((x) => x.state === 'current');
+    const next = cur && jbMayNext(cur) ? h('button', { class: 'btn primary-btn', 'data-act': 'solo-next', onclick: () => jbAction(p, t, r, cur) }, cur.kind === 'quote' && cur.quote?.url ? '🔗 Copy the quote link' : JB_NEXT[cur.kind]) : null;
+    const chat = jbChatOff() ? null : h('button', { class: 'btn', 'data-act': 'solo-chat', onclick: () => jbOpenChat(r.id, r.chatId) }, '💬 Chat');
+    return next || chat ? h('div', { class: 'pj-solo-bar' }, chat, next) : null;
   }  // + Add a detail on a record: the details jobs usually need, one tap each (for every record in the list), or any field.
   const PR_DETAILS = [
     { type: 'contact', name: 'Customer', ic: '👤', about: 'From Contacts, or a new one' },
