@@ -10890,7 +10890,7 @@
     };
     const drawOutline = (o) => {
       const start = todayKey();
-      box.replaceChildren(
+      box.replaceChildren(...[
         h('h3', { class: 'pb-goal' }, o.goal),
         h('dl', { class: 'pb-numbers' }, o.numbers.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
         h('ol', { class: 'pb-phases' }, o.phases.map((ph) => h('li', { class: 'pb-phase' },
@@ -10899,7 +10899,7 @@
             ph.watch ? h('p', { class: 'day-hint' }, 'Watch: ' + ph.watch) : null)))),
         o.targets.length ? h('p', { class: 'pb-targets' }, h('b', {}, 'Targets: '), o.targets.map((x) => `${x.title} ${x.target}`).join(' · ')) : null,
         o.wrong.length ? h('p', { class: 'day-hint pb-wrong' }, h('b', {}, 'Usually goes wrong: '), o.wrong.join('; ')) : null,
-        h('p', { class: 'day-hint' }, 'Seats: ' + o.seats.map((x) => x.name).join(', ') + '. You’re in Owner; name the rest once it’s made.'));
+        h('p', { class: 'day-hint' }, 'Seats: ' + o.seats.map((x) => x.name).join(', ') + '. You’re in Owner; name the rest once it’s made.')].filter(Boolean));
     };
     const drawQs = () => qs.replaceChildren(...pb.questions.filter((q) => !q.only || q.only.includes(A.variant)).map((q) => {
       const i = h('input', { 'data-key': q.key, type: q.kind === 'text' ? 'text' : 'number', min: 0, value: A.answers[q.key] ?? '', inputmode: q.kind === 'text' ? null : 'numeric' });
