@@ -23,6 +23,7 @@ import { routesOn, dayRoute, driveDistance, geocodeOnce } from './routes.js';
 import { projectsModule } from './projects.js';
 import { invoicesModule } from './invoices.js';
 import { jobFlowsModule, isJobRun } from './jobflows.js';
+import { playbookList, playbookOutline } from './playbooks.js';
 import { inventoryModule } from './inventory.js';
 import { publicApiModule } from './publicapi.js';
 import { quickbooksModule } from './quickbooks.js';
@@ -591,7 +592,7 @@ const toolsOf = (ws) => Object.fromEntries(TOOL_KEYS.map((k) => [k, ws.settings?
 // everything. A tool off for the whole team (toolsOf) stays off for everyone.
 const MEMBER_DEFAULTS = { contacts: false, projects: true, camps: true, docs: true, chat: true, column: true, templates: true, inventory: true, bills: true, meetings: true, map: true, vault: true, whiteboard: true, teamSchedule: false, teamKpis: false, agentBuild: true };
 const MEMBER_LABEL = { prices: 'Prices and job money', allJobs: 'Every job', contacts: 'Contacts', projects: 'Boards', camps: 'Campaigns', docs: 'Folders & Docs', chat: 'Chat', column: 'Stacks', templates: 'Templates', inventory: 'Inventory', bills: 'Finance', meetings: 'Meeting notes', map: 'Map', vault: 'Vault', whiteboard: 'Whiteboard', teamSchedule: 'The team’s schedule', teamKpis: 'The team’s numbers (Analytics)', agentBuild: 'Building your own agents' };
-const MEMBER_ROUTES = { contacts: ['contacts', 'contact-groups'], projects: ['projects', 'project-templates', 'records', 'jobs', 'job-flows', 'job-items'], camps: ['board'], docs: ['docs', 'folders', 'dirs', 'doc-templates'], column: ['stacks'], templates: ['msg-templates'], inventory: ['inventory'], bills: ['money', 'bills', 'budgets', 'finance'], meetings: ['meetings'], map: ['trips', 'pins', 'zones', 'mileage', 'map'], vault: ['vault'], whiteboard: ['boards'], teamSchedule: ['workload', 'forecast', 'hours'] };
+const MEMBER_ROUTES = { contacts: ['contacts', 'contact-groups'], projects: ['projects', 'project-templates', 'records', 'jobs', 'job-flows', 'job-items'], camps: ['board', 'playbooks'], docs: ['docs', 'folders', 'dirs', 'doc-templates'], column: ['stacks'], templates: ['msg-templates'], inventory: ['inventory'], bills: ['money', 'bills', 'budgets', 'finance'], meetings: ['meetings'], map: ['trips', 'pins', 'zones', 'mileage', 'map'], vault: ['vault'], whiteboard: ['boards'], teamSchedule: ['workload', 'forecast', 'hours'] };
 const memberAccessOf = (ws) => Object.fromEntries(Object.keys(MEMBER_DEFAULTS).map((k) => [k, typeof ws.settings?.memberAccess?.[k] === 'boolean' ? ws.settings.memberAccess[k] : MEMBER_DEFAULTS[k]]));
 // By role (the team audit, 2026-11-28, step 2): a role turns any switch on or off for the people who have it, and two
 // only a role gives: prices (job prices and money, sending quotes) and allJobs (see and change every job). One of
@@ -3129,7 +3130,10 @@ const budgetSpent = (c) => [c, ...subsOf(c)].reduce((n, x) => n + (campMoney(x.i
 const publicCampaign = ({ wsId, test, ...c }) => ({ ...c, test: test ? { by: test.by, startedAt: test.startedAt, testers: test.testers, log: test.log || [] } : db.campaigns[c.parentId]?.test ? { inMain: true, testers: db.campaigns[c.parentId].test.testers, log: [] } : null, followUps: followUpsOf(c), money: campMoney(c.id), ...(c.budget ? { budgetSpent: budgetSpent(c) } : {}) });
 // A money goal fills from Finance: money in tagged to it, less money out.
 const goalSaved = (id) => Object.values(db.money).reduce((n, x) => (x.goalId === id ? n + (x.kind === 'in' ? x.amount : -x.amount) : n), 0);
-const publicGoal = ({ wsId, needKey, ...g }) => { if (g.needs?.length) g = { ...g, needs: needsOf(g) }; return g.kind === 'money' ? { ...g, saved: goalSaved(g.id) } : g; };
+const publicGoal = ({ wsId, needKey, later, ...g }) => {
+  // A playbook phase waiting for the one before goes out with how many tasks it will bring.
+  if (later?.length) g.later = later.length;
+  if (g.needs?.length) g = { ...g, needs: needsOf(g) }; return g.kind === 'money' ? { ...g, saved: goalSaved(g.id) } : g; };
 const publicAttempt = ({ wsId, ...x }) => x;
 const publicList = ({ wsId, ...l }) => l;
 const isDate = (v) => v === null || isDay(v);
@@ -4023,6 +4027,54 @@ function runTemplate(tpl, { date, time, by, cast, recordId }) {
   return c;
 }
 // A saved campaign's lists, goals and tasks, put into a new run of it.
+// A Campaign from a playbook (server/playbooks.js; tests/playbooks.mjs): its phases, their tasks for a seat each, its
+// targets, what to watch and how it usually goes wrong (notes on the phases). Seats are the campaign's roles, whoever
+// makes it in Owner. One phase at a time (pace 'phase'): the later phases wait with their tasks in g.later, and get them
+// when the phase before is done (pbNextPhase), due from that day.
+function playbookCampaign(ws, auth, o, pace) {
+  const today = dayIn(tzOf(ws));
+  const byPhase = pace === 'phase';
+  const c = createCampaign(ws, auth, {
+    name: o.name, brief: o.brief, audience: o.audience, strategy: o.strategy, start: today, end: addDays(today, o.days), outcomes: o.outcomes, methods: o.methods,
+    cast: o.seats.map((x) => ({ id: x.id, name: x.name, about: x.about, memberIds: x.id === 'owner' ? [auth.memberId] : [] })),
+  }, { playbook: { key: o.key, variant: o.variant, answers: o.answers, pace: byPhase ? 'phase' : 'all' } });
+  const spec = (t, from = 0) => ({ ref: t.ref, text: t.text, dueIn: t.dueIn - from, castId: t.seat, ...(t.description ? { description: t.description } : {}), ...(t.action ? { action: t.action } : {}) });
+  const goals = o.phases.map((ph, i) => ({
+    ref: ph.ref, title: ph.title, kind: 'tasks', order: i, dueIn: ph.dueIn,
+    resources: [ph.watch ? { kind: 'note', title: 'What to watch', text: ph.watch } : null, i === o.phases.length - 1 && o.wrong.length ? { kind: 'note', title: 'How it usually goes wrong', text: o.wrong.map((x) => '• ' + x).join('\n') } : null].filter(Boolean),
+    tasks: byPhase && i > 0 ? [] : ph.tasks.map((t) => spec(t)),
+  }));
+  o.targets.forEach((x, i) => goals.push({ ref: 'target' + i, title: x.title, kind: x.kind, target: x.target, counts: x.counts, order: o.phases.length + i, dueIn: o.days, tasks: [] }));
+  fillCampaign(ws, auth, c, { campaign: {}, goals }, today, auth.memberId);
+  if (byPhase) {
+    const made = goalsInOrder(c).filter((g) => g.kind === 'tasks');
+    o.phases.forEach((ph, i) => { if (i > 0 && made[i]) { made[i].later = ph.tasks.map((t) => spec(t, o.phases[i - 1].dueIn)); broadcast(ws.id, { type: 'goal', goal: publicGoal(made[i]) }); } });
+  }
+  save();
+  broadcast(ws.id, { type: 'campaign', campaign: publicCampaign(c) });
+  return c;
+}
+// The phase after a finished one gets its tasks, due counted from today.
+function pbNextPhase(c, done) {
+  const next = goalsInOrder(c).filter((g) => g.kind === 'tasks').find((g) => g.later?.length && (g.order ?? 0) > (done.order ?? 0));
+  if (!next || goalsInOrder(c).some((g) => g.kind === 'tasks' && (g.order ?? 0) < (next.order ?? 0) && (g.later?.length || !stepFinished(g)))) return;
+  const ws = db.workspaces[c.wsId];
+  const owner = ws.members.find((m) => m.id === c.ownerId) || ws.members.find((m) => m.role === 'owner');
+  const today = dayIn(tzOf(ws));
+  for (const st of next.later) {
+    const t = applyTask({ id: rid(), wsId: ws.id, by: 'Kloomie', createdAt: Date.now(), text: '', done: false, doneAt: null, due: null, priority: 0, goalId: next.id, assigneeId: null },
+      { text: st.text, due: addDays(today, Math.max(0, st.dueIn)) });
+    if (castRole(c, st.castId)) Object.assign(t, { castId: st.castId, assigneeId: null, roleId: null, assignedBy: owner?.id || null });
+    if (STEP_KINDS.includes(st.action?.kind)) t.action = { kind: st.action.kind };
+    if (st.description) t.description = String(st.description).slice(0, 8000);
+    noteWork(t, null);
+    db.tasks[t.id] = t;
+    broadcast(ws.id, { type: 'task', task: publicTask(t) });
+  }
+  delete next.later;
+  broadcast(ws.id, { type: 'goal', goal: publicGoal(next) });
+  save();
+}
 function fillCampaign(ws, owner, c, snap, date, by) {
   const due = (n) => (n == null ? null : addDays(date, n));
   const lists = new Map();
@@ -4519,6 +4571,7 @@ function jobStepsOnce(wsId, by, byId) {
     // A run's step: once per completion cycle (goalId:reopens), with the cycle, so an automation can run only the first time.
     const run = isJobRun(camp) ? { run: true, flowId: camp.flowId, cycle: (g.reopens || 0) + 1, again: (g.reopens || 0) > 0 } : {};
     if (m) automate(wsId, 'step.done', { goal: g, campaign: camp, who: by, whoId: byId, ...run });
+    if (m && camp?.playbook) pbNextPhase(camp, g);
     if (isJobRun(camp)) JF.tell(camp);
   }
   for (const c of Object.values(db.campaigns)) {
@@ -9604,6 +9657,19 @@ async function api(req, res, url) {
     return send(res, 405, { error: 'Method not allowed' });
   }
 
+  // Playbooks: what's on offer, the outline from the team's answers, and the campaign made from it.
+  if (a === 'playbooks') {
+    if (m === 'GET' && !b) return send(res, 200, { playbooks: playbookList() });
+    if (m === 'POST' && b && (c === 'outline' || c === 'make')) {
+      const body = await readJson(req, 20_000);
+      if (!playbookList().some((x) => x.key === b)) return send(res, 404, { error: 'That playbook isn’t here.' });
+      const o = playbookOutline(b, String(body.variant || ''), body.answers);
+      if (!o) return send(res, 400, { error: 'Pick what you want from it first.' });
+      if (c === 'outline') return send(res, 200, o);
+      return send(res, 200, publicCampaign(playbookCampaign(ws, auth, o, body.pace)));
+    }
+    return send(res, 404, { error: 'Not found' });
+  }
   if (a === 'campaigns') {
     if (m === 'POST' && !b) {
       const c = createCampaign(ws, auth, await readJson(req, 100_000));

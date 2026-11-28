@@ -5386,3 +5386,22 @@ body:not(.wide).not-home #confirmBar { display: none; }
 .role-access { max-height: 42vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; }
 .role-access .role-acc { gap: 10px; }
 .role-access .role-acc select { flex: none; max-width: 48%; }
+
+/* Playbooks: what you want from it, your numbers, the plan it makes. */
+.pb { display: flex; flex-direction: column; gap: 10px; }
+.pb h3 { margin: 6px 0 0; font-size: 14px; }
+.pb-variants { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.pb-variant { text-align: left; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; background: var(--card); display: flex; flex-direction: column; gap: 2px; cursor: pointer; color: var(--text); font: inherit; }
+.pb-variant small { color: var(--muted); }
+.pb-variant.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.pb-qs { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.pb-qs input { width: 100%; }
+.pb-outline { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--card); }
+.pb-goal { margin: 0 0 6px; font-size: 15px; }
+.pb-numbers { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0 0 8px; font-size: 13px; }
+.pb-numbers dt { color: var(--muted); }
+.pb-numbers dd { margin: 0; }
+.pb-phases { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.pb-phase summary { cursor: pointer; }
+.pb-phase ul { margin: 4px 0; padding-left: 18px; font-size: 13px; }
+.pb-targets, .pb-wrong { margin: 8px 0 0; font-size: 13px; }
