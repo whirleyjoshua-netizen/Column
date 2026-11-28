@@ -4164,14 +4164,13 @@ body:not(.wide).typing .sheet-wrap { bottom: 0; }
 .widget-row .pick { flex: 1; }
 /* Home's widgets side by side on a phone or in a docked column: one big widget at a time, swiped through. */
 .home-dots { display: none; }
-body:not(.wide) .home-grid { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; gap: 12px; padding: 2px 16px 6px; margin: 0 -16px; scrollbar-width: none; overscroll-behavior-x: contain; align-items: stretch; }
-body:not(.wide) .home-grid::-webkit-scrollbar { display: none; }
-body:not(.wide) .home-grid > .home-card { flex: 0 0 86%; scroll-snap-align: center; height: calc(100dvh - var(--dock-h) - 236px); min-height: 260px; overflow-y: auto; padding: 14px 16px; border-radius: 18px; }
-body:not(.wide) .home-dots { display: flex; justify-content: center; align-items: center; gap: 7px; margin: 10px 0 0; }
+/* The redesign, step 3 (2026-11-28): Home is one list down the screen on a phone or in a column; no carousel. */
+body:not(.wide) .home-grid { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 2px 0 16px; }
+body:not(.wide) .home-grid > .home-card { width: auto; max-width: none; padding: 14px 16px; border-radius: 16px; }
 .home-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); cursor: pointer; transition: width 0.15s; }
 .home-dots i.on { background: var(--accent); width: 18px; border-radius: 4px; }
 .home-prev, .home-next { display: none; font-size: 18px; }
-body.column:not(.wide) .home-prev, body.column:not(.wide) .home-next { display: inline-flex; }
+
 /* Workspace profile, step 3: proof anywhere */
 .wp-check,.sheet label.wp-check{flex-direction:row;font-size:inherit;color:inherit;display:flex;gap:10px;align-items:flex-start;cursor:pointer;margin:6px 0 10px}
 .wp-check input{margin-top:3px;flex:none}
@@ -5382,3 +5381,13 @@ body:not(.wide) .confirm-bar:not(.open) .cb-short, body:not(.wide) .confirm-bar:
 body:not(.wide) .confirm-bar:not(.open) { flex-wrap: nowrap; padding: 6px 8px 6px 12px; }
 body:not(.wide) .confirm-bar:not(.open) .cb-short { flex: 1; font-weight: 600; }
 body:not(.wide).not-home #confirmBar { display: none; }
+
+/* Home, step 3: the next job first; Get started as one row until tapped. */
+.next-job { display: flex; flex-direction: column; gap: 4px; }
+.nj-when { font-size: 13px; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.nj-name { font-size: 17px; }
+.next-job .btns { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.home-card.next { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.home-card.start-mini { padding: 0 !important; }
+.start-mini-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 16px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; min-height: 52px; }
+.start-mini-row .start-bar { flex: 1; height: 6px; margin: 0; }

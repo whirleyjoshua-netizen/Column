@@ -6924,6 +6924,13 @@
     const st = S.start;
     if (!st?.some((x) => !x.done)) return null;
     const done = st.filter((x) => x.done).length;
+    // On a phone or in a column it's one row until tapped (the redesign, step 3: it filled the first screen).
+    if (!wideMq.matches && !HM.startOpen) {
+      return h('section', { class: 'home-card start start-mini' },
+        h('button', { class: 'start-mini-row', 'data-act': 'start-open', onclick: () => { HM.startOpen = true; renderHome(); } },
+          h('b', {}, amAdmin() ? 'Get started' : `Welcome to ${S.workspace?.name || 'the team'}`), h('span', { class: 'hc-n' }, `${done} of ${st.length}`),
+          h('span', { class: 'start-bar' }, h('i', { style: `width:${Math.round((done / st.length) * 100)}%` })), h('span', { class: 'more-chev', 'aria-hidden': 'true' }, '›')));
+    }
     return card('start wide', amAdmin() ? 'Get started' : `Welcome to ${S.workspace?.name || 'the team'}`, `${done} of ${st.length}`, ['Hide', hideStart],
       h('div', { class: 'start-bar' }, h('i', { style: `width:${Math.round((done / st.length) * 100)}%` })),
       h('div', { class: 'start-list' }, st.filter((x) => START[x.key]).map((x, i) => {
@@ -7000,7 +7007,7 @@
       renderHome();
     });
   }
-  const WIDGET_NAMES = { start: 'Get started', notes: 'For you', needs: 'Needs you', today: 'Today', steps: 'Your steps', camps: 'Your campaigns', came: 'What came in', code: 'Code', news: 'News', bills: 'Bills this week' };
+  const WIDGET_NAMES = { next: 'Next job', start: 'Get started', notes: 'For you', needs: 'Needs you', today: 'Today', steps: 'Your steps', camps: 'Your campaigns', came: 'What came in', code: 'Code', news: 'News', bills: 'Bills this week' };
   function homeData() {
     const me = S.me?.memberId;
     const today = todayKey();
@@ -7059,6 +7066,19 @@
     HM.busy = false;
     renderHome();
   }
+  // Next job (the redesign, step 3): your next visit today, first on Home, with the job and its chat a tap away.
+  function nextJobCard(card, d) {
+    const v = d.next.find((e) => e.visitId && e.recordId && e.projectId);
+    if (!v) return null;
+    const rest = d.next.filter((e) => e.visitId && e !== v).length;
+    return card('next wide', 'Next job', null, rest ? [`${rest} more today`, () => homeOpenDay(d.today)] : null,
+      h('div', { class: 'next-job' },
+        h('div', { class: 'nj-when' }, v.start != null ? fmtTime(v.start) : 'Today'),
+        h('b', { class: 'nj-name' }, v.text),
+        h('div', { class: 'btns' },
+          h('button', { class: 'btn primary-btn', 'data-act': 'next-open', onclick: () => openJob(v.projectId, v.recordId, v.visitId) }, 'Open job'),
+          jbChatOff() ? null : h('button', { class: 'btn', 'data-act': 'next-chat', onclick: () => jbOpenChat(v.recordId, null) }, '💬 Chat'))));
+  }
   function homeView() {
     const d = homeData();
     const hr = new Date().getHours();
@@ -7087,6 +7107,7 @@
           h('button', { class: 'btn small widgets-edit', title: 'Pick and order Home’s widgets', onclick: widgetsSheet }, 'Edit widgets'))),
       HM.brief ? h('div', { class: 'home-brief' }, h('p', {}, HM.brief.text), h('small', {}, `Sidekick · ${ago(HM.brief.at)}`)) : null,
       h('div', { class: 'home-grid' },
+        nextJobCard(card, d),
         startCard(card),
         notes.length ? card('notes wide', 'For you', notes.length, ['Clear all', () => clearNote(null)],
           h('div', {}, notes.slice(0, 8).map((n) => h('div', { class: 'note-row' },

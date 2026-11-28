@@ -58,6 +58,10 @@ try {
   const p = await rico('POST', '/projects', { template: 'trades', trades: ['cleaning'] });
   const tp = p.types[0];
   const job = await rico('POST', `/projects/${p.id}/records`, { typeId: tp.id, values: { job: 'Burns Home' } });
+  // Step 3: a visit later today, for Home's Next job.
+  const ricoId = st.workspace.members.find((m) => m.name === 'Rico Vega').id;
+  const today0 = new Date(); const dayK = `${today0.getFullYear()}-${String(today0.getMonth() + 1).padStart(2, '0')}-${String(today0.getDate()).padStart(2, '0')}`;
+  await rico('POST', `/records/${job.id}/visits`, { kind: 'Clean', date: dayK, start: 1430, end: 1439, memberIds: [ricoId] });
   for (const text of ['Order blinds for Smith', 'Call Lopez back', 'Restock van']) await rico('POST', '/tasks', { text, due: new Date().toISOString().slice(0, 10) });
   // A team that doesn't run jobs.
   const o = await api()('POST', '/auth', { mode: 'create', workspace: 'Plain ' + t, name: 'Olly', email: `olly${t}@t.test`, password: 'longenough2', device: 'iPhone', deviceId: 'd2' });
@@ -74,6 +78,22 @@ try {
   ok(await A.ev(`document.querySelector('#appDock [data-go="go:home"]').classList.contains('on')`), 'Home is lit on Home');
   ok(!(await A.ev(vis('#menuBtn'))) && !(await A.ev(vis('#homeBtn'))), 'no ☰ and no house up top');
   ok(await A.ev(`document.querySelectorAll('#home .home-grid > .home-card').length > 0`), 'Home still has its widgets');
+
+  // ---- step 3: Home is Today, one list down the screen, the next job first ----
+  ok(await A.until(`!!document.querySelector('#home .home-card.next') && /Burns Home/.test(document.querySelector('#home .home-card.next').textContent)`, 6000), 'Home starts with the next job: Burns Home');
+  ok(await A.ev(`document.querySelector('#home .home-grid > .home-card')?.classList.contains('next')`), 'first of all');
+  ok(await A.ev(`!!document.querySelector('#home .home-card.next [data-act="next-open"]') && !!document.querySelector('#home .home-card.next [data-act="next-chat"]')`), 'with Open job and Chat');
+  ok(await A.ev(`(() => { const cs = [...document.querySelectorAll('#home .home-grid > .home-card')].map((c) => c.getBoundingClientRect()); return cs.length >= 3 && cs.every((r, i) => !i || (Math.abs(r.left - cs[0].left) < 2 && r.top >= cs[i - 1].bottom - 1)); })()`), 'the widgets run down the screen, one under another, not side by side');
+  ok(!(await A.ev(vis('#home .home-dots'))) && await A.ev(`getComputedStyle(document.querySelector('#home .home-grid')).overflowX !== 'auto'`), 'no carousel, no dots');
+  const sc = await A.ev(rect('#home .home-card.start'));
+  ok(sc && sc.h <= 72, 'Get started is one row: ' + JSON.stringify(sc));
+  await A.ev(`document.querySelector('#home .home-card.start [data-act="start-open"]').click(); true`);
+  ok(await A.until(vis('#home .home-card.start .start-list')), 'tapping it opens its steps');
+  await A.shot('phone-home-today');
+  await A.ev(`document.querySelector('#home .home-card.next [data-act="next-open"]').click(); true`);
+  ok(await A.until(`document.querySelector('#projects').classList.contains('pj-solo') && document.querySelector('#projects .pj-panel')?.dataset.id === ${JSON.stringify(job.id)}`, 8000), 'Open job opens the job’s page');
+  await A.ev(`document.querySelector('#projects .pj-panel .pj-panel-h [aria-label="Close"]').click(); true`);
+  ok(await A.until(`document.querySelector('#projects').classList.contains('hidden') && !document.querySelector('#home').classList.contains('hidden')`, 5000), 'and closing it is back on Home');
 
   // ---- step 1: the confirm-your-email box is one line, on Home only ----
   const cb = await A.ev(rect('#confirmBar'));

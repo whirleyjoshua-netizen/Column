@@ -52,16 +52,11 @@ try {
   ok(!(await A.ev(vis('#menuBtn'))) && await A.ev(vis('#gearBtn')) && !(await A.ev(vis('#skBtn'))), 'the top bar has the settings icon, and no ☰');
   ok(!(await A.ev(vis('#topTabs'))), 'no row of tabs across the top');
 
-  // Home: widgets side by side, swiped one at a time, with dots.
+  // Home: widgets one under another down the screen (the redesign, step 3, 2026-11-28: it was a sideways carousel).
   ok(await A.until(`document.querySelectorAll('#home .home-grid > .home-card').length >= 4`), 'Home is made of widgets');
   await A.shot('phone-home');
-  ok(await A.ev(`(() => { const g = document.querySelector('#home .home-grid'), c = g.querySelector('.home-card').getBoundingClientRect(); return getComputedStyle(g).overflowX === 'auto' && g.scrollWidth > g.clientWidth * 2 && c.width > 390 * 0.75 && c.width < 390; })()`), 'they scroll sideways, one big widget at a time');
-  const n = await A.ev(`document.querySelectorAll('#home .home-grid > .home-card').length`);
-  ok(await A.ev(`document.querySelectorAll('#home .home-dots i').length`) === n && await A.ev(`document.querySelectorAll('#home .home-dots i.on').length === 1 && document.querySelector('#home .home-dots i').classList.contains('on')`), `a dot for each of the ${n} widgets, the first lit`);
-  await A.ev(`(() => { const g = document.querySelector('#home .home-grid'); g.scrollLeft = g.querySelectorAll('.home-card')[1].offsetLeft - g.offsetLeft; g.dispatchEvent(new Event('scroll')); return true; })()`);
-  ok(await A.until(`[...document.querySelectorAll('#home .home-dots i')].findIndex((x) => x.classList.contains('on')) === 1`), 'swiping to the next one lights its dot');
-  await A.ev(`document.querySelectorAll('#home .home-dots i')[2].click(); true`);
-  ok(await A.until(`[...document.querySelectorAll('#home .home-dots i')].findIndex((x) => x.classList.contains('on')) === 2`), 'tapping a dot goes to that widget: ' + await A.ev(`(() => { const g = document.querySelector('#home .home-grid'); return JSON.stringify({ sl: g.scrollLeft, offs: [...g.children].map((c) => c.offsetLeft), cw: g.clientWidth, on: [...document.querySelectorAll('#home .home-dots i')].findIndex((x) => x.classList.contains('on')), same: g.isConnected }); })()`));
+  ok(await A.ev(`(() => { const cs = [...document.querySelectorAll('#home .home-grid > .home-card')].map((c) => c.getBoundingClientRect()); return cs.every((r, i) => !i || (Math.abs(r.left - cs[0].left) < 2 && r.top >= cs[i - 1].bottom - 1)) && cs[0].width > 390 * 0.8; })()`), 'they run down the screen, full width, one under another');
+  ok(!(await A.ev(vis('#home .home-dots'))), 'no dots to swipe through');
 
   // The tab bar: five fixed places at the bottom (the redesign, 2026-11-28; it was a dock of four you picked).
   ok(await A.ev(vis('#appDock')), 'a tab bar at the bottom');
@@ -123,7 +118,7 @@ try {
   await A.cmd('Emulation.setDeviceMetricsOverride', { width: 420, height: 900, deviceScaleFactor: 1, mobile: false });
   await A.cmd('Emulation.setEmulatedMedia', { features: [{ name: 'hover', value: 'hover' }, { name: 'pointer', value: 'fine' }] });
   await A.ev(`document.querySelector('#appDock [data-go="go:home"]')?.click(); true`);
-  ok(await A.until(`document.body.classList.contains('column') && ${vis('#home .home-next')}`), 'in a docked column, arrows step through the widgets');
+  ok(await A.until(`document.body.classList.contains('column') && !${vis('#home .home-next')} && document.querySelectorAll('#home .home-grid > .home-card').length >= 3`), 'in a docked column too, the widgets run down the page (no arrows)');
   await A.shot('column-home');
 
   // Full size: unchanged.
