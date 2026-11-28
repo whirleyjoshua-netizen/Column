@@ -590,10 +590,28 @@ const toolsOf = (ws) => Object.fromEntries(TOOL_KEYS.map((k) => [k, ws.settings?
 // member and keeps its data off their devices (memberMay, MEMBER_ROUTES, the /state filter); owners and admins keep
 // everything. A tool off for the whole team (toolsOf) stays off for everyone.
 const MEMBER_DEFAULTS = { contacts: false, projects: true, camps: true, docs: true, chat: true, column: true, templates: true, inventory: true, bills: true, meetings: true, map: true, vault: true, whiteboard: true, teamSchedule: false, teamKpis: false, agentBuild: true };
-const MEMBER_LABEL = { contacts: 'Contacts', projects: 'Boards', camps: 'Campaigns', docs: 'Folders & Docs', chat: 'Chat', column: 'Stacks', templates: 'Templates', inventory: 'Inventory', bills: 'Finance', meetings: 'Meeting notes', map: 'Map', vault: 'Vault', whiteboard: 'Whiteboard', teamSchedule: 'The team’s schedule', teamKpis: 'The team’s numbers (Analytics)', agentBuild: 'Building your own agents' };
+const MEMBER_LABEL = { prices: 'Prices and job money', allJobs: 'Every job', contacts: 'Contacts', projects: 'Boards', camps: 'Campaigns', docs: 'Folders & Docs', chat: 'Chat', column: 'Stacks', templates: 'Templates', inventory: 'Inventory', bills: 'Finance', meetings: 'Meeting notes', map: 'Map', vault: 'Vault', whiteboard: 'Whiteboard', teamSchedule: 'The team’s schedule', teamKpis: 'The team’s numbers (Analytics)', agentBuild: 'Building your own agents' };
 const MEMBER_ROUTES = { contacts: ['contacts', 'contact-groups'], projects: ['projects', 'project-templates', 'records', 'jobs', 'job-flows', 'job-items'], camps: ['board'], docs: ['docs', 'folders', 'dirs', 'doc-templates'], column: ['stacks'], templates: ['msg-templates'], inventory: ['inventory'], bills: ['money', 'bills', 'budgets', 'finance'], meetings: ['meetings'], map: ['trips', 'pins', 'zones', 'mileage', 'map'], vault: ['vault'], whiteboard: ['boards'], teamSchedule: ['workload', 'forecast', 'hours'] };
 const memberAccessOf = (ws) => Object.fromEntries(Object.keys(MEMBER_DEFAULTS).map((k) => [k, typeof ws.settings?.memberAccess?.[k] === 'boolean' ? ws.settings.memberAccess[k] : MEMBER_DEFAULTS[k]]));
-const memberMay = (ws, auth, k) => isAdmin(auth) || memberAccessOf(ws)[k] !== false;
+// By role (the team audit, 2026-11-28, step 2): a role turns any switch on or off for the people who have it, and two
+// only a role gives: prices (job prices and money, sending quotes) and allJobs (see and change every job). One of
+// someone's roles turning a switch on wins; else one turning it off; else the team's setting. Owners and admins: all.
+const ROLE_ONLY = { prices: false, allJobs: false };
+const ROLE_KEYS = [...Object.keys(MEMBER_DEFAULTS), ...Object.keys(ROLE_ONLY)];
+function memberAccessFor(ws, memberId) {
+  const base = { ...memberAccessOf(ws), ...ROLE_ONLY };
+  const me = ws?.members.find((m) => m.id === memberId);
+  if (!me) return Object.fromEntries(ROLE_KEYS.map((k) => [k, false]));
+  if (ADMIN_ROLES.includes(me.role)) return Object.fromEntries(ROLE_KEYS.map((k) => [k, true]));
+  const roles = (ws.roles || []).filter((r) => (me.roleIds || []).includes(r.id) && r.access);
+  for (const k of ROLE_KEYS) {
+    const says = roles.map((r) => r.access[k]).filter((v) => typeof v === 'boolean');
+    if (says.includes(true)) base[k] = true; else if (says.includes(false)) base[k] = false;
+  }
+  return base;
+}
+const mayDo = (wsId, memberId, k) => !!memberAccessFor(db.workspaces[wsId], memberId)[k];
+const memberMay = (ws, auth, k) => isAdmin(auth) || memberAccessFor(ws, auth.memberId)[k] !== false;
 const memberOff = (k) => `Your team’s owners and admins have turned ${MEMBER_LABEL[k]} off for members.`;
 // Why this person can't use a tool, or null: off for the whole team, or off for members. Doors that aren't a route
 // (the agents' tools) ask this, so they follow the same two rules.
@@ -606,6 +624,7 @@ const publicWorkspace = (ws, memberId) => ({
   tools: toolsOf(ws),
   agentList: AGENTS_M.listFor(ws.id, memberId), // the built-ins, then this person's own agents
   memberAccess: memberAccessOf(ws),
+  myAccess: memberAccessFor(ws, memberId), // this person's own, with their roles
   jobChats: jobChatsOn(ws),
   billing: publicBilling(ws),
   id: ws.id,
@@ -2711,7 +2730,7 @@ const docLevel = (it) => { let n = 1; for (let t = it; t.underId && db.items[t.u
 // #general (no channelId) is the whole team's. With Chat off for members (What members can use), a member sees no
 // feed at all (§9.1); #general's messages are filtered by the same switch where state is built.
 // ws is the feed's team: every caller passes it; a job's feed without it is seen by nobody.
-const chatOffFor = (ws, memberId) => !!ws && memberAccessOf(ws).chat === false && !isAdminId(ws.id, memberId);
+const chatOffFor = (ws, memberId) => !!ws && memberAccessFor(ws, memberId).chat === false;
 function seesFeed(ch, memberId, ws) {
   if (!ch) return true;
   if (chatOffFor(ws, memberId)) return false;
@@ -3002,7 +3021,7 @@ function broadcast(wsId, msg) {
   const task = msg.task?.id && db.tasks[msg.task.id];
   const isMsg = msg.item && db.items[msg.item.id]?.type === 'message';
   const jobSteps = !!db.campaigns[campaignId]?.jobId; // a job's Checklist lives on its job card (the record), not in anyone's app state
-  const sees = (mid) => !jobSteps && !(isMsg && chatOffFor(db.workspaces[wsId], mid)) && seesCampaign(campaignId, mid) && seesFeed(feed, mid, db.workspaces[wsId]) && (!boundSt || seesStack(boundSt, mid, db.workspaces[wsId])) && seesItemDir(inDir, mid) && seesTemplate(msg.template, mid) && seesEntry(msg.entry, mid) && (!msg.forMember || msg.forMember === mid) && (!msg.forAdmins || isAdminId(wsId, mid)) && (!msg.bill || seesBill(wsId, msg.bill, mid)) && (!inDir || seesOwn('item', inDir, mid)) && (!task || seesOwn('task', task, mid)) && PJ.seesMsg(msg, mid) && (!msg.boardId || !WB || WB.seesMsg(msg, mid));
+  const sees = (mid) => !jobSteps && !(isMsg && chatOffFor(db.workspaces[wsId], mid)) && seesCampaign(campaignId, mid) && seesFeed(feed, mid, db.workspaces[wsId]) && (!boundSt || seesStack(boundSt, mid, db.workspaces[wsId])) && seesItemDir(inDir, mid) && seesTemplate(msg.template, mid) && seesEntry(msg.entry, mid) && (!msg.forMember || msg.forMember === mid) && (!msg.forAdmins || isAdminId(wsId, mid)) && (!msg.forAccess || mayDo(wsId, mid, msg.forAccess)) && (!msg.bill || seesBill(wsId, msg.bill, mid)) && (!inDir || seesOwn('item', inDir, mid)) && (!task || seesOwn('task', task, mid)) && PJ.seesMsg(msg, mid) && (!msg.boardId || !WB || WB.seesMsg(msg, mid));
   const live = (s) => s.readyState === 1 && (!s.meta.token || db.tokens[s.meta.token]) && db.workspaces[wsId]?.members.some((x) => x.id === s.meta.memberId);
   for (const s of set) if (!live(s) && s.readyState === 1) s.close(4001, 'Signed out');
   for (const s of set) if (live(s) && sees(s.meta.memberId)) s.send(pricedData && PJ.seesPrices(wsId, s.meta.memberId) ? pricedData : data);
@@ -5712,7 +5731,7 @@ function groupNamed(wsId, name, by, make = false) {
   return g;
 }
 // Contacts' live updates go to whoever may have Contacts: owners and admins, and members when it's on for them (2026-11-20).
-const contactsFor = (wsId) => (db.workspaces[wsId] && memberAccessOf(db.workspaces[wsId]).contacts ? {} : { forAdmins: true });
+const contactsFor = () => ({ forAccess: 'contacts' }); // to whoever may open Contacts (their roles count)
 const groupsNews = (wsId) => broadcast(wsId, { type: 'contact-groups', groups: groupsOf(wsId).map(publicGroup), ...contactsFor(wsId) });
 const emailKey = (v) => String(v || '').trim().toLowerCase();
 const phoneKey = (v) => { const d = String(v || '').replace(/\D/g, '').slice(-10); return d.length >= 7 ? d : ''; };
@@ -11419,6 +11438,16 @@ async function api(req, res, url) {
     const fill = (r) => {
       if (body.name !== undefined) r.name = cleanText(body.name, 40);
       if (body.about !== undefined) r.about = cleanText(body.about, 300);
+      // What the role turns on or off (null: back to the team's setting).
+      if (body.access !== undefined) {
+        if (!body.access || typeof body.access !== 'object') throw badRequest('Send access as { switch: true, false or null }.');
+        const next = { ...(r.access || {}) };
+        for (const [k, v] of Object.entries(body.access)) {
+          if (!ROLE_KEYS.includes(k)) throw badRequest(`${k} isn’t something a role can give.`);
+          if (v === null) delete next[k]; else if (typeof v === 'boolean') next[k] = v; else throw badRequest(`${MEMBER_LABEL[k]}: on, off or null.`);
+        }
+        r.access = next;
+      }
       if (!r.name) throw badRequest('Give the role a name.');
       if (ws.roles.some((x) => x !== r && x.name.toLowerCase() === r.name.toLowerCase())) throw badRequest('There’s already a role with that name.');
       return r;
@@ -11446,6 +11475,8 @@ async function api(req, res, url) {
     save();
     broadcast(ws.id, { type: 'workspace' });
     PJ.reseeWs(ws.id); // a role on a job's current step decides who sees it (PHASE5.md §5)
+    // What a role gives changed, or who has it: members' devices drop (or pick up) what changed, like the team switches.
+    if (body.access !== undefined || body.memberIds !== undefined || m === 'DELETE') broadcast(ws.id, { type: 'resync' });
     return send(res, 200, publicWorkspace(ws, auth.memberId));
   }
 
@@ -12913,7 +12944,7 @@ async function replayAs(ws, memberId, approvalId, { method, path: p, body }, as 
   return { status, body: parsed };
 }
 const hold = (...a) => RULES.hold(...a);
-const PJ = projectsModule({ jobCurrentWho: (rec) => JF.currentWho(rec), onTouch: (rec) => JF.wake(rec.id), docsOf, bizHtml, inkedPng, jobQuote: (rec) => JF.jobQuote(rec), seesLinked: (kind, x, memberId) => canSee({ memberId }, kind, x), proofUrl: (ws) => pagesProof(ws), onEvent: (...a) => recordEvent(...a), onPrice: (...a) => priceChanged(...a), canSeeItem: (auth, it) => canSee(auth, 'item', it), seal, unseal, db, save, broadcast, rid, hold, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, allowLocalHooks: process.env.ALLOW_LOCAL_WEBHOOKS === '1', qrSvg, publicUrl: PUBLIC_URL,
+const PJ = projectsModule({ mayDo: (wsId, memberId, k) => mayDo(wsId, memberId, k), jobCurrentWho: (rec) => JF.currentWho(rec), onTouch: (rec) => JF.wake(rec.id), docsOf, bizHtml, inkedPng, jobQuote: (rec) => JF.jobQuote(rec), seesLinked: (kind, x, memberId) => canSee({ memberId }, kind, x), proofUrl: (ws) => pagesProof(ws), onEvent: (...a) => recordEvent(...a), onPrice: (...a) => priceChanged(...a), canSeeItem: (auth, it) => canSee(auth, 'item', it), seal, unseal, db, save, broadcast, rid, hold, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, allowLocalHooks: process.env.ALLOW_LOCAL_WEBHOOKS === '1', qrSvg, publicUrl: PUBLIC_URL,
   onRecordGone: (rec) => recordGoneAll(rec), stageGate: (...a) => stageGate(...a),
  onMade: (rec) => jobMade(rec),
   onRecordNews: (rec) => { jobChanged(rec); jobChatFollow(rec); jcFromField(rec); if (rec.share || rec.qbo?.estId) QB.soon(rec.wsId); },

@@ -343,7 +343,7 @@ export const TEMPLATES = {
   },
 };
 
-export function projectsModule({ onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
+export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
   const bad = (msg) => badRequest(msg);
   db.projects ||= {};
   db.records ||= {};
@@ -382,7 +382,7 @@ export function projectsModule({ onTouch = () => {}, jobCurrentWho = () => null,
     if (!isJobT(t)) return true;
     const me = memberOf(rec.wsId, memberId);
     if (!me) return false;
-    if (['owner', 'admin'].includes(me.role)) return true;
+    if (['owner', 'admin'].includes(me.role) || mayDo(rec.wsId, memberId, 'allJobs')) return true;
     if (rec.memberId === memberId) return true;
     if (t.fields.some((f) => f.type === 'person' && rec.values[f.id] === memberId)) return true;
     if (visitorsOf(rec.id)?.has(memberId)) return true;
@@ -399,6 +399,7 @@ export function projectsModule({ onTouch = () => {}, jobCurrentWho = () => null,
     const me = memberOf(rec.wsId, auth?.memberId);
     if (!me) return false;
     if (['owner', 'admin'].includes(me.role) || rec.memberId === me.id) return true;
+    if (mayDo(rec.wsId, me.id, 'allJobs')) return true; // a role that gives every job (the team audit, step 2)
     return t.fields.some((f) => f.type === 'person' && rec.values[f.id] === me.id);
   }
   // Who sees a job now (members only; owners and admins always do), and the change since last time: a member who lost
@@ -456,7 +457,7 @@ export function projectsModule({ onTouch = () => {}, jobCurrentWho = () => null,
   // Prices (docs/jobflows/PRICES.md): owners and admins see them, by their role now; members never do, on any path.
   // A price is a price line (items), a Price list's money, or a formula or rollup that reads one (past calc's 8
   // levels it counts as one too). Redaction happens only on what goes out: stored values and calc are untouched.
-  const seesPrices = (wsId, memberId) => ['owner', 'admin'].includes(db.workspaces[wsId]?.members.find((m) => m.id === memberId)?.role);
+  const seesPrices = (wsId, memberId) => ['owner', 'admin'].includes(db.workspaces[wsId]?.members.find((m) => m.id === memberId)?.role) || mayDo(wsId, memberId, 'prices');
   const FULL = { prices: true };
   // What a reader may see: prices (owners and admins), and who they are, so linked jobs they can't see stay unnamed.
   const viewOf = (wsId, memberId) => ({ prices: seesPrices(wsId, memberId), memberId });

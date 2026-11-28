@@ -1818,7 +1818,8 @@
   // Tools the team's owners and admins have switched on (Settings → Team).
   const toolOn = (k) => S.workspace?.tools?.[k] !== false;
   // What members get (2026-11-20): owners and admins switch tabs and tools on or off for members; the server enforces it.
-  const memberMay = (k) => amAdmin() || S.workspace?.memberAccess?.[k] !== false;
+  // This person's own access: the team's member switches, with what their roles turn on or off (the team audit, step 2).
+  const memberMay = (k) => amAdmin() || (S.workspace?.myAccess || S.workspace?.memberAccess)?.[k] !== false;
   const amAdmin = () => ['owner', 'admin'].includes(S.workspace?.members?.find((m) => m.id === S.me?.memberId)?.role);
   const memberName = (id) => (id === S.me?.memberId ? 'You' : S.workspace?.members?.find((m) => m.id === id)?.name || 'Someone');
 
@@ -5079,6 +5080,20 @@
   const whoName = (x) => (x.roleId && roleById(x.roleId) ? roleById(x.roleId).name : x.assigneeId ? memberName(x.assigneeId) : '');
   const roleChip = (id) => roleById(id) && h('span', { class: 'role-chip' + (myRole(id) ? ' mine' : ''), title: `For ${roleById(id).name}${roleById(id).about ? ': ' + roleById(id).about : ''}` }, roleById(id).name);
 
+  // What a role can turn on or off for its members (server: ROLE_KEYS). Prices and Every job only a role gives.
+  const ROLE_ACCESS = [
+    ['prices', 'Prices and job money', 'Price list prices and price lines on jobs and quotes, and sending quotes'],
+    ['allJobs', 'Every job', 'See and change all the team’s jobs, not only their own (for a dispatcher or office)'],
+    ['contacts', 'Contacts', 'See, add and pick customers'],
+    ['teamSchedule', 'The team’s schedule', 'Who’s carrying what, and the day’s visits'],
+    ['teamKpis', 'The team’s numbers', 'Analytics → Team & operations'],
+    ['projects', 'Boards', 'Jobs and boards'], ['camps', 'Campaigns', 'Campaigns and their work'], ['docs', 'Folders & Docs', 'Docs and folders'],
+    ['chat', 'Chat', 'Feeds and messages'], ['column', 'Stacks', 'Shared stacks'], ['inventory', 'Inventory', 'Stock and asking for items'],
+    ['bills', 'Finance', 'Their own money and bills'], ['map', 'Map', 'Runs, pins and mileage'], ['vault', 'Vault', 'Their own locked codes'],
+    ['whiteboard', 'Whiteboard', 'Planning boards'], ['meetings', 'Meeting notes', 'Recording meetings'], ['templates', 'Templates', 'Saved emails, texts and replies'],
+    ['agentBuild', 'Build their own agents', 'Agents only they see and use'],
+  ];
+  const roleGives = (r) => ROLE_ACCESS.filter(([k]) => typeof r.access?.[k] === 'boolean').map(([k, label]) => (r.access[k] ? label : 'no ' + label.toLowerCase()));
   // Settings → Team → Roles. Everyone sees them; owners make and change them and say who has each.
   function rolesSection(call) {
     const roles = S.workspace.roles || [];
@@ -5090,14 +5105,25 @@
         const cb = h('input', { type: 'checkbox', value: m.id, checked: !!r && !!m.roleIds?.includes(r.id) });
         return h('label', { class: 'pick' }, cb, m.id === S.me?.memberId ? `${m.name} (you)` : m.name);
       });
+      const team = S.workspace.memberAccess || {};
+      const accessPicks = ROLE_ACCESS.map(([k, label, about]) => {
+        const v = r?.access?.[k];
+        const dflt = k === 'prices' || k === 'allJobs' ? false : team[k] !== false;
+        const sel = h('select', { 'aria-label': label }, [['', `Team setting (${dflt ? 'Yes' : 'No'})`], ['on', 'Yes'], ['off', 'No']].map(([val, l]) => h('option', { value: val, selected: (v === true ? 'on' : v === false ? 'off' : '') === val }, l)));
+        return { k, sel, row: h('label', { class: 'srow role-acc', 'data-key': k }, h('span', {}, label, h('small', {}, about)), sel) };
+      });
       sheet(r ? 'Edit role' : 'New role', [
         h('label', {}, 'Role', name),
         h('label', {}, 'What they handle', about),
         h('div', { class: 'picks-h' }, 'Who has it'),
         h('div', { class: 'picks' }, picks),
         h('p', { class: 'day-hint' }, 'Tasks can go to a role instead of one person. Everyone with the role sees them as theirs, and Sidekick suggests who does what from these.'),
+        h('div', { class: 'picks-h' }, 'What it lets them do'),
+        h('p', { class: 'day-hint' }, 'Owners and admins can do everything. For members, each line follows the team’s setting (Settings → What members can use) unless the role says Yes or No. If any of someone’s roles says Yes, they have it.'),
+        h('div', { class: 'role-access' }, accessPicks.map((x) => x.row)),
       ], async () => {
-        const body = { name: name.value, about: about.value, memberIds: picks.map((l) => l.firstChild).filter((cb) => cb.checked).map((cb) => cb.value) };
+        const body = { name: name.value, about: about.value, memberIds: picks.map((l) => l.firstChild).filter((cb) => cb.checked).map((cb) => cb.value),
+          access: Object.fromEntries(accessPicks.map((x) => [x.k, x.sel.value === 'on' ? true : x.sel.value === 'off' ? false : null])) };
         S.workspace = await api(r ? 'PATCH' : 'POST', '/roles' + (r ? '/' + r.id : ''), body);
         renderSettings();
       }, r ? 'Save' : 'Add role');
@@ -5105,7 +5131,7 @@
     const row = (r) => {
       const who = S.workspace.members.filter((m) => m.roleIds?.includes(r.id)).map((m) => m.name);
       return h('div', { class: 'srow' },
-        h('span', {}, r.name, h('small', {}, [r.about, who.length ? who.join(', ') : 'Nobody yet'].filter(Boolean).join(' · '))),
+        h('span', {}, r.name, h('small', {}, [r.about, who.length ? who.join(', ') : 'Nobody yet', roleGives(r).length ? 'Gives: ' + roleGives(r).join(', ') : null].filter(Boolean).join(' · '))),
         owner ? h('button', { class: 'icon-btn', 'aria-label': 'Options for ' + r.name, html: I.more, onclick: (e) => openMenu(e.currentTarget, [
           { label: 'Edit…', run: () => edit(r) },
           { label: 'Delete role', danger: true, run: () => call('DELETE', '/roles/' + r.id) },
@@ -19397,7 +19423,7 @@
   // ---------- a job's chat (docs/jobflows/JOBCHAT.md §4) ----------
   // 💬 on a job's row, page and card, with the chat's unread count (@ when someone mentioned you). It opens the job's
   // chat beside the job; one made on demand when the job has none yet; an archived one fetched with its items.
-  const jbChatOff = () => !amAdmin() && S.workspace?.memberAccess?.chat === false;
+  const jbChatOff = () => !amAdmin() && (S.workspace?.myAccess || S.workspace?.memberAccess)?.chat === false;
   function jbChatCount(chatId) {
     const v = 'ch:' + chatId;
     return chatId && channelById(chatId) ? { n: unread(v), at: unreadAt(v) } : { n: 0, at: false };
@@ -27763,6 +27789,7 @@
         };
         P('access', h('section', { class: 'access-sec' }, h('h3', {}, 'What members can use'),
           h('p', { class: 'day-hint' }, 'Off means it leaves their Workspace and Tools, and what’s in it isn’t sent to their devices.'),
+          h('p', { class: 'day-hint' }, 'These are for every member. A role can give its people more, or less, like Contacts and every job for a dispatcher, or prices for an estimator: ', h('button', { class: 'linkish', onclick: () => openSettings('roles', '.setx-page') }, 'Settings → Roles'), '.'),
           h('div', { class: 'picks-h' }, 'Workspace tabs'),
           row('camps', 'Campaigns', 'Campaigns and their steps'),
           row('projects', 'Boards', 'Jobs and boards', toolOn('projects')),

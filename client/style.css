@@ -5418,3 +5418,7 @@ body:not(.wide) .jb-tabs, body:not(.wide) .pj-tabs {
     linear-gradient(to left, color-mix(in srgb, var(--text) 14%, transparent), transparent) right center / 12px 100% no-repeat scroll,
     var(--panel);
 }
+/* A role's access (Settings → Roles → Edit): one line per switch, its choice on the right. */
+.role-access { max-height: 42vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; }
+.role-access .role-acc { gap: 10px; }
+.role-access .role-acc select { flex: none; max-width: 48%; }
