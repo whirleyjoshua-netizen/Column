@@ -17756,14 +17756,25 @@
     return h('aside', { class: 'pj-panel' + (itemFields.length || richFields.length ? ' wide' : '') + (tabBar ? ' tabbed' : ''), 'data-id': r.id, 'data-tab': tab },
       h('div', { class: 'pj-panel-h' }, h('small', {}, `${t.icon || ''} ${t.singular || t.name}`), h('span', { style: 'flex:1' }),
         h('button', { class: 'icon-btn', 'aria-label': 'Record options', html: I.more, onclick: (e) => openMenu(e.currentTarget, [pinRow('rec:' + r.id, recName(t, r)), { label: 'Share to chat…', run: () => shareMenu(e.target, linkToken('record', r.id)) }, t.scan ? { label: 'New label (the old one stops working)…', run: async () => { try { await api('POST', `/records/${r.id}/tag`); prLabels(p, t, [r.id]); } catch (er) { toast(er.message); } } } : null, { label: `Delete this ${(t.singular || 'record').toLowerCase()}`, danger: true, run: async () => { if (await prCall('DELETE', '/records/' + r.id)) { PR.records.set(p.id, prRecs(p.id).filter((x) => x.id !== r.id)); PR.panel = null; renderProjects(); } } }].filter(Boolean)) }),
-        h('button', { class: 'icon-btn', 'aria-label': 'Close', html: I.close, onclick: () => { PR.panel = null; PR.visit = null; renderProjects(); } })),
+        h('button', { class: 'icon-btn', 'aria-label': 'Close', title: PR.solo ? 'Back' : 'Close', html: PR.solo ? I.back : I.close, onclick: () => { PR.panel = null; PR.visit = null; renderProjects(); } })),
       title,
       t.scan ? assetBar(p, t, r) : null,
       custFields.length ? prVisitBar(p, t, r) : null,
       jbRunCard(p, t, r), // a job's flow, above its tabs: where it is stays in sight whichever tab Next opens
       tabBar,
       h('div', { class: 'pj-tab-body', role: tabBar ? 'tabpanel' : null }, ...body),
-      h('small', { class: 'pj-meta' }, `Added by ${r.by} · ${ago(r.createdAt)}${r.updatedAt > r.createdAt + 1000 ? ` · changed ${ago(r.updatedAt)}` : ''}${r.extId ? ` · from another app (${r.extId})` : ''}`));
+      h('small', { class: 'pj-meta' }, `Added by ${r.by} · ${ago(r.createdAt)}${r.updatedAt > r.createdAt + 1000 ? ` · changed ${ago(r.updatedAt)}` : ''}${r.extId ? ` · from another app (${r.extId})` : ''}`),
+      jobSoloBar(p, t, r));
+  }
+  // A job opened as its own page (a phone or a docked column) ends in a bar under your thumb: its chat, and its next
+  // step when that step is yours to do (the redesign, step 5).
+  function jobSoloBar(p, t, r) {
+    if (!PR.solo || !jbIsJobList(t)) return null;
+    const run = JB.runs.get(r.id);
+    const cur = run?.steps?.find((x) => x.state === 'current');
+    const next = cur && jbMayNext(cur) ? h('button', { class: 'btn primary-btn', 'data-act': 'solo-next', onclick: () => jbAction(p, t, r, cur) }, cur.kind === 'quote' && cur.quote?.url ? '🔗 Copy the quote link' : JB_NEXT[cur.kind]) : null;
+    const chat = jbChatOff() ? null : h('button', { class: 'btn', 'data-act': 'solo-chat', onclick: () => jbOpenChat(r.id, r.chatId) }, '💬 Chat');
+    return next || chat ? h('div', { class: 'pj-solo-bar' }, chat, next) : null;
   }  // + Add a detail on a record: the details jobs usually need, one tap each (for every record in the list), or any field.
   const PR_DETAILS = [
     { type: 'contact', name: 'Customer', ic: '👤', about: 'From Contacts, or a new one' },

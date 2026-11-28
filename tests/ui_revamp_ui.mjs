@@ -144,6 +144,16 @@ try {
   ok(!(await A.ev(`(() => { const e = document.querySelector('#projects .pj-top'); if (!e) return false; const r = e.getBoundingClientRect(); const x = document.elementFromPoint(r.left + 10, r.top + 10); return r.height > 0 && e.contains(x); })()`)), 'the board’s header isn’t showing');
   ok(await A.ev(`document.querySelector('#appDock [data-go="tab:jobs"]').classList.contains('on')`), 'Jobs stays lit (not Boards)');
   await A.shot('phone-job');
+  // ---- step 5: the job's page ends in a bar: Chat (and its next step, when it has one for you) ----
+  ok(await A.until(vis('#projects .pj-panel .pj-solo-bar [data-act="solo-chat"]'), 4000), 'a bar at the bottom of the job with 💬 Chat');
+  const pb = await A.ev(rect('#projects .pj-panel .pj-solo-bar')), pp = await A.ev(rect('#projects .pj-panel'));
+  ok(pb && pp && Math.abs(pb.b - pp.b) <= 2, 'kept at the bottom of the page: ' + JSON.stringify({ pb, pp }));
+  ok(await A.ev(`document.querySelector('#projects .pj-panel .pj-panel-h [aria-label="Close"] svg') && document.querySelector('#projects .pj-panel .pj-panel-h [aria-label="Close"]').title === 'Back'`), 'the corner button reads Back');
+  await A.ev(`document.querySelector('#projects .pj-solo-bar [data-act="solo-chat"]').click(); true`);
+  ok(await A.until(`!document.querySelector('#split').classList.contains('hidden') && /burns-home/.test(document.querySelector('#chat .ch-title, #chat .chat-title, #chat')?.textContent || '')`, 8000), 'Chat opens the job’s chat');
+  await A.ev(`document.querySelector('#split .split-close').click(); true`);
+  await A.until(`document.querySelector('#split').classList.contains('hidden')`, 3000);
+  ok(await A.ev(`!document.querySelector('#projects').classList.contains('hidden') && !!document.querySelector('#projects .pj-panel')`), 'closing the chat is back on the job');
   await A.ev(`document.querySelector('#projects .pj-panel .pj-panel-h [aria-label="Close"]').click(); true`);
   ok(await A.until(`document.querySelector('#projects').classList.contains('hidden') && !!document.querySelector('#tool .jb-main')`, 5000), 'closing it goes back to the Jobs list');
   await A.ev(`document.querySelector('#tool [data-act="new-job"]').click(); true`);

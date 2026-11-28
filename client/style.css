@@ -5398,3 +5398,7 @@ body:not(.wide).not-home #confirmBar { display: none; }
 .home-card.start-mini { padding: 0 !important; }
 .start-mini-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 16px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; min-height: 52px; }
 .start-mini-row .start-bar { flex: 1; height: 6px; margin: 0; }
+
+/* A job as its own page, step 5: a bar at the bottom with its chat and next step. */
+.pj-solo-bar { position: sticky; bottom: -40px; margin: auto -16px -40px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); display: flex; gap: 8px; z-index: 2; }
+.pj-solo-bar .btn { flex: 1; justify-content: center; min-height: 44px; font-size: 15px; }
