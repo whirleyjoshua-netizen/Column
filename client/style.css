@@ -5382,3 +5382,7 @@ body:not(.wide) .confirm-bar:not(.open) .cb-short, body:not(.wide) .confirm-bar:
 body:not(.wide) .confirm-bar:not(.open) { flex-wrap: nowrap; padding: 6px 8px 6px 12px; }
 body:not(.wide) .confirm-bar:not(.open) .cb-short { flex: 1; font-weight: 600; }
 body:not(.wide).not-home #confirmBar { display: none; }
+/* A role's access (Settings → Roles → Edit): one line per switch, its choice on the right. */
+.role-access { max-height: 42vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; }
+.role-access .role-acc { gap: 10px; }
+.role-access .role-acc select { flex: none; max-width: 48%; }

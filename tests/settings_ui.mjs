@@ -86,6 +86,14 @@ try {
   ok((await api('GET', '/state')).workspace.members.some((m) => m.name === 'Ty'), 'Ty is still on the team until it’s confirmed');
   await A.ev(`[...document.querySelectorAll('#sheet .btns button')].find((b) => b.textContent === 'Remove').click(); true`);
   ok(await A.until(`!document.querySelector('#settings').textContent.includes('Ty ·') && [...document.querySelectorAll('.toast, #toast')].some((x) => /Ty is removed/.test(x.textContent))`), 'Remove takes Ty off, and says so');
+  // A role says what it lets its people do (the team audit, step 2).
+  await open('roles');
+  await A.ev(`[...document.querySelectorAll('#settings .btns button')].find((b) => b.textContent === '+ Add a role').click(); true`);
+  ok(await A.until(`document.querySelectorAll('#sheet .role-acc').length >= 10 && document.querySelector('#sheet .role-acc[data-key=prices] select option').textContent === 'Team setting (No)' && document.querySelector('#sheet .role-acc[data-key=chat] select option').textContent === 'Team setting (Yes)'`), 'a new role lists what it can give, each on the team’s setting');
+  await A.ev(`(() => { const s = document.querySelector('#sheet'); s.querySelector('input').value = 'Dispatcher'; const c = s.querySelector('.role-acc[data-key=contacts] select'); c.value = 'on'; const v = s.querySelector('.role-acc[data-key=allJobs] select'); v.value = 'on'; [...s.querySelectorAll('.btns button')].find((b) => b.textContent === 'Add role').click(); return true; })()`);
+  ok(await A.until(`[...document.querySelectorAll('#settings .srow')].some((r) => r.textContent.startsWith('Dispatcher') && r.textContent.includes('Gives: Every job, Contacts'))`), 'the role is saved and says what it gives');
+  const dr = (await api('GET', '/state')).workspace.roles.find((x) => x.name === 'Dispatcher');
+  ok(dr?.access?.contacts === true && dr.access.allJobs === true && dr.access.chat === undefined, 'only what was changed is saved; the rest follows the team');
   // A member sees their own pages and the team's people, not the owners' ones (the invite code is new after a removal).
   const st = await api('GET', '/state');
   const mo = await (await fetch(APP + 'api/auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'join', workspace: 'Set ' + t, code: st.workspace.inviteCode, name: 'Mo', email: `mo${t}@t.test`, password: 'longenough2', device: 'Mac', deviceId: 'd2' }) })).json();
