@@ -3718,6 +3718,14 @@
     $('#settings').classList.add('hidden');
     if (S.tab === 'menu') setTab('home'); // what opens next sits over Home, so closing it lands there
     if (kind === 'tab') { if (k === 'apps') return openApps(); clearCovers(); return openBarItem(k); }
+    if (kind === 'tool' && k === 'chat' && narrowNow()) {
+      // Chat on a phone or in a column opens on the list of chats, unread first (the redesign, step 4); picking one opens it.
+      if (toolOpen) clearCovers();
+      C.listing = true;
+      openChat();
+      $('#chat').classList.add('side-open');
+      return renderChatSide();
+    }
     if (kind === 'tool') { const { ROWS } = toolRows(); if (toolOpen !== k) clearCovers(); return ROWS[k]?.run ? ROWS[k].run() : openTool(k); }
     if (kind === 'pin') return openPin(k);
     if (k === 'home') return goHome();
@@ -11457,7 +11465,7 @@
   }
   const unreadAt = (view) => unreadItems(view).some(mentionsMe);
   function markRead() {
-    if (!chatOn() || document.hidden) return jbChatBadges();
+    if (!chatOn() || document.hidden || C.listing) return jbChatBadges(); // the list of chats is showing, not a chat
     C.lastRead[C.view] = Date.now();
     store.set('lastRead', C.lastRead);
     jbChatBadges();
@@ -11474,14 +11482,23 @@
     C.title = h('div', { class: 'ch-title' });
     C.main = h('div', { class: 'ch-main' },
       h('div', { class: 'ch-head' },
-        h('button', { class: 'icon-btn ch-menu', 'aria-label': 'Feeds', html: I.menu, onclick: () => root.classList.toggle('side-open') }),
+        h('button', { class: 'icon-btn ch-menu', 'aria-label': 'Feeds', html: I.menu, onclick: () => { C.listing = root.classList.toggle('side-open') && !wideMq.matches; if (!C.listing) chatChanged(); else renderChatSide(); } }),
         C.title,
         h('button', { class: 'icon-btn ch-search', title: 'Search  (⌘K)', 'aria-label': 'Search', html: I.search, onclick: () => openPalette() })
       ),
       (C.pinbar = h('div', { class: 'ch-pins', 'aria-label': 'Pinned to this chat' })),
       (C.tabs = h('div', { class: 'ch-tabs', role: 'tablist', 'aria-label': 'Show' }))
     );
-    root.append(C.side, h('div', { class: 'ch-scrim', onclick: () => root.classList.remove('side-open') }), C.main);
+    root.append(C.side, h('div', { class: 'ch-scrim', onclick: () => { root.classList.remove('side-open'); if (C.listing) { C.listing = false; chatChanged(); } } }), C.main);
+    // With touch, a message's buttons show when you tap it, not all the time (the redesign, step 4).
+    root.addEventListener('click', (e) => {
+      if (!matchMedia('(hover: none)').matches) return;
+      const m = e.target.closest('.msg');
+      if (!m || e.target.closest('a, button, input, textarea, select, .actions, video, audio')) return;
+      const was = m.classList.contains('acts-on');
+      for (const x of root.querySelectorAll('.msg.acts-on')) x.classList.remove('acts-on');
+      if (!was) m.classList.add('acts-on');
+    });
   }
 
   function openChannel(view) {
@@ -12035,7 +12052,7 @@
   function chanRow(view, name) {
     const n = view === C.view ? 0 : unread(view);
     const ch = channelById(viewChannel(view));
-    const row = h('div', { class: 'ch-row' + (view === C.view ? ' on' : '') + (n ? ' unread' : ''), onclick: () => openChannel(view) },
+    const row = h('div', { class: 'ch-row' + (view === C.view ? ' on' : '') + (n ? ' unread' : ''), onclick: () => { const was = C.listing; C.listing = false; openChannel(view); if (was) chatChanged(); } },
       h('span', { class: 'hash' }, '#'),
       h('span', { class: 'ch-name' }, name),
       campById(ch?.campaignId)?.private ? h('span', { class: 'ch-lock', title: 'Private campaign', html: I.lock })
@@ -12140,7 +12157,13 @@
       { label: '# New feed', run: () => newChannel(head) },
       { label: 'New folder', run: () => askName(head, 'Folder name', (name) => wsCall('POST', '/chat-folders', { name })) },
     ]) }));
-    const out = [head, chanRow('chat', 'general')];
+    const out = [head];
+    // On a phone or in a column, what has news comes first (the redesign, step 4), and again in its place below.
+    if (!wideMq.matches) {
+      const news = [['chat', 'general'], ...channels.map((c) => ['ch:' + c.id, c.name])].filter(([v]) => unread(v));
+      if (news.length) out.push(h('div', { class: 'ch-sec-h' }, 'Unread'), ...news.map(([v, name]) => chanRow(v, name)), h('div', { class: 'ch-sec-h' }, 'All chats'));
+    }
+    out.push(chanRow('chat', 'general'));
     for (const ch of channels.filter((c) => !c.folderId)) out.push(chanRow('ch:' + ch.id, ch.name));
     for (const f of folders) {
       const shut = !!C.collapsed[f.id];

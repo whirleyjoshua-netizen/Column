@@ -680,7 +680,14 @@ body.wide .settings:not(.side) p, body.wide .settings:not(.side) .day-hint { max
   .ch-side { position: absolute; inset: 0 auto 0 0; z-index: 20; width: min(250px, 82%); transform: translateX(-100%); transition: transform 0.18s ease-out; box-shadow: none; }
   .chat.side-open .ch-side { transform: none; box-shadow: 0 0 30px rgba(0, 0, 0, 0.35); }
   .chat.side-open .ch-scrim { display: block; position: absolute; inset: 0; z-index: 19; background: rgba(0, 0, 0, 0.35); }
+  /* On a phone or in a column the list of chats is a page of its own (the redesign, step 4). */
+  body:not(.wide) .ch-side { width: 100%; }
+  body:not(.wide) .chat.side-open .ch-side { box-shadow: none; }
+  body:not(.wide) .ch-row { min-height: 44px; font-size: 15px; }
 }
+.ch-sec-h { padding: 10px 8px 4px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+/* With touch, a message's buttons come with a tap (the redesign, step 4). */
+@media (hover: none) { .msg .actions { display: none; } .msg.acts-on .actions { display: flex; } }
 .tabs button.dot::after { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 5px; vertical-align: 2px; }
 .chat { margin-top: 8px; border-top: 1px solid var(--line); }
 

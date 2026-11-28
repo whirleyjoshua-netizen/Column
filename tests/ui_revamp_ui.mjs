@@ -63,6 +63,8 @@ try {
   const today0 = new Date(); const dayK = `${today0.getFullYear()}-${String(today0.getMonth() + 1).padStart(2, '0')}-${String(today0.getDate()).padStart(2, '0')}`;
   await rico('POST', `/records/${job.id}/visits`, { kind: 'Clean', date: dayK, start: 1430, end: 1439, memberIds: [ricoId] });
   for (const text of ['Order blinds for Smith', 'Call Lopez back', 'Restock van']) await rico('POST', '/tasks', { text, due: new Date().toISOString().slice(0, 10) });
+  // Step 4: Sam joins and says something in #general, so Rico has an unread chat.
+  const samTok = (await api()('POST', '/auth', { mode: 'join', workspace: 'Sunline ' + t, code: st.workspace.inviteCode, name: 'Sam Reed', email: `sam${t}@t.test`, password: 'longenough3', device: 'Mac', deviceId: 'd3' })).token;
   // A team that doesn't run jobs.
   const o = await api()('POST', '/auth', { mode: 'create', workspace: 'Plain ' + t, name: 'Olly', email: `olly${t}@t.test`, password: 'longenough2', device: 'iPhone', deviceId: 'd2' });
 
@@ -159,11 +161,28 @@ try {
   await A.ev(`document.querySelector('#sheet .btns .primary-btn').click(); true`);
   ok(await (async () => { for (let i = 0; i < 40; i++) { const s2 = await rico('GET', '/state'); if ((s2.tasks || []).some((x) => x.text === 'Call the supplier')) return true; await sleep(150); } return false; })(), 'and makes the task');
 
-  // ---- step 1: Chat's closed drawer casts no shadow; Chat is lit ----
+  // ---- step 4: Chat opens on the list of chats, unread first; a message's buttons come with a tap ----
+  await api(samTok)('POST', '/items', { type: 'message', text: 'Gate code is 4410' });
+  await sleep(600);
   await tapGo(A, 'tool:chat');
   ok(await A.until(`!!document.querySelector('.ch-side')`, 6000), 'Chat opens');
   ok(await A.ev(`document.querySelector('#appDock [data-go="tool:chat"]').classList.contains('on')`), 'Chat is lit');
-  ok(await A.ev(`getComputedStyle(document.querySelector('.ch-side')).boxShadow === 'none'`), 'the closed feed drawer casts no shadow: ' + await A.ev(`getComputedStyle(document.querySelector('.ch-side')).boxShadow`));
+  ok(await A.until(`document.querySelector('#chat').classList.contains('side-open')`, 3000), 'on the list of chats');
+  await sleep(300);
+  const side = await A.ev(rect('#chat .ch-side'));
+  ok(side && side.w >= 380, 'the list fills the screen: ' + JSON.stringify(side));
+  ok(await A.until(`(() => { const h = document.querySelector('#chat .ch-sec-h'); const r = h?.nextElementSibling; return /Unread/.test(h?.textContent || '') && /general/.test(r?.textContent || ''); })()`, 4000), 'Unread first, with #general');
+  await A.shot('phone-chat-list');
+  await A.ev(`document.querySelector('#chat .ch-sec-h').nextElementSibling.click(); true`);
+  ok(await A.until(`!document.querySelector('#chat').classList.contains('side-open') && /Gate code is 4410/.test(document.querySelector('#chat .chat-pane .list')?.textContent || '')`, 4000), 'tapping it opens the chat');
+  ok(await A.ev(`getComputedStyle(document.querySelector('.ch-side')).boxShadow === 'none'`), 'the closed list casts no shadow: ' + await A.ev(`getComputedStyle(document.querySelector('.ch-side')).boxShadow`));
+  const acts = `(() => { const a = [...document.querySelectorAll('#chat .msg')].find((m) => /Gate code/.test(m.textContent))?.querySelector('.actions'); return !!a && getComputedStyle(a).display !== 'none' && a.getBoundingClientRect().height > 0; })()`;
+  ok(!(await A.ev(acts)), 'a message’s buttons aren’t showing all the time');
+  await A.ev(`[...document.querySelectorAll('#chat .msg')].find((m) => /Gate code/.test(m.textContent)).querySelector('.bubble, .body, .text, p, div').click(); true`);
+  ok(await A.until(acts, 2000), 'tapping the message shows them');
+  await sleep(500); await A.shot('phone-chat-msg');
+  await A.ev(`document.querySelector('#chat .ch-menu').click(); true`);
+  ok(await A.until(`document.querySelector('#chat').classList.contains('side-open')`, 2000), '☰ goes back to the list');
   await tapGo(A, 'go:home');
   ok(await A.until(`!document.querySelector('#home').classList.contains('hidden') && document.querySelector('#split').classList.contains('hidden')`, 4000), 'Home goes back home');
   ok(!A.errors.length, 'no errors on the page: ' + A.errors.join(' | ').slice(0, 300));
