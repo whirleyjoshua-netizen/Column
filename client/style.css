@@ -6176,6 +6176,18 @@ body:not(.wide) .ld-src-row > :nth-child(n+4) { display: none; }
 
 .ld-gen-lede { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 body:not(.wide) #tool > h2 { justify-content: flex-end; margin-bottom: 6px; }
+/* Leads' column, attached (the owner, 2026-11-29: "thinner and … attached to page not floating", the content over more
+   of the page): edge to edge down the left of the page, the people beside it using the rest. */
+body.wide #tool:has(.ld-layout) { padding: 0; }
+body.wide #tool:has(.ld-layout) > h2 { position: absolute; top: 10px; right: 14px; z-index: 6; margin: 0; min-height: 0; }
+.ct-layout.ld-layout { grid-template-columns: 148px minmax(0, 1fr); gap: 0; align-items: stretch; min-height: 100%; }
+body.wide #tool .ld-layout > .ct-main { padding: 18px 26px 40px 22px; min-width: 0; }
+.ld-layout > .ld-rail { position: sticky; top: 0; align-self: start; min-height: calc(100vh - var(--work-y, 140px)); padding: 14px 8px; border-radius: 0; border: 0; border-right: 1px solid rgba(124, 92, 240, .16); box-shadow: inset -10px 0 18px -16px rgba(80, 50, 200, .35);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 160px), linear-gradient(180deg, rgba(124, 92, 240, .1), rgba(124, 92, 240, .05)); }
+.ld-layout > .ld-rail .ld-item { padding: 6px 8px; gap: 8px; font-size: 13px; }
+.ld-layout > .ld-rail .ld-ic { width: 18px; font-size: 14px; }
+.ld-layout > .ld-rail .ld-sec { margin-left: 8px; }
+.ld-gen { max-width: none; }
 
 /* ---------- Calendar → Crew → Day: the dispatch board (column-e1, 2026-11-29) ----------
    A lane a person on a timeline, the jobs to schedule beside it, the map below. Tiles are solid, rounded and glossy

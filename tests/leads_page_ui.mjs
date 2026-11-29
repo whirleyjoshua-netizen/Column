@@ -74,7 +74,9 @@ try {
   ok(await A.until(`!!document.querySelector('#tool .ld-rail')`, 8000), 'Leads has its own column');
   ok(await A.ev(`(() => { const t = document.querySelector('#tool > h2 .tool-title'); const r = t?.getBoundingClientRect(); return !!t && t.textContent === 'Leads' && (r.width <= 1 || r.height <= 1) && document.querySelector('#tool > h2 [aria-label=Close]').getBoundingClientRect().width > 0; })()`), 'no title across the top (its name is still there for screen readers; ✕ stays)');
   const rw = await A.ev(`Math.round(document.querySelector('#tool .ld-rail').getBoundingClientRect().width)`);
-  ok(rw >= 140 && rw <= 200, 'a slim column: ' + rw + 'px');
+  ok(rw >= 130 && rw <= 160, 'a slim column: ' + rw + 'px');
+  ok(await A.ev(`(() => { const r = document.querySelector('#tool .ld-rail').getBoundingClientRect(), t = document.querySelector('#tool').getBoundingClientRect(); return Math.abs(r.left - t.left) <= 1 && getComputedStyle(document.querySelector('#tool .ld-rail')).borderTopLeftRadius === '0px'; })()`), 'attached to the page’s left edge, not a floating card');
+  ok(await A.ev(`document.querySelector('#tool .ct-main').getBoundingClientRect().width >= document.querySelector('#tool').getBoundingClientRect().width - 200`), 'the people use the rest of the page');
   const rail = `[...document.querySelectorAll('#tool .ld-rail [data-view]')].map((b) => b.dataset.view)`;
   ok(await A.ev(`(${rail}).join() === 'leads,clients,all,leadgen'`), 'Leads, Clients, Everyone, and Lead gen at the foot: ' + await A.ev(`(${rail}).join()`));
   ok(await A.ev(`!!document.querySelector('#tool .ld-rail .ld-add')`), 'a + for lists');
