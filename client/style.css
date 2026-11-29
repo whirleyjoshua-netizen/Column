@@ -5493,6 +5493,8 @@ body:not(.wide) .jb-tabs, body:not(.wide) .pj-tabs {
 .fm-pick { display: flex; flex-direction: column; gap: 6px; }
 .fm-row-btns { display: flex; gap: 6px; flex-shrink: 0; }
 .sheet div.fm-field { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 12px; min-width: 0; }
+.fm-scan { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; }
+.fm-scan .btns { margin: 0; flex-wrap: wrap; }
 .fm-photos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .fm-th { position: relative; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
 .fm-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
