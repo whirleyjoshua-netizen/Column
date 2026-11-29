@@ -3558,9 +3558,10 @@
   // prices): invoices sent and not paid, on the day they're due, and quotes waiting, on their last day.
   const CALX = { at: 0, busy: false, inv: [], quotes: [] };
   function calMoneyLoad() {
-    if (!amAdmin() || !calOn('money') || CALX.busy || Date.now() - CALX.at < 60_000) return;
+    const inv = canFin('invoices'), qs = canFin('quotes');
+    if ((!inv && !qs) || !calOn('money') || CALX.busy || Date.now() - CALX.at < 60_000) return;
     CALX.busy = true;
-    Promise.all([api('GET', '/invoices').catch(() => []), api('GET', '/quotes').then((y) => y.quotes || []).catch(() => [])])
+    Promise.all([inv ? api('GET', '/invoices').catch(() => []) : [], qs ? api('GET', '/quotes').then((y) => y.quotes || []).catch(() => []) : []])
       .then(([inv, quotes]) => { CALX.inv = Array.isArray(inv) ? inv : []; CALX.quotes = quotes; CALX.at = Date.now(); })
       .finally(() => { CALX.busy = false; if (S.tab === 'day' && D.sub === 'schedule' && D.scroll) renderDay(); });
   }
@@ -3572,9 +3573,10 @@
       if (c.start === k) out.push({ text: `🎯 ${c.name} starts`, open });
       if (c.end === k && c.end !== c.start) out.push({ text: `🏁 ${c.name} ends`, open });
     }
-    if (calOn('money') && amAdmin()) {
-      for (const x of CALX.inv) if (x.status !== 'draft' && x.status !== 'void' && x.balance > 0 && x.due === k) out.push({ text: `🧾 ${x.number} due · ${x.title} · ${money(x.balance)}`, open: () => finOpenJob(x.recordId) });
-      for (const q of CALX.quotes) if (q.status === 'pending' && q.validUntil === k) out.push({ text: `📝 Quote ${q.number || ''} expires · ${q.title}`.replace('  ', ' '), open: () => finOpenJob(q.recordId) });
+    // Invoices and quotes for whoever may see them (owners and admins, and roles given them: canFin).
+    if (calOn('money')) {
+      if (canFin('invoices')) for (const x of CALX.inv) if (x.status !== 'draft' && x.status !== 'void' && x.balance > 0 && x.due === k) out.push({ text: `🧾 ${x.number} due · ${x.title} · ${money(x.balance)}`, open: () => finOpenJob(x.recordId) });
+      if (canFin('quotes')) for (const q of CALX.quotes) if (q.status === 'pending' && q.validUntil === k) out.push({ text: `📝 Quote ${q.number || ''} expires · ${q.title}`.replace('  ', ' '), open: () => finOpenJob(q.recordId) });
     }
     return out;
   }

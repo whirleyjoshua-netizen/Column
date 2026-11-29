@@ -139,7 +139,7 @@ try {
   const ada = api(b.token);
   let st2 = await ada('GET', '/state');
   await ada('PATCH', '/workspace', { tools: { ...st2.workspace.tools, projects: true } });
-  await api()('POST', '/auth', { mode: 'join', workspace: st2.workspace.name, code: st2.workspace.inviteCode, name: 'Sam Field', email: `sam${t2}@t.test`, password: 'longenough2', device: 'iPhone', deviceId: 'd4' });
+  const samAuth = await api()('POST', '/auth', { mode: 'join', workspace: st2.workspace.name, code: st2.workspace.inviteCode, name: 'Sam Field', email: `sam${t2}@t.test`, password: 'longenough2', device: 'iPhone', deviceId: 'd4' });
   st2 = await ada('GET', '/state');
   const samId = st2.workspace.members.find((m) => m.name === 'Sam Field').id;
   const pj = await ada('POST', '/projects', { template: 'trades', trades: ['cleaning'] });
@@ -206,6 +206,25 @@ try {
   await goDate(inv.due);
   await A.ev(`[...document.querySelectorAll('#day .cal-x')].find((b) => /CAL-INV/.test(b.textContent)).click(); true`);
   ok(await A.until(`!document.querySelector('#projects').classList.contains('hidden') || /CAL-INV/.test(document.querySelector('.pj-panel')?.textContent || '')`, 8000), 'tapping the invoice opens its job');
+  // A member sees invoices on the calendar only when their role gives them Invoices (canFin).
+  const S2 = await tab(APP);
+  await S2.cmd('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await S2.until(`location.origin === new URL(${JSON.stringify(APP)}).origin`, 20000);
+  const samCal = async () => {
+    await S2.ev(`localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(samAuth.token)})); localStorage.setItem('column.dayView', JSON.stringify('day')); localStorage.setItem('column.calLayers', JSON.stringify({ money: true })); location.reload(); true`).catch(() => {});
+    await S2.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('[data-tab=work]')`, 15000);
+    await S2.ev(`(document.querySelector('#side [data-tab=work]') || document.querySelector('[data-tab=work]')).click(); true`);
+    await S2.until(`!!document.querySelector('#day .date-pick')`);
+    await S2.ev(`(() => { const p = document.querySelector('#day .date-pick'); p.value = ${JSON.stringify(inv.due)}; p.dispatchEvent(new Event('change')); return true; })()`);
+    await S2.until(`!!document.querySelector('#day .timeline')`);
+    await sleep(1500);
+    return S2.ev(`/CAL-INV/.test(document.querySelector('#day .day-scroll').textContent)`);
+  };
+  ok(!(await samCal()), 'Sam (a member, no Invoices) sees no invoice with Money on');
+  const billing = ((await ada('POST', '/roles', { name: 'Billing', memberIds: [samId] })).roles || []).find((x) => x.name === 'Billing');
+  await ada('PATCH', '/roles/' + billing.id, { access: { invoices: true } });
+  ok(await samCal(), 'given Invoices by his role, he does');
+
   ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
   // A phone: the team's day.
   A = await tab(APP);
