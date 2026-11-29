@@ -19312,7 +19312,7 @@
         h('td', {}, inp(x.price ? dollars(x.price) : '', 'price', (s) => { x.price = toCents(s) || 0; amtCell(i); }, '0.00')),
         showCost ? h('td', {}, inp(dollars(x.cost), 'cost', (s) => { const c = toCents(s); if (c == null) delete x.cost; else x.cost = c; }, '—')) : null,
         amount(x),
-        h('td', {}, h('button', { class: 'pj-it-x', title: x.taxable === false ? 'Not taxed · click to tax it' : 'Taxed · click to not tax it', onclick: () => { if (x.taxable === false) delete x.taxable; else x.taxable = false; draw(); save(); } }, x.taxable === false ? 'no tax' : ''),
+        h('td', {}, h('button', { class: 'pj-it-x pj-it-tax', title: x.taxable === false ? 'Not taxed · click to tax it' : 'Taxed · click to not tax it', onclick: () => { if (x.taxable === false) delete x.taxable; else x.taxable = false; draw(); save(); } }, x.taxable === false ? 'no tax' : ''),
           h('button', { class: 'pj-it-x pj-it-opt' + (x.optional ? ' on' : ''), title: x.optional ? 'An add-on the customer can take · click to make it part of the quote' : 'Part of the quote · click to make it an add-on the customer can take', 'aria-pressed': String(!!x.optional), onclick: () => { if (x.optional) delete x.optional; else x.optional = true; draw(); save(); } }, x.optional ? (x.on ? '✓ add-on' : 'add-on') : '+opt'),
           h('button', { class: 'pj-it-x', 'aria-label': 'Remove line', onclick: () => { v.rows.splice(i, 1); draw(); save(); } }, '×'))));
       const tbody = h('tbody', {}, rows);

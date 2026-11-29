@@ -95,7 +95,7 @@ await A.until(`document.activeElement?.classList.contains('desc')`);
 await A.type('Permit fee');
 await A.ev(`(() => { const i = [...document.querySelectorAll('#projects .pj-it .price')].at(-1); i.focus(); })()`);
 await A.type('75');
-await A.ev(`[...document.querySelectorAll('#projects .pj-it .pj-it-x')].filter((b) => b.textContent !== '×').at(-1).click()`);
+await A.ev(`[...document.querySelectorAll('#projects .pj-it .pj-it-tax')].at(-1).click()`); // the permit isn't taxed
 await A.ev(`(() => { const s = document.querySelector('#projects .pj-it-sel'); s.value = 'percent'; s.dispatchEvent(new Event('change')); })()`);
 await A.ev(`(() => { const ins = [...document.querySelectorAll('#projects .pj-it-sums .pj-it-in')]; ins[0].focus(); })()`);
 await A.type('10');
