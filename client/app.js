@@ -21116,8 +21116,34 @@
         const add = h('select', { class: 'svc-add', 'aria-label': 'Add an item' }, h('option', { value: '' }, items.length ? '+ Add an item from Money → Items' : JB.items ? 'No items yet: add them in Money → Items' : 'Loading items…'), ...items.filter((i) => !i.archived).map((i) => h('option', { value: i.id }, `${i.name} · ${money2(i.price)}${i.unit ? ' / ' + i.unit : ''}`)));
         add.addEventListener('change', () => { if (!add.value) return; lines.push({ itemId: add.value, qty: 1 }); draw(); });
         return add;
-      })());
+      })(), newItem());
       sum();
+    };
+    // An item made here (the owner, 2026-11-29: "turn the service into an item from that page so they wouldn't have to
+    // leave and go make an item in the money page"): it goes into Money → Items and onto this service. A service with no
+    // lines yet starts it with the service's name, so a one-price service is a name and a price.
+    let making = false;
+    const newItem = () => {
+      if (!making) return h('button', { type: 'button', class: 'pj-newrow', 'data-act': 'svc-new-item', onclick: () => { making = true; draw(); setTimeout(() => $('#sheet input[name=niprice]')?.focus(), 30); } }, '+ New item (adds it to Money → Items too)');
+      const nm = h('input', { name: 'niname', value: lines.length ? '' : name.value.trim(), placeholder: 'Item name', maxlength: 120 });
+      const pr = h('input', { name: 'niprice', type: 'number', min: 0, step: '0.01', placeholder: 'Price $', inputmode: 'decimal' });
+      const un = h('input', { name: 'niunit', placeholder: 'each, hour, job…', maxlength: 20 });
+      const tx = h('input', { type: 'checkbox', name: 'nitax', checked: true });
+      const go = h('button', { type: 'button', class: 'btn small primary-btn', 'data-act': 'svc-make-item' }, 'Add item');
+      go.addEventListener('click', async () => {
+        const price = Math.round((Number(pr.value) || 0) * 100);
+        if (!nm.value.trim()) return toast('Give the item a name.');
+        go.disabled = true;
+        try {
+          const y = await api('POST', '/job-items', { name: nm.value.trim(), price, unit: un.value.trim(), taxable: tx.checked });
+          JB.items = [...(JB.items || []), y.item];
+          lines.push({ itemId: y.item.id, qty: 1 });
+          making = false;
+          draw();
+          toast(`“${y.item.name}” added to Money → Items`);
+        } catch (e) { toast(e.message); go.disabled = false; }
+      });
+      return h('div', { class: 'svc-newitem' }, h('div', { class: 'svc-newitem-row' }, nm, pr, un), h('div', { class: 'svc-newitem-row' }, h('label', { class: 'pick' }, tx, 'Taxed'), h('span', { style: 'flex:1' }), h('button', { type: 'button', class: 'btn small', onclick: () => { making = false; draw(); } }, 'Cancel'), go));
     };
     const sum = () => { const items = JB.items || []; total.textContent = money2(lines.reduce((n, l) => n + (items.find((i) => i.id === l.itemId)?.price || 0) * (l.qty || 0), 0)); };
     if (!JB.items) { const wait = setInterval(() => { if (JB.items || !box.isConnected) { clearInterval(wait); if (box.isConnected) draw(); } }, 200); }
