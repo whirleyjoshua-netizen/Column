@@ -61,6 +61,11 @@ try {
   ok(((await rosa('GET', '/quotes')).body?.quotes || []).some((x) => x.recordId === job.id), 'and sees it in Quotes');
   ok((await priya('GET', '/quotes')).status === 403 && (await luis('GET', '/quotes')).status === 403, 'Priya and Luis (no Quotes) can’t see the team’s quotes');
 
+  // Items (the business's price list, used on quotes and invoices) go with them: Rosa (Quotes) and Priya (Invoices) use
+  // them, Luis doesn't.
+  ok((await rosa('POST', '/job-items', { name: 'Capacitor 45/5', price: 85 })).status === 200, 'Rosa (Quotes) adds an item to Items');
+  ok(((await priya('GET', '/job-items')).body?.items || []).some((x) => x.name === 'Capacitor 45/5'), 'Priya (Invoices) sees it');
+  ok((await luis('GET', '/job-items')).status === 403, 'Luis can’t');
   // Budgets: the business's, for whoever the role gives them to.
   ok((await luis('PUT', '/budgets', { scope: 'business', category: 'Fuel', limit: 400 })).body?.scope !== 'business', 'Luis can’t set a business budget');
   r = await rosa('PUT', '/budgets', { scope: 'business', category: 'Materials', limit: 2000 });
