@@ -112,7 +112,7 @@ await sleep(300);
 const d = await api('POST', '/items', { type: 'text', doc: { title: 'Weekly', blocks: [{ id: 'a', type: 'p', runs: [] }] } });
 await sleep(300);
 await openTools('Docs');
-await A.tap(`[...document.querySelectorAll('#tool .doc-row')].find((r) => r.textContent.startsWith('Weekly'))`);
+await A.ev(`([...document.querySelectorAll('#tool .doc-row')].find((r) => r.textContent.startsWith('Weekly'))).click(), true`); // the row itself: Docs may reopen the last doc over the list
 await A.until(`!!document.querySelector('#docview .dk-p-t')`);
 await A.ev(`(() => { const r = document.querySelector('#docview .dk-p-t'); r.focus(); getSelection().collapse(r, 0); })()`);
 await sleep(600);

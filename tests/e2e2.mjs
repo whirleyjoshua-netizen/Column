@@ -47,7 +47,7 @@ const d = await api('POST', '/items', { type: 'text', stackId: stack.id, doc: { 
 await sleep(500);
 // open it from the Docs tool
 await A.ev(`(document.querySelector('#tabs [data-tab=docs]').click(), document.querySelector('#tool .df-switch [data-df=docs]')?.click())`); // in Workspace now (2026-11-14)
-await A.tap(`[...document.querySelectorAll('#tool .doc-row')].find((r) => r.textContent.startsWith('Fleet notes'))`);
+await A.ev(`([...document.querySelectorAll('#tool .doc-row')].find((r) => r.textContent.startsWith('Fleet notes'))).click(), true`); // the row itself: Docs may reopen the last doc over the list
 ok(await A.until(`document.querySelector('#docview .dk-title')?.textContent === 'Fleet notes'`), 'doc opened from the Docs tool');
 await A.ev(`(() => { const r = document.querySelector('#docview .dk-p-t'); r.focus(); getSelection().collapse(r, 0); })()`);
 // @ mention

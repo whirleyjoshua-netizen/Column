@@ -49,7 +49,7 @@ const d = await api('POST', '/items', { type: 'text', stackId: stack.id, doc: { 
 await sleep(500);
 const openFromTool = async (title) => {
   await A.ev(`(document.querySelector('#tabs [data-tab=docs]').click(), document.querySelector('#tool .df-switch [data-df=docs]')?.click())`); // in Workspace now (2026-11-14)
-  await A.tap(`[...document.querySelectorAll('#tool .doc-row')].find((r) => r.textContent.startsWith(${JSON.stringify(title)}))`);
+  await A.ev(`([...document.querySelectorAll('#tool .doc-row')].find((r) => r.textContent.startsWith(${JSON.stringify(title)}))).click(), true`); // the row itself: Docs may reopen the last doc over the list
 };
 await openFromTool('Untitled');
 ok(await A.until(`!!document.querySelector('#docview .dv-start-row')`), 'an empty doc offers templates and AI');
@@ -109,8 +109,15 @@ await A.ev(`document.querySelector('#tool [aria-label="Close"]')?.click()`);
 // a doc for a task, from its menu
 await A.click('[data-tab=camps]');
 await A.tap(`[...document.querySelectorAll('.camp-card')].find((b) => b.textContent.includes('Fleet push'))`);
-await A.until(`[...document.querySelectorAll('.task-row')].some((r) => r.textContent.includes('Call Desert Auto'))`);
-await A.tap(`[...document.querySelectorAll('.task-row')].find((r) => r.textContent.includes('Call Desert Auto')).querySelector('[aria-label="More"]')`);
+await A.until(`!!document.querySelector('#camps .cc-edit, #camps .cc-done-edit')`); await A.ev(`document.querySelector('#camps .cc-edit')?.click(); true`); // a campaign opens to be read: Edit (2026-11-27)
+// The campaign page (2026-11-25): a task's row opens Task details, Open full opens the task, and its More… has the menu.
+await A.until(`!!document.querySelector('#camps .cc-row[data-task="${t.id}"]')`);
+await A.ev(`document.querySelector('#camps .cc-row[data-task="${t.id}"]').click(); true`);
+await A.until(`!!document.querySelector('#camps .cc-td-full')`);
+await A.ev(`document.querySelector('#camps .cc-td-full').click(); true`);
+await A.until(`[...document.querySelectorAll('#sheet button')].some((b) => b.textContent === 'More…')`);
+await A.ev(`[...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'More…').click(); true`);
+await A.until(`[...document.querySelectorAll('#menu button')].some((b) => b.textContent === 'Write a doc for it…')`);
 await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent === 'Write a doc for it…').click()`);
 await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent.startsWith('Call script')).click()`);
 ok(await A.until(`document.querySelector('#docview .dk-title')?.textContent === 'Call Desert Auto'`), 'Write a doc for it opens a doc named after the task');
@@ -122,7 +129,9 @@ ok(tt.files?.some((id) => docItems.find((x) => x.id === id)?.title === 'Call Des
 await A.ev(`document.querySelector('.dv-bar [aria-label="Close doc"]').click()`);
 // the report, saved as a doc and linked from the post
 await A.ev(`document.querySelector('#camps .cc-tab[data-ctab=progress]')?.click(); true`); // Write a report is on Progress (2026-11-25)
-await A.tap(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Write a report' || b.textContent === 'Weekly check-in')`);
+await A.ev(`document.querySelector('#sheet [aria-label=Close], #sheet .sheet-close')?.click(); true`); // the task's window from above
+await A.until(`[...document.querySelectorAll('#camps button')].some((b) => b.textContent.startsWith('Write a report'))`);
+await A.ev(`[...document.querySelectorAll('#camps button')].find((b) => b.textContent.startsWith('Write a report')).click(); true`);
 await A.ev(`(() => { const t = document.querySelector('#sheet textarea'); t.value = '- Desert Auto wants a demo'; })()`);
 await A.ev(`document.querySelector('#sheet .primary-btn').click()`);
 await sleep(1500);

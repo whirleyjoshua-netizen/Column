@@ -72,7 +72,7 @@ ok(await A.until(`${shown} === null && document.querySelectorAll('#tool .doc-row
 await sleep(500);
 ok(await A.ev(`${shown} === null`), 'and stays on the list');
 // Back from a doc goes to the list too.
-await A.tap(`[...document.querySelectorAll('#tool .doc-row')].find((r) => r.textContent.includes('Bids 2026'))`);
+await A.ev(`([...document.querySelectorAll('#tool .doc-row')].find((r) => r.textContent.includes('Bids 2026'))).click(), true`); // the row itself: Docs may reopen the last doc over the list
 ok(await A.until(`${shown} === 'Bids 2026'`), 'a doc opens from the list');
 await A.ev(`document.querySelector('#docview [aria-label="Close doc"]').click(); true`);
 ok(await A.until(`${shown} === null && document.querySelectorAll('#tool .doc-row').length >= 3`), 'Back from a doc is the list');

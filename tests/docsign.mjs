@@ -50,7 +50,7 @@ const doc = await api('POST', '/items', { type: 'text', doc: { title: 'Service a
 ok(!!doc.id, 'a doc to send');
 
 await A.ev(`(document.querySelector('#tabs [data-tab=docs]').click(), document.querySelector('#tool .df-switch [data-df=docs]')?.click())`); // in Workspace now (2026-11-14)
-await A.tap(`[...document.querySelectorAll('#tool .doc-row')].find((r) => r.textContent.includes('Service agreement'))`);
+await A.ev(`([...document.querySelectorAll('#tool .doc-row')].find((r) => r.textContent.includes('Service agreement'))).click(), true`); // the row itself: Docs may reopen the last doc over the list
 ok(await A.until(`document.querySelector('#docview .dk-title')?.textContent === 'Service agreement'`), 'the doc opens');
 await A.tap(`document.querySelector('#docview [aria-label="Doc options"]')`);
 ok(await A.until(`[...document.querySelectorAll('#menu button')].some((b) => b.textContent === 'Send for signature…')`), 'the doc’s menu has Send for signature');
@@ -101,7 +101,8 @@ await sleep(300);
 const d2 = await api('POST', '/items', { type: 'text', doc: { title: 'Letter', blocks: [{ id: 'a', type: 'p', runs: [{ text: 'Thanks for your business.' }] }, { id: 'b', type: 'p', runs: [] }] } });
 await A.ev(`document.querySelector('#tool [aria-label=Close]')?.click()`);
 await A.ev(`(document.querySelector('#tabs [data-tab=docs]').click(), document.querySelector('#tool .df-switch [data-df=docs]')?.click())`); // in Workspace now (2026-11-14)
-await A.tap(`[...document.querySelectorAll('#tool .doc-row')].find((r) => r.textContent.includes('Letter'))`);
+// The row itself: Docs reopens the last doc over the list, so a tap at the row's spot lands in that doc.
+await A.ev(`[...document.querySelectorAll('#tool .doc-row')].find((r) => r.textContent.includes('Letter')).click(); true`);
 ok(await A.until(`document.querySelector('#docview .dk-title')?.textContent === 'Letter'`), 'a doc opens');
 await A.ev(`(() => { const r = [...document.querySelectorAll('#docview .dk-text')].at(-1); r.focus(); getSelection().collapse(r, 0); })()`);
 await A.type('/');
