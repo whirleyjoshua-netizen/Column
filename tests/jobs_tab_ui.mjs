@@ -76,9 +76,9 @@ try {
   ok(await A.until(`!!document.querySelector('#tool .jb-pipe')`), 'Jobs opens on Overview, with the pipeline');
   ok(await A.ev(`['overview', 'clients', 'schedule', 'jobs', 'quotes', 'invoices', 'items', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'an owner’s sub-tabs: Overview, Clients, Schedule, Jobs, Quotes, Invoices, Items, Job Flows');
   const tileN = (k) => `document.querySelector('#tool [data-pipe=${k}] .jb-tile-n')?.textContent`;
-  ok(await A.until(`${tileN('book')} === '1' && ${tileN('today')} === '1'`), 'To book 1, Booked today 1');
+  ok(await A.until(`${tileN('book')} === '2' && ${tileN('today')} === '1'`), 'To book 2 (one at a Book step, and Old job two: New, not on a flow, nothing booked), Booked today 1');
   await A.tap(TOOL('[data-pipe=book]'));
-  ok(await A.until(`!!document.querySelector('#tool .jb-pipe-chip') && document.querySelectorAll('#tool .jb-row[data-job]').length === 1 && !!document.querySelector('#tool .jb-row[data-job="${jBook.id}"]')`), 'a count opens Jobs showing only those jobs, with a chip');
+  ok(await A.until(`!!document.querySelector('#tool .jb-pipe-chip') && document.querySelectorAll('#tool .jb-row[data-job]').length === 2 && !!document.querySelector('#tool .jb-row[data-job="${jBook.id}"]') && !!document.querySelector('#tool .jb-row[data-job="${plain2.id}"]')`), 'a count opens Jobs showing only those jobs, with a chip');
   await A.tap(TOOL('.jb-pipe-chip'));
   ok(await A.until(`document.querySelectorAll('#tool .jb-row[data-job]').length >= 4`), 'clearing the chip shows every job');
 

@@ -634,11 +634,32 @@ export function jobFlowsModule(ctx) {
   // ---------- Jobs → Overview and Clients (PHASE5.md §1–2) ----------
   // The pipeline in counts, over exactly the jobs the Jobs list gives this person. No amounts, for anyone.
   const PIPE = ['quote', 'book', 'invoice', 'payment'];
+  // A job on a board and not on a flow counts by its stage (the team audit, 2026-11-28, step 3: ten jobs on the boards
+  // showed as 0 in every box). To quote: before a quote, with none out waiting. To book: ready, with no visit coming.
+  // To invoice: the work's done, with no invoice. Waiting for payment: invoiced, or an invoice not paid yet.
+  const PIPE_STAGES = {
+    quote: ['lead', 'new lead', 'estimate', 'measure booked', 'measured'],
+    book: ['new', 'approved', 'ordered', 'booked', 'call in'],
+    invoice: ['done', 'complete', 'completed', 'installed', 'delivered', 'dropped off'],
+    payment: ['invoiced'],
+  };
+  function boardPipe(j, today) {
+    const rec = db.records[j.id];
+    const s = String(j.stage || '').trim().toLowerCase();
+    if (!rec || !s) return null;
+    const invs = Object.values(db.invoices || {}).filter((i) => i.recordId === rec.id && i.status !== 'void');
+    if (invs.some((i) => ['sent', 'viewed', 'partial', 'overdue'].includes(i.status))) return 'payment';
+    if (PIPE_STAGES.payment.includes(s)) return 'payment';
+    if (PIPE_STAGES.invoice.includes(s)) return invs.length ? null : 'invoice';
+    if (PIPE_STAGES.quote.includes(s)) return rec.share && !rec.answer ? null : 'quote';
+    if (PIPE_STAGES.book.includes(s)) return visitsOf(rec.id).some((v) => !v.done && v.date >= today) ? null : 'book';
+    return null;
+  }
   function overview(ws, auth) {
     const today = teamClock(ws).today;
     const lists = { quote: [], book: [], today: [], invoice: [], payment: [] };
     for (const j of jobsList(ws, auth)) {
-      const k = j.run?.status === 'active' ? j.run.current?.kind : null;
+      const k = j.run?.status === 'active' ? j.run.current?.kind : j.run ? null : boardPipe(j, today);
       if (PIPE.includes(k)) lists[k].push(j.id);
       if (visitsOf(j.id).some((v) => v.date === today && !v.done)) lists.today.push(j.id);
     }

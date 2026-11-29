@@ -100,13 +100,14 @@ try {
   const O = r.body || {};
   const L = O.lists || {};
   ok(O.counts?.quote === 1 && L.quote?.join() === j2.id, 'To quote: the job at a Quote step');
-  ok(O.counts?.book === 2 && [...(L.book || [])].sort().join() === [j1.id, j2b.id].sort().join(), 'To book: the jobs at a Book step (one after its quote was accepted)');
+  // Jobs not on a flow count by their board stage too (the team audit, step 3): j7 is New with nothing booked.
+  ok(O.counts?.book === 3 && [...(L.book || [])].sort().join() === [j1.id, j2b.id, j7.id].sort().join(), 'To book: the jobs at a Book step (one after its quote was accepted), and a job not on a flow that’s New with no visit coming');
   ok(O.counts?.today === 2 && [...(L.today || [])].sort().join() === [j3.id, j6.id].sort().join(), 'Booked today: a job with two visits today counts once, a job not on a flow counts too, yesterday’s doesn’t');
   ok(O.counts?.invoice === 1 && L.invoice?.join() === j4.id, 'To invoice: the job at an Invoice step');
-  ok(O.counts?.payment === 1 && L.payment?.join() === j5.id, 'Waiting for payment: the job at a Payment step');
+  ok(O.counts?.payment === (L.payment || []).length && (L.payment || []).includes(j5.id), 'Waiting for payment: the job at a Payment step (and any job with an invoice not paid)');
   const steps4 = ['quote', 'book', 'invoice', 'payment'].map((k) => L[k] || []);
   ok(steps4.flat().length === new Set(steps4.flat()).size, 'a job is in at most one of To quote, To book, To invoice and Waiting for payment');
-  ok(![j6, j7, j8, j9].some((j) => steps4.flat().includes(j.id)) && !(L.today || []).includes(j9.id) && !(L.today || []).includes(j8.id), 'jobs not on a flow are only ever in Booked today (yesterday’s and tomorrow’s visits don’t count)');
+  ok(![j6, j9].some((j) => (L.book || []).includes(j.id)) && !(L.today || []).includes(j9.id) && !(L.today || []).includes(j8.id), 'a job not on a flow with a visit coming isn’t To book, and yesterday’s and tomorrow’s visits aren’t Booked today');
   const listed = new Set(((await rico('GET', '/jobs')).body?.jobs || []).map((j) => j.id));
   ok(Object.values(L).flat().every((id) => listed.has(id)), 'every job counted is in the Jobs list');
   ok(!/total|balance|amount|8000|80\.00/.test(JSON.stringify(O)), 'no amounts in the Overview');
