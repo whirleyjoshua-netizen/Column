@@ -111,7 +111,7 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
       case 'date': if (!isDay(String(raw))) throw err(`“${f.label}” takes a date.`); return v(String(raw), dayShow(String(raw)));
       case 'yesno': { const b = raw === true || raw === 'yes' || raw === 'true'; return v(b, b ? 'Yes' : 'No'); }
       case 'choice': { const s = cleanText(raw, 60); if (!f.options.includes(s)) throw err(`“${f.label}” is one of: ${f.options.join(', ')}.`); return v(s, s); }
-      case 'member': { const m = ws.members.find((x) => x.id === raw); if (!m) throw err(`“${f.label}”: they aren’t on the team.`); return v(m.id, m.name); }
+      case 'member': { const m = ws.members.find((x) => x.id === raw); if (!m) throw err(`“${f.label}”: they aren’t on the team.`); if (m.paused) throw err(`“${f.label}”: ${m.name} is paused on the team.`); return v(m.id, m.name); }
       case 'job': { const at = recordAt(String(raw), ws.id, auth.memberId); if (!at) throw err(`“${f.label}”: that job is gone, or you can’t see it.`, 404); return v(at.rec.id, recordName(at) || 'Untitled'); }
       case 'equipment': case 'place': {
         if (!inventoryOk(ws, auth)) throw err('Inventory is switched off for you, so this form’s equipment can’t be picked.', 403);
@@ -220,7 +220,7 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
   function pick(ws, auth, kind, q) {
     const s = String(q || '').trim().toLowerCase();
     const hit = (...t) => !s || t.some((y) => String(y || '').toLowerCase().includes(s));
-    if (kind === 'member') return ws.members.filter((m) => hit(m.name)).slice(0, 50).map((m) => ({ id: m.id, label: m.name }));
+    if (kind === 'member') return ws.members.filter((m) => !m.paused && hit(m.name)).slice(0, 50).map((m) => ({ id: m.id, label: m.name }));
     if (kind === 'job') {
       const out = [];
       for (const rec of Object.values(db.records || {})) {

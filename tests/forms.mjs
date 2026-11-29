@@ -158,6 +158,15 @@ try {
   await sleep(300);
   ok(Object.values((await rico('GET', '/state')).body.tasks).filter((x) => /^Check /.test(x.text)).length === 1, 'the damage report (another form) didn’t set it off');
 
+  // A paused teammate (the team audit, step 2) isn't offered and can't be picked; what was sent naming them stays.
+  ok((await mo('GET', '/forms/pick?kind=member&q=sam')).body.options.some((o) => o.id === samId), '(setup) Sam is in the teammate picker');
+  ok((await rico('PATCH', '/members/' + samId, { paused: true })).status === 200, '(setup) Rico pauses Sam');
+  ok(!(await mo('GET', '/forms/pick?kind=member').then((x) => x.body.options)).some((o) => o.id === samId), 'a paused teammate isn’t in the picker');
+  r = await mo('POST', `/forms/${fix.id}/send`, { answers: { [G.What]: 'the gutter', [G.For]: samId } });
+  ok(r.status === 400 && /paused/.test(r.body.error), 'nor can a form name them (' + r.status + ')');
+  ok((await resp(rico)).some((x) => x.answers.some((a) => a.value === samId && a.show === 'Sam Reed')), 'answers sent before still read Sam Reed');
+  await rico('PATCH', '/members/' + samId, { paused: false });
+
   // Deleting a form: its cards stay, as they were.
   ok((await rico('DELETE', `/forms/${dmg.id}`)).status === 200 && !(await rico('GET', '/forms')).body.forms.some((x) => x.id === dmg.id), 'Rico deletes the damage report form');
   ok((await rico('GET', '/state')).body.items.some((x) => x.form?.id === dmg.id && /Dent in the door/.test(x.text)), 'what was sent with it stays in the chat');
