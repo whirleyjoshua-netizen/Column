@@ -12899,6 +12899,51 @@
     $('#settings ' + at)?.scrollIntoView({ block: 'start' });
   }
 
+  // Board access (docs/jobflows/BOARD-ACCESS.md): for each role and person, the boards in their workspace (every board,
+  // or only these) and the board their Boards opens on. A person's own setting wins over their roles'.
+  function boardAccessSection(ws) {
+    const ba = ws.boardAccess || { people: {}, roles: {} };
+    const boards = (S.projects || []).filter((p) => !isProfileP(p) && !p.archived);
+    const nameOf = (id) => projById(id)?.name || 'a deleted board';
+    const says = (r) => !r ? 'Every board' : (r.mode === 'only' ? (r.boards.length ? 'Only ' + r.boards.map(nameOf).join(', ') : 'No boards') : 'Every board') + (r.start ? ` · opens on ${nameOf(r.start)}` : '');
+    const row = (who, id, name, sub) => {
+      const r = ba[who === 'role' ? 'roles' : 'people']?.[id];
+      return h('div', { class: 'srow ba-row', 'data-ba': `${who}:${id}` }, h('span', {}, name, h('small', {}, sub ? `${sub} · ${says(r)}` : says(r))),
+        h('button', { class: 'btn small', 'data-act': 'ba-edit', onclick: () => boardAccessSheet(who, id, name, r) }, 'Change'));
+    };
+    const roles = ws.roles || [];
+    const people = ws.members.filter((m) => !['owner', 'admin'].includes(m.role));
+    return h('section', { class: 'ba-sec' }, h('h3', {}, 'Boards in each person’s workspace'),
+      h('p', { class: 'day-hint' }, 'Pick the boards someone works on: every board, or only some, and the one their Boards opens on. Set it for a role, or for one person (theirs wins). Owners and admins always have every board. To keep a board from someone, make it private.'),
+      roles.length ? h('div', { class: 'picks-h' }, 'Roles') : null,
+      ...roles.map((x) => row('role', x.id, x.name, `${(x.memberIds || []).length} ${(x.memberIds || []).length === 1 ? 'person' : 'people'}`)),
+      people.length ? h('div', { class: 'picks-h' }, 'People') : h('p', { class: 'day-hint' }, 'No members yet. Invite your team, then pick their boards here.'),
+      ...people.map((m) => row('person', m.id, m.name, null)),
+      boards.length ? null : h('p', { class: 'day-hint' }, 'Make a board first (Workspace → Boards).'));
+  }
+  function boardAccessSheet(who, id, name, r) {
+    const boards = (S.projects || []).filter((p) => !isProfileP(p) && !p.archived);
+    let mode = r?.mode || 'all';
+    const picks = boards.map((p) => h('label', { class: 'pick ba-pick' }, h('input', { type: 'checkbox', value: p.id, checked: !!r?.boards?.includes(p.id), onchange: () => fillStart() }), h('span', {}, `${p.icon || '📁'} ${p.name}`)));
+    const list = h('div', { class: 'ba-picks' + (mode === 'only' ? '' : ' hidden') }, picks);
+    const start = h('select', { 'data-field': 'ba-start', 'aria-label': 'Boards opens on' });
+    const chosen = () => picks.map((l) => l.querySelector('input')).filter((i) => i.checked).map((i) => i.value);
+    const fillStart = () => {
+      const keep = start.value || r?.start || '';
+      const can = mode === 'only' ? boards.filter((p) => chosen().includes(p.id)) : boards;
+      start.replaceChildren(h('option', { value: '' }, 'The Boards page'), ...can.map((p) => h('option', { value: p.id, selected: p.id === keep }, `${p.icon || '📁'} ${p.name}`)));
+    };
+    const seg = h('div', { class: 'seg ba-mode' }, [['all', 'Every board'], ['only', 'Only these']].map(([k, l]) => h('button', { type: 'button', 'data-mode': k, class: mode === k ? 'on' : null, onclick: () => { mode = k; seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === k)); list.classList.toggle('hidden', k !== 'only'); fillStart(); } }, l)));
+    fillStart();
+    sheet(`Boards for ${name}`, [seg, list, h('label', {}, 'Boards opens on', start),
+      h('small', { class: 'muted' }, who === 'role' ? 'For everyone with this role, unless a person has their own setting.' : 'Just for them. It wins over their roles.'),
+      r ? h('button', { type: 'button', class: 'linkish', 'data-act': 'ba-clear', onclick: async () => { try { S.workspace = await api('PATCH', '/workspace', { boardAccess: { who, id, rule: null } }); closeSheet(); toast(who === 'role' ? 'The role has every board again' : `${name} follows their roles again`); renderSettings(); } catch (e) { toast(e.message); } } }, who === 'role' ? 'Clear: every board' : 'Clear: follow their roles') : null,
+    ], async () => {
+      S.workspace = await api('PATCH', '/workspace', { boardAccess: { who, id, rule: { mode, boards: mode === 'only' ? chosen() : [], start: start.value || null } } });
+      toast('Saved');
+      renderSettings();
+    });
+  }
   function toggleRow(label, hint, checked, onChange) {
     const input = h('input', { type: 'checkbox' });
     input.checked = !!checked;
@@ -16794,6 +16839,9 @@
   }
   // Projects open from Tools, over the app; closing goes back to where you were.
   function showProjects() {
+    // The first time Boards opens, it opens on this person's start board (board access), if they have one.
+    if (!PR.open && !PR.started && !PR.newing) { PR.started = true; const st = myStartBoard(); if (st) return openProject(st.id); }
+    PR.started = true;
     closeTool();
     $('#projects').classList.remove('hidden');
     renderProjects();
@@ -16847,7 +16895,14 @@
   // rules and who-sees-what. Insurance & licenses are a project's list underneath (template 'profile'), so a value is
   // edited here the way it is on a board, and its expiry automations are ordinary date automations.
   const isProfileP = (p) => p?.template === 'profile';
-  const boardsOnly = () => (S.projects || []).filter((p) => !isProfileP(p));
+  // The boards in this person's workspace (board access, docs/jobflows/BOARD-ACCESS.md): every board, or only the ones
+  // their owners and admins picked for them or their roles. boardsFor() for lists of boards; myStartBoard() is where
+  // Boards opens. It shapes the workspace; it isn't a wall (private boards are).
+  const myBoardsRule = () => S.workspace?.myBoards || { mode: 'all', boards: [], start: null };
+  const boardAllowed = (p) => myBoardsRule().mode !== 'only' || myBoardsRule().boards.includes(p?.id);
+  const boardsOnly = () => (S.projects || []).filter((p) => !isProfileP(p) && boardAllowed(p));
+  const boardsFor = boardsOnly;
+  const myStartBoard = () => { const id = myBoardsRule().start; const p = id && projById(id); return p && !p.archived && boardAllowed(p) ? p : null; };
   const pfProject = () => (S.projects || []).find(isProfileP) || null;
   const pfList = (p) => p.types.find((t) => t.key === 'licenses') || p.types[0];
   const pfField = (t, key) => t.fields.find((f) => f.key === key);
@@ -20038,7 +20093,7 @@
   const JB_AUTO = ['remind', 'review'];
   const JB_STATE = { done: 'done', skipped: 'skipped', current: 'next up', waiting: 'later' };
   const jbIsJobList = (t) => !!t && (!!t.trade || t.key === 'jobs');
-  const jbLists = () => (S.projects || []).flatMap((p) => (p.types || []).filter(jbIsJobList).map((t) => ({ p, t })));
+  const jbLists = () => (S.projects || []).filter(boardAllowed).flatMap((p) => (p.types || []).filter(jbIsJobList).map((t) => ({ p, t })));
   const jbStages = (t) => { const f = (t?.fields || []).find((x) => x.type === 'select' && ['status', 'stage'].includes(x.key)) || (t?.fields || []).find((x) => x.type === 'select'); return f ? f.choices.map((c) => c.label) : []; };
   const jbStartable = () => (JB.flows || []).filter((f) => f.version && !f.archived && (amAdmin() || f.version.body.whoCreates === 'everyone'));
   const jbListOf = (f) => { const l = (f.version?.body || f.draft)?.list; const p = l && projById(l.projectId); const t = p && prType(p, l.typeId); return { p, t }; };
@@ -29216,6 +29271,7 @@
           row('teamKpis', 'See the team’s numbers', 'Tools → Analytics → Team & operations: tasks done, on time, overdue and visits, for everyone. Never money, customers or marketing'),
           row('agentBuild', 'Build their own agents', 'Agents → Build your own: agents only they see and use. Off: the ones they made still work, but they can’t make or change any', toolOn('agents'))));
       }
+      if (admin && toolOn('projects')) P('access', boardAccessSection(ws));
       // Tools moved to Apps & Integrations (2026-11-20); help and older videos still send people here.
       if (admin) P('teamset', W(950, h('section', { class: 'moved-sec' }, h('h3', {}, 'Moved to their own pages'),
         h('div', { class: 'srow apps-moved' }, h('span', {}, 'Tools your team uses', h('small', {}, 'Apps & Integrations → Kloomie apps')), h('button', { class: 'btn', onclick: () => openApps({ tab: 'tools' }) }, 'Open')),

@@ -618,6 +618,39 @@ function memberAccessFor(ws, memberId) {
   }
   return base;
 }
+// Board access (the flow editor rework, step 3; the owner, 2026-11-29: "admin to already preset the boards in their
+// workers workspace rather it be one or two or free with no constraints"). Owners and admins set, for a person or a
+// role: every board, or only these; and the board their Boards opens on. A person's own setting wins; else their
+// roles' (one role giving every board wins; else the boards of all their roles together). It shapes their workspace
+// (Boards, its tabs, where a new job goes); it isn't a wall: private boards are that. A board deleted leaves the
+// list; "only" with none left stays only (none), not every board. Owners and admins see every
+// board. ws.boardAccess = { people: { [memberId]: rule }, roles: { [roleId]: rule } }, rule { mode, boards, start }.
+const BA_MAX = 50;
+const boardIds = (ws) => new Set(Object.values(db.projects).filter((p) => p.wsId === ws.id && p.template !== 'profile').map((p) => p.id));
+function cleanBoardRule(ws, raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const ids = boardIds(ws);
+  const boards = [...new Set((Array.isArray(raw.boards) ? raw.boards : []).map(String))].filter((id) => ids.has(id)).slice(0, BA_MAX);
+  const mode = raw.mode === 'only' ? 'only' : 'all';
+  if (mode === 'only' && !boards.length) return { error: 'Pick at least one board, or choose Every board.' };
+  const start = raw.start && ids.has(String(raw.start)) && (mode === 'all' || boards.includes(String(raw.start))) ? String(raw.start) : null;
+  if (mode === 'all' && !start) return null; // the same as no setting
+  return { mode, boards: mode === 'only' ? boards : [], start };
+}
+function boardsFor(ws, memberId) {
+  const me = ws?.members.find((m) => m.id === memberId);
+  const ba = ws?.boardAccess || {}, ids = ws ? boardIds(ws) : new Set();
+  const live = (r) => r && { mode: r.mode, boards: (r.boards || []).filter((id) => ids.has(id)), start: r.start && ids.has(r.start) ? r.start : null };
+  const own = live(ba.people?.[memberId]);
+  const admin = !!me && ADMIN_ROLES.includes(me.role);
+  if (own) return admin ? { mode: 'all', boards: [], start: own.start, via: 'person' } : { ...own, via: 'person' };
+  const roles = admin || !me ? [] : (me.roleIds || []).map((id) => live(ba.roles?.[id])).filter(Boolean);
+  if (!roles.length) return { mode: 'all', boards: [], start: null, via: null };
+  const start = roles.find((r) => r.start)?.start || null;
+  if (roles.some((r) => r.mode !== 'only')) return { mode: 'all', boards: [], start, via: 'role' };
+  const boards = [...new Set(roles.flatMap((r) => r.boards))];
+  return { mode: 'only', boards, start: start && boards.includes(start) ? start : null, via: 'role' };
+}
 const mayDo = (wsId, memberId, k) => !!memberAccessFor(db.workspaces[wsId], memberId)[k];
 const memberMay = (ws, auth, k) => isAdmin(auth) || memberAccessFor(ws, auth.memberId)[k] !== false;
 const memberOff = (k) => `Your team’s owners and admins have turned ${MEMBER_LABEL[k]} off for members.`;
@@ -633,6 +666,8 @@ const publicWorkspace = (ws, memberId) => ({
   agentList: AGENTS_M.listFor(ws.id, memberId), // the built-ins, then this person's own agents
   memberAccess: memberAccessOf(ws),
   myAccess: memberAccessFor(ws, memberId), // this person's own, with their roles
+  myBoards: boardsFor(ws, memberId), // the boards in this person's workspace (board access)
+  boardAccess: isAdminId(ws.id, memberId) ? (ws.boardAccess || { people: {}, roles: {} }) : undefined,
   jobChats: jobChatsOn(ws),
   billing: publicBilling(ws),
   id: ws.id,
@@ -12193,7 +12228,7 @@ async function api(req, res, url) {
   if (a === 'workspace' && m === 'PATCH') {
     const body = await readJson(req);
     const was = ws.settings.visibility || 'all';
-    if ((body.expireHours !== undefined || body.visibility !== undefined || body.tools !== undefined || body.memberAccess !== undefined || body.jobChats !== undefined) && !isAdmin(auth)) return send(res, 403, { error: 'Only team owners and admins can change that.' });
+    if ((body.expireHours !== undefined || body.visibility !== undefined || body.tools !== undefined || body.memberAccess !== undefined || body.jobChats !== undefined || body.boardAccess !== undefined) && !isAdmin(auth)) return send(res, 403, { error: 'Only team owners and admins can change that.' });
     if (body.tools && typeof body.tools === 'object') {
       const next = toolsOf(ws);
       for (const k of TOOL_KEYS) if (body.tools[k] !== undefined) next[k] = !!body.tools[k];
@@ -12207,6 +12242,19 @@ async function api(req, res, url) {
       for (const k of Object.keys(MEMBER_DEFAULTS)) if (typeof body.memberAccess[k] === 'boolean') next[k] = body.memberAccess[k];
       ws.settings.memberAccess = next;
       broadcast(ws.id, { type: 'resync' }); // members' devices drop (or pick up) what changed
+    }
+    // Board access for one person or role: { who: 'person' | 'role', id, rule } (rule null clears it).
+    if (body.boardAccess !== undefined) {
+      const x = body.boardAccess || {};
+      const who = x.who === 'role' ? 'roles' : x.who === 'person' ? 'people' : null;
+      const id = String(x.id || '');
+      if (!who || !(who === 'roles' ? (ws.roles || []).some((r) => r.id === id) : ws.members.some((mm) => mm.id === id))) return send(res, 400, { error: 'Pick a person or a role of this team.' });
+      const rule = cleanBoardRule(ws, x.rule);
+      if (rule?.error) return send(res, 400, { error: rule.error });
+      ws.boardAccess ||= { people: {}, roles: {} };
+      ws.boardAccess[who] ||= {};
+      if (rule) ws.boardAccess[who][id] = rule; else delete ws.boardAccess[who][id];
+      broadcast(ws.id, { type: 'resync' }); // each person's workspace picks up its boards
     }
     if (body.expireHours !== undefined) ws.settings.expireHours = Math.max(0, Number(body.expireHours) || 0);
     if (body.visibility !== undefined) ws.settings.visibility = body.visibility === 'own' ? 'own' : 'all';
