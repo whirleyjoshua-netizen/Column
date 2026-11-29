@@ -4476,7 +4476,9 @@ body:not(.wide) .wbview { bottom: var(--dock-h); }
 .cc-board-starts { display: flex; flex-wrap: wrap; gap: 8px; }
 body:not(.wide) .cc-board { height: 70vh; }
 /* Analytics (Team plan step 4): Tools → Analytics */
-.an { display: grid; gap: 14px; }
+/* Analytics' page. .an is also the automation builder's node card (280px, a border, overflow hidden, a flex column),
+   which squeezed this page's tab strip to a line nobody could tap: the page undoes it. */
+.an.an-page { width: auto; max-width: none; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; padding: 0; display: grid; gap: 14px; }
 .an-top { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .an-top select, .an-top input[type="date"] { width: auto; }
 .an-custom { display: inline-flex; gap: 6px; align-items: center; }

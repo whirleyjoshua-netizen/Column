@@ -21110,7 +21110,7 @@
     if (tab) AN.tab = tab;
     AN.open = true;
     AN.detail = false;
-    sheetOrPage('Analytics', [h('div', { class: 'an' })]);
+    sheetOrPage('Analytics', [h('div', { class: 'an an-page' })]);
     anLoad();
   }
   function anLoad(force) {
