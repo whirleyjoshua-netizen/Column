@@ -52,7 +52,7 @@ try {
   await A.ev(`document.querySelector('#settingsBtn').click(); true`);
   ok(await A.until(`!!document.querySelector('#settings .setx-nav')`), 'Settings opens with a menu down the side');
   ok(await A.ev(`[...document.querySelectorAll('#settings .setx-group-h')].map((x) => x.textContent).join('|')`) === 'You|Team|Business|Data', 'grouped: You, Team, Business, Data');
-  ok(await items() === 'profile|notify|prefs|signature|members|forms|access|roles|teamset|business|docs|website|data', 'an owner has every page: ' + await items());
+  ok(await items() === 'profile|notify|prefs|signature|members|forms|access|roles|teamset|business|website|data', 'an owner has every page: ' + await items());
   ok(await A.ev(`document.querySelector('#settings .setx-item.on')?.dataset.page === 'profile' && document.querySelector('#settings .setx-head h2').textContent === 'Profile & sign-in'`), 'a device that saved the old Account tab opens on Profile & sign-in');
   ok(await heads() === 'Your email|Where you’re signed in|Your password|Two-step sign-in|This device and sign-out', 'Profile & sign-in: ' + await heads());
   ok(await A.ev(`(() => { const cs = [...document.querySelectorAll('#settings .setx-cards > section')]; return cs.length > 2 && cs.every((c) => Math.abs(c.getBoundingClientRect().left - cs[0].getBoundingClientRect().left) < 2) && getComputedStyle(cs[0]).borderTopWidth !== '0px'; })()`), 'its cards are one column, each with a border');
@@ -103,14 +103,22 @@ try {
   ok(await A.until(`[...document.querySelectorAll('#settings .srow')].some((r) => r.textContent.startsWith('Dispatcher') && r.textContent.includes('Gives: Every job, Contacts'))`), 'the role is saved and says what it gives');
   const dr = (await api('GET', '/state')).workspace.roles.find((x) => x.name === 'Dispatcher');
   ok(dr?.access?.contacts === true && dr.access.allJobs === true && dr.access.chat === undefined, 'only what was changed is saved; the rest follows the team');
-  // The deposit on quotes is the admins' to decide (the owner, 2026-11-29).
-  await open('docs');
-  ok(await A.until(`!!document.querySelector('#settings [data-doc=depositType]')`, 8000), 'Quotes & invoices has the deposit');
-  await A.ev(`(() => { const s = document.querySelector('#settings [data-doc=depositType]'); s.value = 'percent'; s.dispatchEvent(new Event('change')); document.querySelector('#settings [data-doc=depositValue]').value = '30'; document.querySelector('#settings [data-doc=depositAfter]').value = 'pay'; [...document.querySelectorAll('#settings .btns button')].find((b) => b.textContent === 'Save').click(); return true; })()`);
+  // The deposit on quotes is the admins' to decide (the owner, 2026-11-29). Quotes & invoices moved out of Settings
+  // into Money → Brand & look (the owner, 2026-11-29: "if we have that in the settings lets remove from there").
+  ok(await A.ev(`!document.querySelector('#settings .setx-item[data-page=docs]')`), 'Settings has no Quotes & invoices page now');
+  await A.ev(`(() => { document.querySelector('#settings [aria-label=Close], #settings .set-close')?.click(); document.querySelector('#tabs [data-tab=work]').click(); return true; })()`);
+  await A.until(`!!document.querySelector('#workTabs [data-tab=money]')`, 8000);
+  await A.ev(`document.querySelector('#workTabs [data-tab=money]').click(); true`);
+  await A.until(`!!document.querySelector('#tool [data-fin=look]')`, 8000);
+  await A.ev(`document.querySelector('#tool [data-fin=look]').click(); true`);
+  ok(await A.until(`!!document.querySelector('#tool [data-doc=depositType]')`, 8000), 'Money → Brand & look has the deposit');
+  await A.ev(`(() => { const s = document.querySelector('#tool [data-doc=depositType]'); s.value = 'percent'; s.dispatchEvent(new Event('change')); document.querySelector('#tool [data-doc=depositValue]').value = '30'; document.querySelector('#tool [data-doc=depositAfter]').value = 'pay'; [...document.querySelectorAll('#tool .docs-sec .btns button')].find((b) => b.textContent === 'Save').click(); return true; })()`);
   let ds = null;
   for (let i = 0; i < 30 && !ds?.deposit; i++) { await sleep(200); ds = await api('GET', '/docs-settings'); }
   ok(ds?.deposit?.type === 'percent' && ds.deposit.value === 30 && ds.depositAfter === 'pay', 'an owner sets 30%, paid straight away: ' + JSON.stringify(ds?.deposit));
   // Invite as a Dispatcher (the team audit, step 6: the invite had no role choice).
+  await A.ev(`document.querySelector('#settingsBtn').click(); true`);
+  await A.until(`!!document.querySelector('#settings .setx-nav')`);
   await open('members');
   ok(await A.until(`!!document.querySelector('#settings .inv-sec .inv-role[data-role="${dr.id}"]')`), 'Invite by email offers the team’s roles');
   await A.ev(`(() => { const s = document.querySelector('#settings .inv-sec'); s.querySelector('input').value = 'rosa${t}@t.test'; s.querySelector('.inv-role[data-role="${dr.id}"]').click(); [...s.querySelectorAll('button')].find((b) => b.textContent === 'Invite').click(); return true; })()`);

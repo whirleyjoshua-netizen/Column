@@ -81,7 +81,7 @@ try {
   await A.until(`!!document.querySelector('#menu [data-tool=bills]')`);
   await A.ev(`document.querySelector('#menu [data-tool=bills]').click(); true`);
   await A.until(`!!document.querySelector('#split .seg')`);
-  await A.ev(`[...document.querySelectorAll('#split .seg button')].find((b) => b.textContent === 'In & out')?.click(); true`);
+  await A.ev(`[...document.querySelectorAll('#split .seg button')].find((b) => b.textContent === 'Profit & Loss')?.click(); true`);
   ok(await A.until(`[...document.querySelectorAll('#split .bill-name')].filter((r) => r.textContent.includes('Freight from Acme')).length === 1 && [...document.querySelectorAll('#split .bill-name')].some((r) => r.textContent.includes('split across 2 jobs'))`), 'Finance lists it once, split across 2 jobs');
   ok(A.errors.length === 0, 'no script errors' + (A.errors.length ? ': ' + A.errors.join(' | ') : ''));
 } catch (e) { ok(false, 'threw: ' + e.stack); }

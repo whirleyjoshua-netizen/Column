@@ -2225,6 +2225,7 @@
     };
     return h('div', { class: 'fm-card' },
       h('div', { class: 'fm-h' }, h('span', { class: 'fm-ic' }, f.icon || '📋'), h('b', {}, f.name), h('small', {}, ' /' + f.cmd)),
+      f.from ? h('p', { class: 'fm-from' }, '🔗 From ', h('b', {}, f.from.name), [f.from.email, f.from.phone].filter(Boolean).length ? ' · ' + [f.from.email, f.from.phone].filter(Boolean).join(' · ') : '', h('small', {}, ' (public link)')) : null,
       h('dl', { class: 'fm-ans' }, f.answers.flatMap((a) => [h('dt', {}, a.label), h('dd', {}, show(a))])),
       r.text ? h('p', { class: 'fm-res' + (r.pending ? ' wait' : '') }, r.text) : null,
       r.back ? h('p', { class: 'fm-res back' }, `Brought back to ${r.back.place} by ${r.back.by}.`) : null,
@@ -2296,17 +2297,42 @@
     draw();
     syncDoes();
     const del = f ? h('button', { class: 'btn small danger', 'data-label': '1' }, 'Delete form') : null;
+    const pub = f ? formPublicBox(f) : null;
     del?.addEventListener('click', () => confirmClick(del, () => api('DELETE', '/forms/' + f.id).then(() => { closeSheet(); loadForms(); }, (e) => toast(e.message))));
     sheet(f ? `Edit ${f.name}` : 'New form', [h('div', { class: 'fm-edit' },
       h('div', { class: 'row2' }, h('label', {}, 'Name', name), h('label', {}, 'Icon', icon)),
       h('label', {}, 'Command', h('span', { class: 'fm-cmdwrap' }, '/', cmd), h('small', { class: 'hint' }, 'What people type in chat. Letters and digits.')),
       h('div', { class: 'row2' }, h('label', {}, 'Who can send it', who), h('label', {}, 'Sending it will', does)), doesHint, tlab, mlab, slab,
-      h('h4', {}, 'Fields'), list, del)], async () => {
+      h('h4', {}, 'Fields'), list, pub, del)], async () => {
       const body = { name: name.value, cmd: cmd.value, icon: icon.value, who: who.value, action: { kind: does.value, ...(does.value === 'task' ? { text: ttext.value } : {}), ...(does.value === 'money' ? { category: mcat.value } : {}), ...(does.value === 'stage' ? { to: sto.value } : {}) }, fields: D.fields };
       await api(f ? 'PATCH' : 'POST', f ? '/forms/' + f.id : '/forms', body);
       await loadForms();
       if (!$('#settings').classList.contains('hidden')) renderSettings();
     }, f ? 'Save' : 'Make the form');
+  }
+  // A public link for a form (docs/forms/PLAN.md step 5): for customers and subs. Changed here at once, apart from Save.
+  function formPublicBox(f) {
+    const box = h('div', { class: 'fm-pub' });
+    const draw = (x) => {
+      const p = x.public || {};
+      const chats = (S.workspace.channels || []).filter((c) => !c.archived);
+      const on = h('input', { type: 'checkbox', class: 'fm-pub-on', checked: !!p.on });
+      const ch = h('select', { class: 'fm-pub-ch' }, h('option', { value: '' }, '#general'), chats.map((c) => h('option', { value: c.id, selected: c.id === p.channelId }, '#' + c.name)));
+      const thanks = h('input', { class: 'fm-pub-thanks', value: p.thanks || '', placeholder: 'Thanks! We’ll be in touch.' });
+      const set = async (body) => { try { const y = await api('PATCH', `/forms/${f.id}/public`, body); Object.assign(f, y); draw(y); loadForms(); } catch (e) { toast(e.message); draw(f); } };
+      on.addEventListener('change', () => set({ on: on.checked, channelId: ch.value }));
+      ch.addEventListener('change', () => set({ channelId: ch.value }));
+      thanks.addEventListener('change', () => set({ thanks: thanks.value }));
+      const link = p.on && p.url ? h('div', { class: 'fm-pub-link' }, h('code', {}, p.url),
+        h('button', { class: 'btn small fm-pub-copy', onclick: () => navigator.clipboard.writeText(p.url).then(() => toast('Link copied'), () => toast(p.url)) }, 'Copy link'),
+        h('button', { class: 'btn small fm-pub-renew', onclick: (e) => confirmClick(e.currentTarget, () => set({ renew: true })) }, 'Make a new link')) : null;
+      box.replaceChildren(h('h4', {}, 'Public link'),
+        h('label', { class: 'fm-req fm-pub-row' }, on, 'Anyone with the link can fill it in (customers, subs)'),
+        h('small', { class: 'hint' }, 'They give their name and the answers that need no Kloomie account: words, numbers, dates, yes or no, pick one. It can keep the answers or make a task, nothing that touches stock or money. Making a new link stops the old one.'),
+        ...(p.on ? [h('div', { class: 'row2' }, h('label', {}, 'Answers go to', ch), h('label', {}, 'They see after sending', thanks))] : []), ...(link ? [link] : []));
+    };
+    draw(f);
+    return box;
   }
   // What's been sent with a form, in the chats this person is in, and a CSV of it.
   async function formResponses(f) {
@@ -7652,6 +7678,8 @@
     }
     return HM.biz;
   }
+  // Money's pages (Quotes, Invoices…) are where Jobs' used to be (the owner, 2026-11-29).
+  const moneyAt = (tab) => { FIN.tab = tab; store.set('finTab', tab); clearCovers(); openTool('money'); };
   const jobsAt = (tab) => { JB.tab = tab; store.set('jbTab', tab); if (toolOpen !== 'jobs') { clearCovers(); openBarItem('jobs'); } else renderTool(true); };
   function bizCard(card) {
     if (!amAdmin() || !hasJobLists() || !itemOk('jobs')) return null;
@@ -7659,11 +7687,11 @@
     if (!b) return null;
     const tile = (k, n, label, sub, run) => h('button', { type: 'button', class: 'biz-tile', 'data-biz': k, onclick: run }, h('b', {}, n), h('span', {}, label), sub ? h('small', {}, sub) : null);
     const v = b.visits;
-    return card('biz wide', 'Today’s business', null, ['Open Jobs', () => jobsAt('overview')],
+    return card('biz wide', 'Today’s business', null, ['Open Jobs', () => jobsAt('jobs')],
       h('div', { class: 'biz-tiles' },
-        tile('visits', String(v.count), v.count === 1 ? 'crew visit today' : 'crew visits today', v.left && v.left < v.count ? `${v.left} still to go` : '', () => jobsAt('schedule')),
-        tile('owed', money(b.owed.total), 'owed to you', b.owed.overdue ? `${money(b.owed.overdue)} overdue` : plural(b.owed.count, 'invoice'), () => jobsAt('invoices')),
-        tile('quotes', money(b.quotes.total), 'in quotes waiting', plural(b.quotes.count, 'quote'), () => jobsAt('quotes'))),
+        tile('visits', String(v.count), v.count === 1 ? 'crew visit today' : 'crew visits today', v.left && v.left < v.count ? `${v.left} still to go` : '', () => { clearCovers(); setTab('day'); }),
+        tile('owed', money(b.owed.total), 'owed to you', b.owed.overdue ? `${money(b.owed.overdue)} overdue` : plural(b.owed.count, 'invoice'), () => moneyAt('invoices')),
+        tile('quotes', money(b.quotes.total), 'in quotes waiting', plural(b.quotes.count, 'quote'), () => moneyAt('quotes'))),
       v.next.length ? h('div', { class: 'biz-next' }, v.next.map((x) => h('button', { type: 'button', class: 'biz-visit', onclick: () => openJob(x.projectId, x.recordId, x.id) },
         h('span', { class: 'biz-when' }, x.start != null ? fmtTime(x.start) : 'Today'), h('span', {}, x.job), h('small', {}, x.who.join(', '))))) : null);
   }
@@ -16379,13 +16407,14 @@
     if (name === 'sidekick') return openDock('plan');
     if (name === 'chat') return openChat(); // the page already, or the split
     if (SPLIT_TOOLS.has(name)) return openSplit(name);
+    const was = toolOpen;
     toolOpen = name;
     $('#settings').classList.add('hidden');
     $('#tool').classList.remove('hidden');
     $('#tool').classList.toggle('side', name === 'folders' && S.tab === 'column'); // beside the stacks, so cards can be dragged in
     $('#tool').classList.toggle('wide-tool', ['contacts', 'bills'].includes(name));
     if (name === 'docs' || name === 'folders') store.set('docsSide', name);
-    renderTool();
+    renderTool(was !== name); // another tool draws even while a box in the last one has the focus
     markTabs();
   }
   function closeTool() {
@@ -16503,8 +16532,11 @@
     }
     if (!force && el.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;
     const keep = el.scrollTop;
+    inSplitRender = true;
+    let body;
+    try { body = TOOLS[splitOpen].render().filter(Boolean); } finally { inSplitRender = false; }
     el.replaceChildren(head(TOOLS[splitOpen].name, splitOpen !== 'tools' && TOOL_PAGE.includes(splitOpen)),
-      h('div', { class: 'split-body' }, ...TOOLS[splitOpen].render().filter(Boolean)));
+      h('div', { class: 'split-body' }, ...body));
     el.scrollTop = keep;
   }
   const SPLIT_IC = {
@@ -16512,6 +16544,8 @@
     in: svg('<path d="M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7"/>'),
   };
   // Holds off while you're typing in it, so a redraw can't eat what you wrote. Sidekick keeps its own draft.
+  // True while a tool draws itself in the split (beside a page), which is narrow even on a wide screen.
+  let inSplitRender = false;
   function renderTool(force) {
     if (SKD.open) renderSkDock(force);
     renderSplit(force);
@@ -20103,7 +20137,7 @@
   // ----- Jobs and Job Flows (docs/jobflows/CONTRACTS.md): Workspace → Jobs. Every job on the team's job lists, the
   // flows they run on (owners and admins build them), New job from a flow, and on a job's Overview the step it's at
   // with a Next button that opens the sheet that does it. The server decides every step; this only shows it. -----
-  const JB = { tab: store.get('jbTab', 'overview'), jobs: null, flows: null, items: null, q: '', flow: '', edit: null, loading: false, runs: new Map(), runBusy: new Set(), pick: {}, ov: null, clients: null, move: null, pipe: null, cq: '', sched: store.get('jbSched', 'day'), day: todayKey(), wk: null, mv: store.get('jbMapView', 'today'), mday: todayKey(), mund: false, mwho: '', mp: null };
+  const JB = { tab: store.get('jbTab', 'jobs'), jobs: null, flows: null, items: null, q: '', flow: '', edit: null, loading: false, runs: new Map(), runBusy: new Set(), pick: {}, ov: null, clients: null, move: null, pipe: null, cq: '', sched: store.get('jbSched', 'day'), day: todayKey(), wk: null, mv: store.get('jbMapView', 'today'), mday: todayKey(), mund: false, mwho: '', mp: null };
   const JB_KIND = { client: ['👤', 'Add client info'], details: ['📝', 'Add job info'], book: ['🗓', 'Book a visit'], remind: ['🔔', 'Visit reminder'], omw: ['🚗', 'On my way'], work: ['🧰', 'Do the work'], signoff: ['✍️', 'Customer signs off'], quote: ['📨', 'Send the quote'], invoice: ['🧾', 'Send the invoice'], payment: ['💵', 'Collect payment'], review: ['⭐', 'Review request'], tasks: ['☑️', 'Tasks'], campaign: ['🚀', 'Run a campaign'], gearOut: ['📤', 'Gear check-out'], gearIn: ['📥', 'Gear check-in'], custom: ['⭐', 'Your own step'] };
   const JB_HOW = { remind: 'Kloomie emails (or texts) the customer at 9am the day before the next visit.', omw: 'Done when someone taps On my way on the job’s visit.', review: 'Kloomie asks the customer for a review, a while after the step before it is done.', client: 'Done when a client is on the job.', details: 'Done when the fields you pick are filled in.', book: 'Done when a visit is booked.', work: 'Done when the job’s checklist is ticked (and photos are on it, if you ask for them).', signoff: 'Done when the customer signs.', quote: 'Done when the customer accepts the quote. The accepted quote is the price.', invoice: 'Done when an invoice is sent.', payment: 'Done when the job’s invoices are paid in full.', tasks: 'Done when its tasks are done or skipped.', campaign: 'Starts a campaign from a saved one, linked to the job, when the job gets here. Done when that campaign is done.', gearOut: 'Done when the gear it lists has gone out to the job (checked out in Inventory).', gearIn: 'Done when everything checked out to the job is back.', custom: 'Done when someone taps Done, after its checklist.' };
   const JB_NEXT = { omw: '🚗 On my way', client: 'Add the client', details: 'Fill in the job', book: 'Book the visit', work: 'Open the checklist', signoff: 'Get it signed', quote: 'Send the quote', invoice: 'Make the invoice', payment: 'Record the payment', tasks: 'See the tasks', campaign: '🚀 Open the campaign', gearOut: '📤 Check out gear', gearIn: '📥 Check gear in', custom: 'Done' };
@@ -20175,7 +20209,9 @@
   // refuses the rest anyway.
   const jbTabs = () => {
     const admin = amAdmin();
-    return [['overview', 'Overview'], ['map', 'Map'], ['jobs', 'Jobs'],
+    // Overview is a column beside the jobs now (the owner, 2026-11-29: "combine overview page with the main jobs sub
+    // page making the overview a column widget tile to the right").
+    return [['jobs', 'Jobs'], ['map', 'Map'],
       // Items went to Money with Quotes and Invoices (the owner, 2026-11-29).
       ...(admin ? [['flows', 'Job Flows']] : [])];
   };
@@ -20184,10 +20220,10 @@
     const admin = amAdmin();
     if (JB.edit && admin) return jbBuilder();
     const list = jbTabs();
-    const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
+    const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'jobs';
     const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
     // Quotes and Invoices are Finance's lists, here too (PHASE2.md §5); Items is the business's price list.
-    const body = tab === 'overview' ? jbOverview() : tab === 'map' ? jbMapTab() : tab === 'flows' ? jbFlowsList() : jbJobsList();
+    const body = tab === 'map' ? jbMapTab() : tab === 'flows' ? jbFlowsList() : jbJobsPage();
     return [tabs, ...body].filter(Boolean);
   }
 
@@ -20199,13 +20235,10 @@
       return [h('p', { class: 'day-hint' }, 'Loading…')];
     }
     const can = jbStartable();
-    const tiles = h('div', { class: 'jb-pipe' }, JB_PIPE.map(([k, label, icon]) => h('button', { type: 'button', class: 'jb-tile', 'data-pipe': k, onclick: () => { JB.pipe = { key: k, label }; JB.tab = 'jobs'; store.set('jbTab', 'jobs'); renderTool(true); } },
+    const tiles = h('div', { class: 'jb-pipe' }, JB_PIPE.map(([k, label, icon]) => h('button', { type: 'button', class: 'jb-tile', 'data-pipe': k, 'aria-pressed': String(JB.pipe?.key === k), onclick: () => { JB.pipe = JB.pipe?.key === k ? null : { key: k, label }; renderTool(true); } },
       h('span', { class: 'jb-tile-n' }, String(JB.ov.counts?.[k] ?? 0)), h('span', { class: 'jb-tile-l' }, `${icon} ${label}`))));
-    return [
-      h('div', { class: 'jb-bar' }, h('h3', { class: 'jb-h' }, 'Your pipeline'), can.length ? h('button', { class: 'btn primary-btn', 'data-act': 'new-job', onclick: () => jbNewJob() }, '+ New job') : null),
-      tiles,
-      amAdmin() ? jbMoveSection() : null,
-    ].filter(Boolean);
+    void can;
+    return [h('h3', { class: 'jb-h' }, 'Your pipeline'), tiles, amAdmin() ? jbMoveSection() : null].filter(Boolean);
   }
   // Move my jobs here (PHASE5.md §6): each job board with jobs not on a flow, moved onto a flow (one of the list's,
   // or a ready-made start made for it). Nothing is sent by the move; each job lands on the step for its stage.
@@ -20429,11 +20462,15 @@
   }
 
   // Jobs: every job, newest change first, with where its flow is and a button for the step it's at.
+  // Jobs: the jobs as cards, and the pipeline beside them (on a phone, above them).
+  function jbJobsPage() {
+    return [h('div', { class: 'jb-split' }, h('div', { class: 'jb-split-main' }, ...jbJobsList()), h('aside', { class: 'jb-side', 'aria-label': 'Your pipeline' }, ...jbOverview()))];
+  }
   function jbJobsList() {
     const can = jbStartable();
     const q = h('input', { type: 'search', class: 'jb-q', placeholder: 'Find a job or a client', value: JB.q, 'aria-label': 'Find a job' });
     const flowSel = h('select', { class: 'jb-flow-f', 'aria-label': 'Which flow' }, h('option', { value: '' }, 'Every flow'), ...JB.flows.map((f) => h('option', { value: f.id, selected: JB.flow === f.id }, `${f.icon || ''} ${f.name}`.trim())), h('option', { value: 'none', selected: JB.flow === 'none' }, 'Not on a flow'));
-    const box = h('div', { class: 'jb-rows' });
+    const box = h('div', { class: 'jb-rows jb-cards' });
     const draw = () => {
       const s = JB.q.trim().toLowerCase();
       const pipe = JB.pipe && new Set(JB.ov?.lists?.[JB.pipe.key] || []);
@@ -20446,11 +20483,25 @@
     const chip = JB.pipe ? h('button', { type: 'button', class: 'chip jb-pipe-chip', 'data-act': 'clear-pipe', title: 'Show every job', onclick: () => { JB.pipe = null; renderTool(true); } }, `${JB.pipe.label} ✕`) : null;
     return [h('div', { class: 'jb-bar' }, q, flowSel, chip, can.length || jbLists().length ? h('button', { class: 'btn primary-btn', 'data-act': 'new-job', onclick: () => jbNewJob() }, '+ New job') : null), box];
   }
+  // A job as a card (the owner, 2026-11-29: "make them look cooler, more 3D and crisper text, and colour, keep the size of
+  // the tile proportional"): its kind's orb, in its stage's colour, the name and client, the stage and day, the flow's
+  // progress, and its next step.
+  const ORB_C = { gray: '#7c8aa0', blue: '#4ea1ff', green: '#2fbf7a', amber: '#f5a524', rose: '#ff5d7d', violet: '#8b7cff', teal: '#22b8b0' };
+  function jbStageColor(j) {
+    const t = projById(j.projectId)?.types?.find((x) => x.id === j.typeId);
+    const f = t?.fields.find((x) => x.type === 'select' && ['status', 'stage'].includes(x.key));
+    return ORB_C[f?.choices.find((c) => c.label === j.stage)?.color] || ORB_C.blue;
+  }
   function jbRow(j) {
     const r = j.run;
-    const sub = [j.client?.name, j.stage, j.scheduled ? dueLabel(String(j.scheduled).slice(0, 10)) : null, j.total ? money2(j.total) : null].filter(Boolean).join(' · ');
-    return h('div', { class: 'jb-row', 'data-job': j.id },
-      h('button', { type: 'button', class: 'jb-main', onclick: () => openJob(j.projectId, j.id) }, h('b', {}, j.name || 'Job'), sub ? h('small', {}, sub) : null,
+    const t = projById(j.projectId)?.types?.find((x) => x.id === j.typeId);
+    const c = jbStageColor(j);
+    const sub = [j.client?.name, j.total ? money2(j.total) : null].filter(Boolean).join(' · ');
+    const when = j.scheduled ? dueLabel(String(j.scheduled).slice(0, 10)) : null;
+    return h('div', { class: 'jb-row kl-tile', 'data-job': j.id, style: `--orb:${c}` },
+      h('button', { type: 'button', class: 'jb-main', onclick: () => openJob(j.projectId, j.id) },
+        h('span', { class: 'jb-card-top' }, h('span', { class: 'kl-orb', 'aria-hidden': 'true' }, t?.icon || '🛠️'), h('span', { class: 'jb-card-t' }, h('b', {}, j.name || 'Job'), sub ? h('small', {}, sub) : null)),
+        h('span', { class: 'jb-card-meta' }, j.stage ? h('span', { class: 'jb-stage' }, j.stage) : null, when ? h('span', { class: 'kl-chip' }, '🗓 ' + when) : null),
         r ? h('span', { class: 'jb-prog' }, h('span', { class: 'lead-bar', style: '--c:var(--accent)' }, h('i', { style: `width:${Math.round((r.done / Math.max(1, r.total)) * 100)}%` })), h('small', {}, `${r.flowName} · ${r.done}/${r.total}`))
           : h('small', { class: 'muted' }, j.legacy ? 'On campaign steps' : 'Not on a flow')),
       // The step it's at: a button that does it for whoever may (as Next on the job), otherwise only its name.
@@ -27484,21 +27535,21 @@
     const tab = (k) => { FIN.tab = k; store.set('finTab', k); renderTool(); };
     const scope = (v) => { billScope = v; store.set('billScope', v); renderTool(); };
     const allowed = moneyTabs();
+    if (FIN.tab === 'reports') FIN.tab = 'overview'; // Reports is part of Overview now
+    if (FIN.tab !== 'look') FIN.lookEl = null;
     if (!allowed.some(([k]) => k === FIN.tab)) FIN.tab = allowed[0]?.[0] || 'overview';
-    if (['quotes', 'invoices', 'budgets', 'items'].includes(FIN.tab)) {
-      const body = FIN.tab === 'quotes' ? quotesPage() : FIN.tab === 'invoices' ? invoicesPage() : FIN.tab === 'budgets' ? budgetsPage() : jbItemsTab();
-      return [moneyTabsBar(allowed, tab), ...body];
-    }
-    return [
-      h('div', { class: 'seg fin-tabs' }, allowed.map(([k, t]) => h('button', { class: FIN.tab === k ? 'on' : null, 'data-fin': k, onclick: () => tab(k) }, t))),
-      ...(FIN.tab === 'reports' && amAdmin() ? finReportsTab() : [
-      hasBiz ? h('div', { class: 'seg seg-sm' }, [['all', 'All'], ['personal', 'Personal'], ['business', 'Business']].map(([v, t]) => h('button', { class: billScope === v ? 'on' : null, onclick: () => scope(v) }, t))) : null,
-      // Full size: the overview is a dashboard, the month (totals, budgets, pipeline) beside the bills coming up.
-      ...(FIN.tab === 'bills' ? billsTab() : FIN.tab === 'flow' ? flowTab() : document.body.classList.contains('wide')
-        ? [h('div', { class: 'fin-dash' }, h('section', { class: 'fin-col' }, ...overviewTab().filter(Boolean)), h('section', { class: 'fin-col' }, h('h3', {}, 'Bills'), ...billsTab().filter(Boolean)))]
-        : overviewTab()),
-      ]),
-    ];
+    const scopeSeg = () => (hasBiz ? h('div', { class: 'seg seg-sm' }, [['all', 'All'], ['personal', 'Personal'], ['business', 'Business']].map(([v, t]) => h('button', { class: billScope === v ? 'on' : null, onclick: () => scope(v) }, t))) : null);
+    const wide = document.body.classList.contains('wide');
+    const body = FIN.tab === 'quotes' ? quotesPage() : FIN.tab === 'invoices' ? invoicesPage() : FIN.tab === 'budgets' ? budgetsPage() : FIN.tab === 'items' ? jbItemsTab()
+      : FIN.tab === 'look' ? moneyLookPage()
+      : FIN.tab === 'bills' ? [scopeSeg(), ...billsTab()] : FIN.tab === 'flow' ? [scopeSeg(), ...flowTab()]
+      // Full size: the overview is a dashboard, the month (totals, budgets, pipeline) beside the bills coming up, and
+      // for owners and admins the reports (profit for a period) under it.
+      : [scopeSeg(), ...(wide ? [h('div', { class: 'fin-dash' }, h('section', { class: 'fin-col' }, ...overviewTab().filter(Boolean)), h('section', { class: 'fin-col' }, h('h3', {}, 'Bills'), ...billsTab().filter(Boolean)))] : overviewTab()),
+        ...(amAdmin() ? [h('section', { class: 'fin-reports' }, h('h3', {}, 'Reports'), ...finReportsTab().filter(Boolean))] : [])];
+    // Full size (not in the split): a sidebar of Money's pages beside the page (the owner, 2026-11-29); else tabs on top.
+    if (wide && !inSplitRender) return [h('div', { class: 'mn-layout' }, moneySide(allowed, tab), h('div', { class: 'mn-page' }, ...body.filter(Boolean)))];
+    return [moneyTabsBar(allowed, tab), ...body];
   }
   // ----- Finance step 2: the business's invoices and quotes in one place (owners and admins) -----
   // ----- Quotes, Invoices and Budgets as pages of their own (the owner, 2026-11-29) -----
@@ -27507,14 +27558,31 @@
   // Budgets and Items as their role gives them, and Reports for owners and admins.
   function moneyTabs() {
     const fin = toolOn('bills') && memberMay('bills');
+    // The owner, 2026-11-29: Overview (with Reports in it), Quotes and Invoices are the main pages; Budgets, Profit &
+    // Loss (was In & out), Bills, Items and Brand & look are Money's tools.
     return [
-      ...(fin ? [['overview', 'Overview'], ['flow', 'In & out'], ['bills', 'Bills']] : []),
+      ...(fin ? [['overview', 'Overview']] : []),
       ...(toolOn('projects') && canFin('quotes') ? [['quotes', 'Quotes']] : []),
       ...(canFin('invoices') ? [['invoices', 'Invoices']] : []),
-      ...(toolOn('bills') && (fin || canFin('budgets')) ? [['budgets', 'Budgets']] : []),
-      ...(canFin('quotes') || canFin('invoices') ? [['items', 'Items']] : []),
-      ...(fin && amAdmin() ? [['reports', 'Reports']] : []),
+      ...(toolOn('bills') && (fin || canFin('budgets')) ? [['budgets', 'Budgets', 'tools']] : []),
+      ...(fin ? [['flow', 'Profit & Loss', 'tools'], ['bills', 'Bills', 'tools']] : []),
+      ...(canFin('quotes') || canFin('invoices') ? [['items', 'Items', 'tools']] : []),
+      ...(amAdmin() ? [['look', 'Brand & look', 'tools']] : []),
     ];
+  }
+  const MONEY_IC = { overview: '📊', quotes: '📝', invoices: '🧾', budgets: '🎯', flow: '📈', bills: '📅', items: '🏷️', look: '🎨' };
+  function moneySide(allowed, go) {
+    const btn = ([k, t]) => h('button', { class: 'mn-item' + (FIN.tab === k ? ' on' : ''), 'data-fin': k, 'aria-current': FIN.tab === k ? 'page' : null, onclick: () => go(k) }, h('span', { class: 'mn-ic', 'aria-hidden': 'true' }, MONEY_IC[k] || '•'), h('span', {}, t));
+    const main = allowed.filter((x) => x[2] !== 'tools'), tools = allowed.filter((x) => x[2] === 'tools');
+    return h('nav', { class: 'mn-side fin-tabs', 'aria-label': 'Money' },
+      main.length ? h('div', { class: 'mn-main' }, main.map(btn)) : null,
+      tools.length ? h('div', { class: 'mn-tools' }, h('div', { class: 'mn-h' }, 'Tools'), tools.map(btn)) : null);
+  }
+  // Brand & look (owners and admins): the logo and colours, and everything quotes and invoices show and ask, moved here
+  // from Settings (the owner, 2026-11-29). Kept as one element while it's open, so typing isn't lost to a redraw.
+  function moneyLookPage() {
+    FIN.lookEl ||= h('div', { class: 'mn-look' }, brandLookSection(), docsLookSection());
+    return [FIN.lookEl];
   }
   const moneyTabsBar = (allowed, go) => h('div', { class: 'seg fin-tabs' }, allowed.map(([k, t]) => h('button', { class: FIN.tab === k ? 'on' : null, 'data-fin': k, onclick: () => go(k) }, t)));
   function quotesPage() {
@@ -27653,7 +27721,7 @@
       x.taxLinesBy.length ? h('h3', {}, 'By tax category') : null,
       x.taxLinesBy.length ? table(x.taxLinesBy, (r) => [h('span', { class: 'fin-row-t' }, r.name), h('b', { class: 'pj-num' }, money2(r.amount))]) : null,
       x.trips ? h('p', { class: 'day-hint fin-miles' }, `🚗 ${x.distance.toLocaleString()} ${x.unit} driven on ${plural(x.trips, 'trip')} (in Map → Mileage; logged trips are in Mileage spending above).`) : null,
-      !x.entries ? h('p', { class: 'day-hint' }, 'No business money in these dates yet. Add money in and out, or import a bank statement, under In & out.') : null,
+      !x.entries ? h('p', { class: 'day-hint' }, 'No business money in these dates yet. Add money in and out, or import a bank statement, under Profit & Loss.') : null,
     ];
   }
   function finReportCsv(x) {
@@ -27735,7 +27803,7 @@
       finForecast(ym),
       loose.length ? h('section', {}, h('h3', {}, 'Other spending'),
         loose.map(([c, n]) => h('div', { class: 'bill-hist', onclick: () => budgetSheet(null, c) }, h('span', {}, c), h('span', {}, money(n))))) : null,
-      xs.length ? null : h('p', { class: 'day-hint' }, 'Nothing for this month yet. Add money in and out under In & out, or import a bank statement.'),
+      xs.length ? null : h('p', { class: 'day-hint' }, 'Nothing for this month yet. Add money in and out under Profit & Loss, or import a bank statement.'),
     ];
   }
   // From Projects: open deals and quotes, what's due to close this month, and what was won in it.
@@ -28577,6 +28645,76 @@
     if (b?.logo && logo.getAttribute('src') !== b.logo) logo.src = b.logo;
   }
 
+  // Quotes & invoices (PHASE3B.md §3, owners and admins): business details, the business signature ("Prepared by"),
+  // how long quotes are valid, default terms and a footer, line prices, how customers accept, and the deposit.
+  // In Money → Brand & look (was Settings → Quotes & invoices until 2026-11-29).
+  function docsLookSection() {
+    const sec = h('section', { class: 'docs-sec' }, h('h3', {}, 'Quotes & invoices'), h('p', { class: 'day-hint' }, 'Loading…'));
+    api('GET', '/docs-settings').then((d) => {
+      const inp = (k, v, ph, type = 'text') => h('input', { type, value: v ?? '', placeholder: ph, 'data-doc': k });
+      const ws = S.workspace;
+      const b = d.business || {};
+      const f = {
+        name: inp('business-name', b.name, ws.name), address: inp('business-address', b.address, 'Street, city, state'), phone: inp('business-phone', b.phone, 'Phone', 'tel'),
+        email: inp('business-email', b.email, 'Email', 'email'), website: inp('business-website', b.website, 'https://…', 'url'), license: inp('business-license', b.license, 'License number'),
+      };
+      const valid = h('input', { type: 'number', min: 0, max: 365, step: 1, value: d.validDays, 'data-doc': 'validDays' });
+      const terms = h('textarea', { rows: 4, maxlength: 4000, 'data-doc': 'terms', placeholder: 'Payment terms, warranty, what’s included…' }, d.terms || '');
+      const footer = h('input', { type: 'text', maxlength: 300, value: d.footer || '', 'data-doc': 'footer', placeholder: 'A line at the bottom of every quote and invoice' });
+      const prices = h('input', { type: 'checkbox', checked: d.showPrices !== false, 'data-doc': 'showPrices' });
+      const contact = h('input', { type: 'checkbox', checked: !!d.showClientContact, 'data-doc': 'showClientContact' });
+      const accept = h('select', { 'data-doc': 'accept' }, [['type', 'Type their name'], ['draw', 'Draw a signature']].map(([k, l]) => h('option', { value: k, selected: d.accept === k }, l)));
+      // The deposit on accepting a quote, and what happens then (the owner, 2026-11-29: the admins decide).
+      const depType = h('select', { 'data-doc': 'depositType' }, [['none', 'No deposit'], ['percent', 'A percent of the quote'], ['amount', 'An amount']].map(([k, l]) => h('option', { value: k, selected: (d.deposit?.type || 'none') === k }, l)));
+      const depVal = h('input', { type: 'text', inputmode: 'decimal', 'data-doc': 'depositValue', value: d.deposit ? (d.deposit.type === 'percent' ? d.deposit.value : (d.deposit.value / 100).toFixed(d.deposit.value % 100 ? 2 : 0)) : '', placeholder: '30' });
+      const depAfter = h('select', { 'data-doc': 'depositAfter' }, [['invoice', 'They get a deposit invoice, to pay from its link'], ['pay', 'They go straight to paying it']].map(([k, l]) => h('option', { value: k, selected: (d.depositAfter || 'invoice') === k }, l)));
+      const depShow = () => { depVal.disabled = depAfter.disabled = depType.value === 'none'; depVal.placeholder = depType.value === 'amount' ? '500' : '30'; };
+      depType.addEventListener('change', depShow);
+      depShow();
+      const save = h('button', { class: 'btn primary-btn' }, 'Save');
+      save.addEventListener('click', async () => {
+        try {
+          const deposit = depType.value === 'none' ? null : { type: depType.value, value: depVal.value };
+          await api('PATCH', '/docs-settings', { business: Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.value.trim()])), validDays: Number(valid.value || 0), terms: terms.value, footer: footer.value, showPrices: prices.checked, showClientContact: contact.checked, accept: accept.value, deposit, depositAfter: depAfter.value });
+          toast('Saved');
+        } catch (e) { toast(e.message); }
+      });
+      // The business signature: drawn here, or an image, with who signs.
+      const pad = signPad();
+      const who = h('input', { type: 'text', maxlength: 80, value: d.signature?.name || S.me.member || '', placeholder: 'Who signs', 'data-doc': 'sig-name' });
+      const title = h('input', { type: 'text', maxlength: 80, value: d.signature?.title || '', placeholder: 'Title (Owner, Manager…)', 'data-doc': 'sig-title' });
+      const file = h('input', { type: 'file', accept: 'image/png,image/jpeg', 'aria-label': 'Upload a signature image' });
+      const now = h('div', { class: 'doc-sig-now' });
+      const drawNow = () => now.replaceChildren(...(d.signature ? [h('img', { src: d.signature.url, alt: 'Your business signature' }), h('small', {}, `${d.signature.name}${d.signature.title ? ', ' + d.signature.title : ''}`),
+        h('button', { class: 'btn small', onclick: async () => { try { await api('DELETE', '/docs-settings/signature'); d.signature = null; drawNow(); toast('Signature removed'); } catch (e) { toast(e.message); } } }, 'Remove')] : [h('small', { class: 'muted' }, 'No signature yet: quotes go out without “Prepared by”.')]));
+      drawNow();
+      const putSig = async (image) => {
+        try { const y = await api('PUT', '/docs-settings/signature', { image, name: who.value.trim(), title: title.value.trim() }); d.signature = y.signature; drawNow(); pad.clear(); toast('Signature saved'); }
+        catch (e) { toast(e.message); }
+      };
+      file.addEventListener('change', () => { const x = file.files[0]; if (!x) return; if (x.size > 200_000) return toast('Keep the signature under 200 KB.'); const rd = new FileReader(); rd.onload = () => putSig(rd.result); rd.readAsDataURL(x); });
+      const sigBox = h('div', { class: 'doc-sig' }, now,
+        h('small', { class: 'muted' }, 'Draw it below (a new one replaces the old), or upload an image:'),
+        pad.pad, h('div', { class: 'row2' }, who, title),
+        h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => (pad.inked() ? putSig(pad.data()) : toast('Draw the signature first.')) }, 'Save signature'), h('button', { class: 'btn', onclick: () => pad.clear() }, 'Clear'), file));
+      sec.replaceChildren(h('h3', {}, 'Quotes & invoices'),
+        h('p', { class: 'day-hint' }, 'What your customers see on quotes and invoices, with the logo above. A quote keeps the look it was sent with.'),
+        h('h4', {}, 'Business details'), h('div', { class: 'docs-grid' }, f.name, f.address, f.phone, f.email, f.website, f.license),
+        h('label', {}, 'Quotes are valid for (days, 0 = they don’t expire)', valid),
+        h('label', {}, 'Default terms', terms), h('label', {}, 'Footer', footer),
+        h('label', { class: 'pick' }, prices, 'Show each line’s price (the total always shows)'),
+        h('label', { class: 'pick' }, contact, 'Show the client’s email and phone on quotes'),
+        h('label', {}, 'Customers accept by', accept),
+        h('h4', {}, 'Deposit'),
+        h('div', { class: 'row2' }, h('label', {}, 'On accepting a quote', depType), h('label', {}, 'How much (% or $)', depVal)),
+        h('label', {}, 'Then', depAfter),
+        h('p', { class: 'day-hint' }, 'Each quote can change it or turn it off (its price lines). The job’s final invoice takes off what was paid.'),
+        h('div', { class: 'btns' }, save),
+        h('h4', {}, 'Prepared by (your signature)'), sigBox);
+    }).catch((e) => sec.replaceChildren(h('h3', {}, 'Quotes & invoices'), h('p', { class: 'warn' }, e.message)));
+    return sec;
+  }
+
   function brandSection() {
     const b = S.workspace.brand;
     const owner = amAdmin();
@@ -28590,7 +28728,7 @@
           b.colors.length ? h('div', { class: 'brand-sw' }, b.colors.map((x) => h('span', { class: 'brand-dot' + (x.hex === b.accent ? ' on' : ''), style: `background:${x.hex}`, title: (x.name ? x.name + ' ' : '') + x.hex + (x.hex === b.accent ? ' · app colour' : '') }))) : null)));
     } else {
       sec.append(h('p', {}, owner
-        ? 'Set your mission, values, tone of voice, logo and colours. AI drafts follow them, and your logo and colour brand Kloomie for everyone.'
+        ? 'Set your mission, values and tone of voice. AI drafts follow them. Your logo and colours are in Money → Brand & look.'
         : 'Your team owner hasn’t set the brand up yet.'));
     }
     if (owner || set) sec.append(h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: brandSheet }, owner ? (set ? 'Edit brand & culture' : 'Set up brand & culture') : 'View all'),
@@ -28598,25 +28736,17 @@
     return sec;
   }
 
-  function brandSheet() {
+  // The logo and colours (Money → Brand & look, the owner 2026-11-29; they were in Settings → Business → brand):
+  // they brand quotes, invoices and share pages, and the app colour is Kloomie's accent for the team.
+  function brandLookSection() {
     const b = S.workspace.brand;
     const owner = amAdmin();
-    const area = (v, rows, placeholder) => {
-      const t = h('textarea', { rows, placeholder, ...(owner ? {} : { readonly: '' }) });
-      t.value = v || '';
-      return t;
-    };
-    const mission = area(b.mission, 2, 'Why the business exists, in a sentence or two.');
-    const values = area(b.values, 4, 'One per line, e.g.\nCustomers first: we call back the same day\nNo jargon');
-    const tone = area(b.tone, 4, 'How you sound. e.g. Warm and direct. Short sentences. Never pushy. We say “we”, not “the company”.');
-    const about = area(b.about, 4, 'What you sell, who to, where, and what makes you different.');
-
     // Logo uploads straight away; everything else saves with the button.
     const logoImg = h('img', { class: 'brand-logo big' + (b.logo ? '' : ' hidden'), alt: '' });
     if (b.logo) logoImg.src = b.logo;
     const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', class: 'hidden' });
     const rmLogo = h('button', { type: 'button', class: 'btn small danger' + (b.logo ? '' : ' hidden') }, 'Remove');
-    const upLogo = h('button', { type: 'button', class: 'btn small', onclick: () => file.click() }, b.logo ? 'Replace' : 'Upload logo');
+    const upLogo = h('button', { type: 'button', class: 'btn small mn-logo-up', onclick: () => file.click() }, b.logo ? 'Replace' : 'Upload logo');
     const showLogo = (w) => {
       S.workspace = w;
       applyBrand();
@@ -28668,20 +28798,42 @@
     accentSel.addEventListener('change', () => { accent = accentSel.value || null; });
     drawColors();
 
+    const saveColors = h('button', { class: 'btn primary-btn', onclick: async () => {
+      try { S.workspace = await api('PATCH', '/brand', { colors, accent }); applyBrand(); toast('Saved'); } catch (e) { toast(e.message); }
+    } }, 'Save colours');
+    return h('section', { class: 'mn-brand' }, h('h3', {}, 'Your brand'),
+      h('p', { class: 'day-hint' }, 'Your logo and colours go on every quote, invoice and page you send, and the app colour is Kloomie’s for your whole team.'),
+      h('label', {}, 'Logo', h('div', { class: 'brand-logo-row' }, logoImg, owner ? h('span', { class: 'btns' }, upLogo, rmLogo, file) : (b.logo ? null : h('small', {}, 'None yet')))),
+      h('label', {}, 'Brand colours', list),
+      h('label', {}, 'App colour', accentSel, h('small', {}, 'Buttons, links and highlights in Kloomie, for everyone on the team.')),
+      owner ? h('div', { class: 'btns' }, saveColors) : null);
+  }
+
+  function brandSheet() {
+    const b = S.workspace.brand;
+    const owner = amAdmin();
+    const area = (v, rows, placeholder) => {
+      const t = h('textarea', { rows, placeholder, ...(owner ? {} : { readonly: '' }) });
+      t.value = v || '';
+      return t;
+    };
+    const mission = area(b.mission, 2, 'Why the business exists, in a sentence or two.');
+    const values = area(b.values, 4, 'One per line, e.g.\nCustomers first: we call back the same day\nNo jargon');
+    const tone = area(b.tone, 4, 'How you sound. e.g. Warm and direct. Short sentences. Never pushy. We say “we”, not “the company”.');
+    const about = area(b.about, 4, 'What you sell, who to, where, and what makes you different.');
+
     sheet('Brand & culture', [
       h('p', { class: 'day-hint' }, owner
         ? 'Everything AI drafts for the team (reports, plans) follows this. There’s more to tell Kloomie in Company HQ: services, goals, how you work and your rules.'
         : 'Set by your team owner. Everything AI drafts for the team follows it.'),
-      h('label', {}, 'Logo', h('div', { class: 'brand-logo-row' }, logoImg, owner ? h('span', { class: 'btns' }, upLogo, rmLogo, file) : (b.logo ? null : h('small', {}, 'None yet')))),
+      h('p', { class: 'day-hint' }, 'Your logo and colours are in Money → Brand & look.'),
       h('label', {}, 'Mission statement', mission),
       h('label', {}, 'Core values', values),
       h('label', {}, 'Tone of voice', tone),
       h('label', {}, 'About the business', about),
-      h('label', {}, 'Brand colours', list),
-      h('label', {}, 'App colour', accentSel, h('small', {}, 'Buttons, links and highlights in Kloomie, for everyone on the team.')),
     ], async () => {
       if (!owner) return;
-      S.workspace = await api('PATCH', '/brand', { mission: mission.value, values: values.value, tone: tone.value, about: about.value, colors, accent });
+      S.workspace = await api('PATCH', '/brand', { mission: mission.value, values: values.value, tone: tone.value, about: about.value });
       applyBrand();
       if (!$('#settings').classList.contains('hidden')) renderSettings();
     }, owner ? 'Save' : 'Close');
@@ -28792,7 +28944,7 @@
   const setPages = (admin, billing) => [
     ['You', [['profile', 'Profile & sign-in', '👤', 'Your email, password and the devices you’re signed in on.'], ['notify', 'Notifications', '🔔', 'What this device tells you, and how.'], ['prefs', 'Preferences', '🎛️', 'How Kloomie looks and works for you.'], ['signature', 'Signature', '✍️', 'Your email signature, and the one you sign documents with.']]],
     ['Team', [['members', 'Members & invites', '👥', 'Who’s on the team, their roles, and how new people join.'], ...(admin ? [['forms', 'Forms', '📋', 'Your team’s own / commands in chat: checkouts, reports, requests.']] : []), ...(admin ? [['access', 'What members can use', '🔐', 'Choose what members see and use. Owners and admins always have everything.']] : []), ['roles', 'Roles', '🏷️', 'The kinds of work people do, so tasks can go to a role.'], ...(admin ? [['teamset', 'Team settings', '🛠️', 'Time zone, clean-up and messages for the whole team.']] : [])]],
-    ['Business', [['business', 'Business', '🏢', 'Your brand, Company HQ, business cards and signatures.'], ...(admin ? [['docs', 'Quotes & invoices', '🧾', 'Business details, your signature, and how quotes look and are accepted.']] : []), ...(admin ? [['website', 'Website', '🌐', 'Get a website built, or connect the one you have, so its leads land in Contacts.']] : []), ...(billing ? [['billing', 'Billing', '💳', 'Your plan, seats and payment.']] : [])]],
+    ['Business', [['business', 'Business', '🏢', 'Your brand, Company HQ, business cards and signatures.'], ...(admin ? [['website', 'Website', '🌐', 'Get a website built, or connect the one you have, so its leads land in Contacts.']] : []), ...(billing ? [['billing', 'Billing', '💳', 'Your plan, seats and payment.']] : [])]],
     ['Data', [['data', 'Export & delete', '🗂️', 'Take a copy of your things or the team’s, or leave and delete.']]],
   ];
   // Older names (the tabs before 2026-11-20, still in links, Help and saved on devices) → their page now.
@@ -29128,74 +29280,6 @@
         row('hq', 'Company HQ', HQ.data && amAdmin() && HQ.data.entries.some((x) => x.status === 'suggested') ? 'Suggestions to review' : 'What Kloomie knows about your business, and the rules it follows'),
         toolOn('cards') ? row('cards', 'Business card', 'Your own card page, QR code and share link') : null,
         toolOn('signs') ? row('signs', 'Signatures', waiting ? `${waiting} waiting to be signed` : 'Send documents to sign and see who signed', () => { SG.filter = null; openTool('signs'); }) : null));
-    }
-
-    // Quotes & invoices (PHASE3B.md §3, owners and admins): business details, the business signature ("Prepared by"),
-    // how long quotes are valid, default terms and a footer, line prices, and how customers accept.
-    if (page === 'docs' && admin) {
-      const sec = h('section', { class: 'docs-sec' }, h('h3', {}, 'Quotes & invoices'), h('p', { class: 'day-hint' }, 'Loading…'));
-      P('docs', sec);
-      api('GET', '/docs-settings').then((d) => {
-        const inp = (k, v, ph, type = 'text') => h('input', { type, value: v ?? '', placeholder: ph, 'data-doc': k });
-        const b = d.business || {};
-        const f = {
-          name: inp('business-name', b.name, ws.name), address: inp('business-address', b.address, 'Street, city, state'), phone: inp('business-phone', b.phone, 'Phone', 'tel'),
-          email: inp('business-email', b.email, 'Email', 'email'), website: inp('business-website', b.website, 'https://…', 'url'), license: inp('business-license', b.license, 'License number'),
-        };
-        const valid = h('input', { type: 'number', min: 0, max: 365, step: 1, value: d.validDays, 'data-doc': 'validDays' });
-        const terms = h('textarea', { rows: 4, maxlength: 4000, 'data-doc': 'terms', placeholder: 'Payment terms, warranty, what’s included…' }, d.terms || '');
-        const footer = h('input', { type: 'text', maxlength: 300, value: d.footer || '', 'data-doc': 'footer', placeholder: 'A line at the bottom of every quote and invoice' });
-        const prices = h('input', { type: 'checkbox', checked: d.showPrices !== false, 'data-doc': 'showPrices' });
-        const contact = h('input', { type: 'checkbox', checked: !!d.showClientContact, 'data-doc': 'showClientContact' });
-        const accept = h('select', { 'data-doc': 'accept' }, [['type', 'Type their name'], ['draw', 'Draw a signature']].map(([k, l]) => h('option', { value: k, selected: d.accept === k }, l)));
-        // The deposit on accepting a quote, and what happens then (the owner, 2026-11-29: the admins decide).
-        const depType = h('select', { 'data-doc': 'depositType' }, [['none', 'No deposit'], ['percent', 'A percent of the quote'], ['amount', 'An amount']].map(([k, l]) => h('option', { value: k, selected: (d.deposit?.type || 'none') === k }, l)));
-        const depVal = h('input', { type: 'text', inputmode: 'decimal', 'data-doc': 'depositValue', value: d.deposit ? (d.deposit.type === 'percent' ? d.deposit.value : (d.deposit.value / 100).toFixed(d.deposit.value % 100 ? 2 : 0)) : '', placeholder: '30' });
-        const depAfter = h('select', { 'data-doc': 'depositAfter' }, [['invoice', 'They get a deposit invoice, to pay from its link'], ['pay', 'They go straight to paying it']].map(([k, l]) => h('option', { value: k, selected: (d.depositAfter || 'invoice') === k }, l)));
-        const depShow = () => { depVal.disabled = depAfter.disabled = depType.value === 'none'; depVal.placeholder = depType.value === 'amount' ? '500' : '30'; };
-        depType.addEventListener('change', depShow);
-        depShow();
-        const save = h('button', { class: 'btn primary-btn' }, 'Save');
-        save.addEventListener('click', async () => {
-          try {
-            const deposit = depType.value === 'none' ? null : { type: depType.value, value: depVal.value };
-            await api('PATCH', '/docs-settings', { business: Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.value.trim()])), validDays: Number(valid.value || 0), terms: terms.value, footer: footer.value, showPrices: prices.checked, showClientContact: contact.checked, accept: accept.value, deposit, depositAfter: depAfter.value });
-            toast('Saved');
-          } catch (e) { toast(e.message); }
-        });
-        // The business signature: drawn here, or an image, with who signs.
-        const pad = signPad();
-        const who = h('input', { type: 'text', maxlength: 80, value: d.signature?.name || S.me.member || '', placeholder: 'Who signs', 'data-doc': 'sig-name' });
-        const title = h('input', { type: 'text', maxlength: 80, value: d.signature?.title || '', placeholder: 'Title (Owner, Manager…)', 'data-doc': 'sig-title' });
-        const file = h('input', { type: 'file', accept: 'image/png,image/jpeg', 'aria-label': 'Upload a signature image' });
-        const now = h('div', { class: 'doc-sig-now' });
-        const drawNow = () => now.replaceChildren(...(d.signature ? [h('img', { src: d.signature.url, alt: 'Your business signature' }), h('small', {}, `${d.signature.name}${d.signature.title ? ', ' + d.signature.title : ''}`),
-          h('button', { class: 'btn small', onclick: async () => { try { await api('DELETE', '/docs-settings/signature'); d.signature = null; drawNow(); toast('Signature removed'); } catch (e) { toast(e.message); } } }, 'Remove')] : [h('small', { class: 'muted' }, 'No signature yet: quotes go out without “Prepared by”.')]));
-        drawNow();
-        const putSig = async (image) => {
-          try { const y = await api('PUT', '/docs-settings/signature', { image, name: who.value.trim(), title: title.value.trim() }); d.signature = y.signature; drawNow(); pad.clear(); toast('Signature saved'); }
-          catch (e) { toast(e.message); }
-        };
-        file.addEventListener('change', () => { const x = file.files[0]; if (!x) return; if (x.size > 200_000) return toast('Keep the signature under 200 KB.'); const rd = new FileReader(); rd.onload = () => putSig(rd.result); rd.readAsDataURL(x); });
-        const sigBox = h('div', { class: 'doc-sig' }, now,
-          h('small', { class: 'muted' }, 'Draw it below (a new one replaces the old), or upload an image:'),
-          pad.pad, h('div', { class: 'row2' }, who, title),
-          h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => (pad.inked() ? putSig(pad.data()) : toast('Draw the signature first.')) }, 'Save signature'), h('button', { class: 'btn', onclick: () => pad.clear() }, 'Clear'), file));
-        sec.replaceChildren(h('h3', {}, 'Quotes & invoices'),
-          h('p', { class: 'day-hint' }, 'What your customers see on quotes and invoices. Your logo and colour come from Business → brand. A quote keeps the look it was sent with.'),
-          h('h4', {}, 'Business details'), h('div', { class: 'docs-grid' }, f.name, f.address, f.phone, f.email, f.website, f.license),
-          h('label', {}, 'Quotes are valid for (days, 0 = they don’t expire)', valid),
-          h('label', {}, 'Default terms', terms), h('label', {}, 'Footer', footer),
-          h('label', { class: 'pick' }, prices, 'Show each line’s price (the total always shows)'),
-          h('label', { class: 'pick' }, contact, 'Show the client’s email and phone on quotes'),
-          h('label', {}, 'Customers accept by', accept),
-          h('h4', {}, 'Deposit'),
-          h('div', { class: 'row2' }, h('label', {}, 'On accepting a quote', depType), h('label', {}, 'How much (% or $)', depVal)),
-          h('label', {}, 'Then', depAfter),
-          h('p', { class: 'day-hint' }, 'Each quote can change it or turn it off (its price lines). The job’s final invoice takes off what was paid.'),
-          h('div', { class: 'btns' }, save),
-          h('h4', {}, 'Prepared by (your signature)'), sigBox);
-      }).catch((e) => sec.replaceChildren(h('h3', {}, 'Quotes & invoices'), h('p', { class: 'warn' }, e.message)));
     }
 
     if (['profile', 'signature', 'data'].includes(page)) {

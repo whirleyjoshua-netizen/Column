@@ -123,7 +123,7 @@ try {
   // Phase 2 (docs/jobflows/PHASE2.md §5): Items, the builder's billing, the Quote step, the automatic invoice, and
   // Quotes and Invoices in Jobs.
   // Quotes and Invoices are Workspace tabs of their own (the owner, 2026-11-29); Clients is in Contacts.
-  ok(await A.ev(`['overview', 'map', 'jobs', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`), 'an owner’s Jobs has Overview, Map, Jobs and Job Flows (Items is in Money): ' + await A.ev(`[...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`));
+  ok(await A.ev(`['jobs', 'map', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`), 'an owner’s Jobs has Jobs, Map and Job Flows (Overview is beside the jobs; Items is in Money): ' + await A.ev(`[...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`));
   await moneyTab('items');
   ok(await A.until(`!!${TOOL('[data-act=new-item]')}`), 'Items opens, with + New item');
   await A.tap(TOOL('[data-act=new-item]'));
@@ -299,18 +299,18 @@ try {
   await A.until(`!!document.querySelector('#sheet .send-ok')`);
   await A.tap(btnText('#sheet .send-ok', 'Send'));
   ok(await until(() => mailsTo(erin.email).some((m) => m.tag === 'quote-sent')), 'and Send sends it');
-  // Settings → Quotes & invoices.
-  await A.ev(`document.querySelector('#settingsBtn').click(); true`);
-  await A.until(`!!document.querySelector('#settings .setx-item[data-page=docs]')`);
-  await A.ev(`document.querySelector('#settings .setx-item[data-page=docs]').click(); true`);
-  ok(await A.until(`document.querySelector('#settings .setx-item.on')?.dataset.page === 'docs' && !!document.querySelector('#settings [data-doc=business-name]') && !!document.querySelector('#settings [data-doc=validDays]') && !!document.querySelector('#settings [data-doc=showPrices]') && !!document.querySelector('#settings [data-doc=accept]') && !!document.querySelector('#settings .doc-sig canvas')`), 'Settings → Quotes & invoices: business details, valid for, show prices, how customers accept, and a pad to draw the business signature');
-  await A.type(`document.querySelector('#settings [data-doc=business-name]')`, 'Jobs Test Cleaning');
-  await A.ev(`(() => { const c = document.querySelector('#settings .doc-sig canvas'); c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); const at = (type, x, y) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: r.left + x, clientY: r.top + y, pointerId: 1, buttons: 1 })); at('pointerdown', 10, 30); for (let x = 12; x < 180; x += 6) at('pointermove', x, 30 + Math.cos(x / 9) * 12); at('pointerup', 180, 30); return true; })()`);
-  await A.type(`document.querySelector('#settings [data-doc=sig-name]')`, 'Ada Owner');
-  await A.ev(`${btnText('#settings .doc-sig', 'Save signature')}.click(); true`); // (a toast from the send above can sit over it)
+  // Money → Brand & look (was Settings → Quotes & invoices; the owner, 2026-11-29).
+  await moneyTab('look');
+  await A.until(`!!document.querySelector('#tool [data-doc=business-name]')`, 8000);
+  await sleep(1);
+  ok(await A.until(`!!document.querySelector('#tool [data-doc=business-name]') && !!document.querySelector('#tool [data-doc=validDays]') && !!document.querySelector('#tool [data-doc=showPrices]') && !!document.querySelector('#tool [data-doc=accept]') && !!document.querySelector('#tool .doc-sig canvas')`), 'Settings → Quotes & invoices: business details, valid for, show prices, how customers accept, and a pad to draw the business signature');
+  await A.type(`document.querySelector('#tool [data-doc=business-name]')`, 'Jobs Test Cleaning');
+  await A.ev(`(() => { const c = document.querySelector('#tool .doc-sig canvas'); c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); const at = (type, x, y) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: r.left + x, clientY: r.top + y, pointerId: 1, buttons: 1 })); at('pointerdown', 10, 30); for (let x = 12; x < 180; x += 6) at('pointermove', x, 30 + Math.cos(x / 9) * 12); at('pointerup', 180, 30); return true; })()`);
+  await A.type(`document.querySelector('#tool [data-doc=sig-name]')`, 'Ada Owner');
+  await A.ev(`${btnText('#tool .doc-sig', 'Save signature')}.click(); true`); // (a toast from the send above can sit over it)
   ok(await until(async () => { const d = await api('GET', '/docs-settings'); return /^\/brand\//.test(d.signature?.url || '') && d.signature?.name === 'Ada Owner'; }), 'the business signature is drawn and saved, with a name');
-  await A.ev(`(() => { const s = document.querySelector('#settings [data-doc=accept]'); s.value = 'draw'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-  await A.ev(`${btnText('#settings', 'Save')}.click(); true`);
+  await A.ev(`(() => { const s = document.querySelector('#tool [data-doc=accept]'); s.value = 'draw'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+  await A.ev(`${btnText('#tool .docs-sec', 'Save')}.click(); true`);
   ok(await until(async () => { const d = await api('GET', '/docs-settings'); return d.business?.name === 'Jobs Test Cleaning' && d.accept === 'draw'; }), 'saved: the business name, and customers draw to accept');
   // The quote page in draw mode: the customer signs on a pad.
   const qj2 = await api('POST', '/jobs', { flowId: qf.id, contactId: erin.id, values: { job: 'Erin quote 2' } });
