@@ -101,7 +101,7 @@ try {
 
   // Job Flows: a new flow from a ready-made start, a step added and moved, published.
   await jbTab('flows');
-  ok(await A.until(`!!${TOOL(`.jb-row[data-flow="${flow.id}"]`)} && ${TOOL(`.jb-row[data-flow="${flow.id}"]`)}.textContent.includes('Version 1')`), 'Job Flows lists the flow and its version');
+  ok(await A.until(`!!${TOOL(`.jb-row[data-flow="${flow.id}"]`)} && ${TOOL(`.jb-row[data-flow="${flow.id}"]`)}.textContent.includes('Live · v1')`), 'Job Flows lists the flow and its version (Live · v1)');
   await A.tap(TOOL('[data-act=new-flow]'));
   await A.until(`!document.querySelector('#sheet').classList.contains('hidden')`);
   await A.type(`document.querySelector('#sheet input')`, 'Bins, monthly');
