@@ -56,10 +56,12 @@ try {
   const pjT = (k, sub) => `(document.querySelector('.pj-panel .pj-tab[data-tab=${k}]:not(.on)')?.click() ?? true) && ${sub ? `(document.querySelector('.pj-panel .pj-subtab[data-fin=${sub}]:not(.on)')?.click() ?? true) && ` : ''}`;
   await A.until(`location.href.startsWith(${JSON.stringify(APP)}) && document.readyState === 'complete'`, 15000);
   await A.ev(`localStorage.setItem('column.token', ${JSON.stringify(JSON.stringify(a.token))}); location.href = ${JSON.stringify(APP + '?go=rec:')} + ${JSON.stringify(job.id)}; true`);
-  ok(await A.until(`${pjT('finance', 'materials')}!!document.querySelector('.pj-panel .inv-job .inv-job-use')`, 20000), 'the job shows Materials & equipment, with Use stock and Check out equipment');
-  ok(await A.ev(`/Nothing from Inventory yet/.test(document.querySelector('.inv-job').textContent) && !!document.querySelector('.inv-job .inv-job-out')`), 'nothing used yet');
+  // One parts list (the team audit, step 3): Parts used takes a part from stock (+ From stock), and what was taken shows
+  // under it; there's no second Use stock.
+  ok(await A.until(`${pjT('finance', 'materials')}!!document.querySelector('.pj-panel .pj-from-stock') && !!document.querySelector('.pj-panel .inv-job .inv-job-out')`, 20000), 'Parts used has + From stock, and the box under it Check out equipment');
+  ok(await A.ev(`!document.querySelector('.pj-panel .inv-job .inv-job-use') && /Taken from stock/.test(document.querySelector('.inv-job h4').textContent) && /Nothing taken from stock yet/.test(document.querySelector('.inv-job').textContent)`), 'no second Use stock: the box is what was taken from stock, nothing yet');
   // Use 2 filters on it.
-  await A.tap(`document.querySelector('.inv-job .inv-job-use')`);
+  await A.tap(`document.querySelector('.pj-panel .pj-from-stock')`);
   ok(await A.until(`!!document.querySelector('#sheet .inv-m-item') && /On AC tune-up/.test(document.querySelector('#sheet').textContent)`), 'Use stock opens, for this job');
   await A.fill(`document.querySelector('#sheet .inv-m-qty')`, '2');
   await A.tap(`[...document.querySelectorAll('#sheet .btns button')].find((b) => b.textContent === 'Use')`);

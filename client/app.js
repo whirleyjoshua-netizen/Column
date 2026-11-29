@@ -15177,8 +15177,9 @@
   }
   // ---------- Inventory on a job: what it used, what's out at it, and doing either from here ----------
   // The panel redraws often: it shows what it last knew at once, and refreshes behind.
-  function invJobBox(r, name = '') {
-    const el = h('div', { class: 'pj-back inv-job', 'data-rec': r.id, 'data-name': name }, h('h4', {}, '🧰 Materials & equipment'), h('small', { class: 'muted' }, 'Loading…'));
+  // parts: the job has a Parts used list, which takes stock (+ From stock): this box is what was taken, and equipment.
+  function invJobBox(r, name = '', parts = false) {
+    const el = h('div', { class: 'pj-back inv-job', 'data-rec': r.id, 'data-name': name, ...(parts ? { 'data-parts': '1' } : {}) }, h('h4', {}, parts ? '🧰 Taken from stock' : '🧰 Materials & equipment'), h('small', { class: 'muted' }, 'Loading…'));
     const known = INVS.jobs?.get(r.id);
     if (known && INVS.data) invJobDraw(el, r.id, known);
     if (!known || Date.now() - known.at > 5000) invJobFill(el, r.id);
@@ -15196,12 +15197,13 @@
     const label = 'On ' + (el.dataset.name || 'this job');
     const useBtn = h('button', { class: 'btn small inv-job-use', onclick: () => invMoveSheet(null, 'use', null, { jobId: recId, label }) }, 'Use stock');
     const outBtn = h('button', { class: 'btn small inv-job-out', onclick: () => invPickUnit(recId) }, 'Check out equipment');
-    el.replaceChildren(...[h('h4', {}, '🧰 Materials & equipment'),
+    const parts = el.dataset.parts === '1';
+    el.replaceChildren(...[h('h4', {}, parts ? '🧰 Taken from stock' : '🧰 Materials & equipment'),
       v.materials.length ? h('div', { class: 'inv-job-list' }, v.materials.map((m) => h('div', { class: 'inv-job-row' }, h('span', {}, h('b', {}, `${invQty(m.qty)} ${m.unit}`), ' ' + m.name), admin && m.cost != null ? h('small', {}, invMoney(m.cost)) : null))) : null,
       v.equipment.length ? h('div', { class: 'inv-job-list' }, v.equipment.map((u) => h('button', { class: 'pj-link inv-job-unit', onclick: () => invUnitSheet(u.id) }, `🔧 ${u.name}`, h('small', {}, ` · ${u.item} · ${INV_STATUS[u.status]?.[0] || ''}`)))) : null,
-      !v.materials.length && !v.equipment.length ? h('small', { class: 'muted' }, 'Nothing from Inventory yet.') : null,
+      !v.materials.length && !v.equipment.length ? h('small', { class: 'muted' }, parts ? 'Nothing taken from stock yet. + From stock above takes a part off the truck or shelf.' : 'Nothing from Inventory yet.') : null,
       admin && v.cost ? h('small', { class: 'muted inv-job-cost' }, `Stock used: ${invMoney(v.cost)} (in what the job cost)`) : null,
-      INVS.data?.items.length ? h('div', { class: 'btns' }, INVS.data.items.some((x) => x.track !== 'units') ? useBtn : null, INVS.data.items.some((x) => x.track === 'units' && x.units.available) ? outBtn : null) : null].filter(Boolean));
+      INVS.data?.items.length ? h('div', { class: 'btns' }, !parts && INVS.data.items.some((x) => x.track !== 'units') ? useBtn : null, INVS.data.items.some((x) => x.track === 'units' && x.units.available) ? outBtn : null) : null].filter(Boolean));
   }
   // Equipment to take to a job: an available unit, then who's taking it.
   async function invPickUnit(recId) {
@@ -15211,6 +15213,12 @@
     if (!units.length) return toast('No equipment is available.');
     const sel = h('select', { class: 'inv-pick-unit' }, units.map((u) => h('option', { value: u.id }, `${u.name} · ${u.item}${u.placeId ? ' · ' + (invPlace(u.placeId)?.name || '') : ''}`)));
     sheet('Check out equipment', [h('label', {}, 'Which one', sel)], async () => { const u = units.find((y) => y.id === sel.value); setTimeout(() => invCheckout(u, recId), 50); }, 'Next');
+  }
+  // A job's Parts used: + From stock.
+  async function invForJob(recId, name) {
+    if (!INVS.data) await loadInventory();
+    if (!INVS.data?.items.some((x) => x.track !== 'units')) return toast('Nothing in stock yet: add items in Workspace → Tools → Inventory.');
+    invMoveSheet(null, 'use', null, { jobId: recId, label: 'On ' + (name || 'this job') });
   }
   // A task: stock used for it (and on its job, when it has one).
   async function invForTask(t) {
@@ -18022,7 +18030,7 @@
     const finance = () => [
       h('div', { class: 'pj-subtabs', role: 'tablist' }, fin.map((k) => h('button', { type: 'button', role: 'tab', class: 'pj-subtab' + (k === fTab ? ' on' : ''), 'data-fin': k, 'aria-selected': String(k === fTab),
         onclick: () => { PR.finTab = k; store.set('pjFinTab', k); renderProjects(); } }, FIN_L[k]))),
-      ...(fTab === 'materials' ? [...richFields.filter((f) => f.type === 'materials').map((f) => prRichBlock(p, t, r, f)), toolOn('inventory') && !t.scan && p.template !== 'assets' ? invJobBox(r, recName(t, r)) : null,
+      ...(fTab === 'materials' ? [...richFields.filter((f) => f.type === 'materials').map((f) => prRichBlock(p, t, r, f)), toolOn('inventory') && !t.scan && p.template !== 'assets' ? invJobBox(r, recName(t, r), richFields.some((f) => f.type === 'materials')) : null,
         !richFields.some((f) => f.type === 'materials') && !toolOn('inventory') ? h('p', { class: 'day-hint' }, 'Add a materials list with + Add a detail, or turn on Inventory to track stock used on the job.') : null] : []),
       ...(fTab === 'quote' ? (itemFields.length ? [itemFields.some((f) => r.values[f.id]?.rows?.length) ? quoteActions(p, t, r) : null, ...itemFields.map((f) => prItems(p, t, r, f))] : [h('p', { class: 'day-hint' }, 'No price lines on this board yet.')]) : []),
       fTab === 'invoices' ? prJobMoney(p, t, r, 'invoices') : null,
@@ -19046,6 +19054,7 @@
     v.rows ||= [];
     const cols = ROW_COLS[f.type](f);
     const sv = prSaver(r, f);
+    const stock = f.type === 'materials' && toolOn('inventory') && !t.scan && p.template !== 'assets';
     const out = () => ({ rows: v.rows.map((x) => (f.type === 'materials' ? { ...x, cost_cents: x.cost ?? null, cost: undefined } : x)) });
     const sums = h('div', { class: 'pj-it-sums' });
     const drawSums = () => {
@@ -19074,7 +19083,10 @@
     draw();
     drawSums();
     return prBlock(f, null, h('div', { class: 'pj-it-wrap' }, h('table', { class: 'pj-it' }, h('thead', {}, h('tr', {}, ...cols.map(([, label]) => h('th', {}, label)), h('th'))), tbody)),
-      h('div', { class: 'pj-it-add' }, h('button', { class: 'pj-newrow', onclick: addRow }, f.type === 'measure' ? '+ Add a measurement' : f.type === 'equipment' ? '+ Add equipment' : f.type === 'materials' ? '+ Add a material' : '+ Add a reading')), sums);
+      h('div', { class: 'pj-it-add' }, h('button', { class: 'pj-newrow', onclick: addRow }, f.type === 'measure' ? '+ Add a measurement' : f.type === 'equipment' ? '+ Add equipment' : f.type === 'materials' ? (stock ? '+ Not from stock' : '+ Add a material') : '+ Add a reading'),
+        // One parts list (the team audit, step 3): with Inventory on, a part from the truck or shelf is taken from stock here,
+        // once, and shows under these lines (Taken from stock); a typed line is for what wasn't in stock.
+        stock ? h('button', { class: 'pj-newrow pj-from-stock', onclick: () => invForJob(r.id, recName(t, r)) }, '+ From stock') : null), sums);
   }
 
   // The customer's sign-off: their name and a signature drawn with a finger or a mouse.
