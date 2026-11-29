@@ -3577,8 +3577,55 @@
   const rid8 = () => Math.random().toString(36).slice(2, 10);
   const taskLayer = (t) => (t.goalId || t.recordId ? 'work' : 'todo');
   const entryLayer = (e) => (e.layer && myLayers().some((l) => l.id === e.layer) ? 'u:' + e.layer : e.cal?.imported ? 'linked' : e.visitId ? 'visits' : e.taskId && taskById(e.taskId) ? taskLayer(taskById(e.taskId)) : 'plans');
-  const calEntriesOn = (k) => entriesOn(k).filter((e) => calOn(entryLayer(e)));
-  const calTask = (t) => calOn(taskLayer(t));
+  const calEntriesOn = (k) => (calTeamOn(S.me?.memberId) ? entriesOn(k).filter((e) => calOn(entryLayer(e))) : []);
+  const calTask = (t) => calOn(taskLayer(t)) && calTeamOn(S.me?.memberId);
+  // Team (the owner, 2026-11-29): whose work is on the calendar. Everyone by default; picks kept on this device as the
+  // ones taken off, so someone new shows. Teammates' job visits and the tasks given them, not their own plans (those
+  // stay theirs). For owners and admins, and members when the team's schedule is on for them, as on the Team page.
+  const calTeamMay = () => memberMay('teamSchedule') && (S.workspace?.members || []).filter((m) => !m.paused).length > 1;
+  const calTeamOff = () => { const v = store.get('calTeam', null); return new Set(Array.isArray(v?.off) ? v.off : []); };
+  const calTeamOn = (id) => !calTeamMay() || !calTeamOff().has(id);
+  const calMates = () => (S.workspace?.members || []).filter((m) => !m.paused && m.id !== S.me?.memberId);
+  // Teammates' visits a week at a time (/schedule?week, the Crew view's), kept a minute.
+  const CALTM = { weeks: new Map(), busy: new Set() };
+  const sundayOf = (k) => addDays(k, -keyDate(k).getDay());
+  function calTeamWeek(k) {
+    const w = sundayOf(k), got = CALTM.weeks.get(w);
+    if ((!got || Date.now() - got.at > 60_000) && !CALTM.busy.has(w)) {
+      CALTM.busy.add(w);
+      api('GET', '/schedule?week=' + w).then((x) => { CALTM.weeks.set(w, { at: Date.now(), people: x.people || [] }); })
+        .catch(() => CALTM.weeks.set(w, { at: Date.now(), people: [] }))
+        .finally(() => { CALTM.busy.delete(w); if (S.tab === 'day' && D.sub === 'schedule' && D.scroll) renderDay(); });
+    }
+    return got?.people || [];
+  }
+  function calTeamItems(k) {
+    if (!calTeamMay()) return [];
+    const mates = calMates().filter((m) => calTeamOn(m.id));
+    if (!mates.length) return [];
+    const first = (id) => (memberName(id) || '').split(' ')[0];
+    const out = [];
+    if (calOn('visits')) {
+      const i = keyDate(k).getDay(), mine = new Set(calTeamOn(S.me?.memberId) ? entriesOn(k).map((e) => e.visitId).filter(Boolean) : []);
+      const byVisit = new Map();
+      for (const pp of calTeamWeek(k)) {
+        if (!mates.some((m) => m.id === pp.id)) continue;
+        for (const v of pp.cells?.[i] || []) {
+          if (mine.has(v.id)) continue;
+          const x = byVisit.get(v.id) || byVisit.set(v.id, { v, who: [] }).get(v.id);
+          x.who.push(pp.id);
+        }
+      }
+      for (const { v, who } of [...byVisit.values()].sort((a, b) => (a.v.start ?? 9999) - (b.v.start ?? 9999))) {
+        out.push({ text: `${v.start != null ? fmtTime(v.start) + ' ' : ''}${who.map(first).join(', ')} · ${v.kind ? v.kind + ', ' : ''}${v.label}`, who: who[0], team: true, done: v.done, open: () => openRecord(v.recordId) });
+      }
+    }
+    for (const t of S.tasks) {
+      if (t.done || t.due !== k || !t.assigneeId || t.assigneeId === S.me?.memberId || !mates.some((m) => m.id === t.assigneeId) || !calOn(taskLayer(t))) continue;
+      out.push({ text: `${first(t.assigneeId)}: ${t.text}`, who: t.assigneeId, team: true, task: true, open: () => showStep(t) });
+    }
+    return out;
+  }
   const calBills = (k) => (calOn('money') ? billsDueOn(k) : []);
   // Step 3: what else has a date. Campaigns: the days they start and end. Money, for owners and admins (who see
   // prices): invoices sent and not paid, on the day they're due, and quotes waiting, on their last day.
@@ -3592,7 +3639,7 @@
       .finally(() => { CALX.busy = false; if (S.tab === 'day' && D.sub === 'schedule' && D.scroll) renderDay(); });
   }
   function calExtras(k) {
-    const out = [];
+    const out = calTeamItems(k);
     if (calOn('camps')) for (const c of S.campaigns || []) {
       if (c.archived) continue;
       const open = () => { closeTool(); setTab('camps'); openCampaign(c.id); };
@@ -3629,11 +3676,45 @@
     menu.hidden = !CALV.open;
     const on = CAL_LAYERS.filter(([k]) => calOn(k)).length + myLayers().filter((x) => calOn('u:' + x.id)).length;
     const btn = h('button', { type: 'button', class: 'btn small cal-views-btn', 'aria-haspopup': 'true', 'aria-expanded': String(CALV.open), title: `${on} of ${CAL_LAYERS.length + myLayers().length} showing`,
-      onclick: (e) => { e.stopPropagation(); CALV.open = !CALV.open; menu.hidden = !CALV.open; btn.setAttribute('aria-expanded', String(CALV.open)); } }, 'Views ', h('span', { class: 'cal-views-caret', 'aria-hidden': 'true' }, '▾'));
+      onclick: (e) => { e.stopPropagation(); CALV.open = !CALV.open; if (CALV.open) closeCalTeam(); menu.hidden = !CALV.open; btn.setAttribute('aria-expanded', String(CALV.open)); } }, 'Views ', h('span', { class: 'cal-views-caret', 'aria-hidden': 'true' }, '▾'));
+    return [btn, menu, ...calTeamBar(() => { CALV.open = false; menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); })];
+  }
+  // Team, beside Views: a box for each person (you too), with Only to see just them, and Everyone.
+  const CALT = { open: false };
+  function calTeamBar(closeViews) {
+    if (!calTeamMay()) return [];
+    const people = [S.workspace.members.find((m) => m.id === S.me?.memberId), ...calMates()].filter(Boolean);
+    const off = calTeamOff();
+    const save = (set) => { store.set('calTeam', { off: [...set] }); renderDay(); };
+    const row = (m) => {
+      const cb = h('input', { type: 'checkbox', 'data-member': m.id, checked: !off.has(m.id), onchange: () => { const o = calTeamOff(); cb.checked ? o.delete(m.id) : o.add(m.id); save(o); } });
+      return h('div', { class: 'cal-view cal-tm-row' }, h('label', { class: 'cal-tm-pick' }, cb, avatar(m.id, 20), h('span', {}, m.id === S.me?.memberId ? `${m.name} (you)` : m.name)),
+        h('button', { type: 'button', class: 'cal-tm-only', title: `Only ${m.name}`, onclick: () => save(new Set(people.filter((y) => y.id !== m.id).map((y) => y.id))) }, 'Only'));
+    };
+    const menu = h('div', { class: 'cal-views-menu cal-team-menu', role: 'group', 'aria-label': 'Whose work is on the calendar' },
+      h('button', { type: 'button', class: 'cal-layer-add cal-tm-all', onclick: () => save(new Set()) }, 'Everyone'), ...people.map(row));
+    menu.hidden = !CALT.open;
+    const shown = people.filter((m) => !off.has(m.id)).length;
+    const btn = h('button', { type: 'button', class: 'btn small cal-views-btn cal-team-btn', 'aria-haspopup': 'true', 'aria-expanded': String(CALT.open), title: `${shown} of ${people.length} showing`,
+      onclick: (e) => {
+        e.stopPropagation();
+        CALT.open = !CALT.open;
+        if (CALT.open) { closeViews(); menu.style.left = btn.offsetLeft + 'px'; }
+        menu.hidden = !CALT.open;
+        btn.setAttribute('aria-expanded', String(CALT.open));
+      } }, shown === people.length ? 'Team ' : `Team · ${shown} `, h('span', { class: 'cal-views-caret', 'aria-hidden': 'true' }, '▾'));
+    if (CALT.open) requestAnimationFrame(() => { menu.style.left = btn.offsetLeft + 'px'; });
     return [btn, menu];
   }
-  document.addEventListener('pointerdown', (e) => { if (CALV.open && !e.target.closest?.('.cal-layers')) closeCalViews(); }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && CALV.open) { e.stopPropagation(); closeCalViews(); } }, true);
+  function closeCalTeam() {
+    if (!CALT.open) return;
+    CALT.open = false;
+    const m = D.layers?.querySelector('.cal-team-menu');
+    if (m) m.hidden = true;
+    D.layers?.querySelector('.cal-team-btn')?.setAttribute('aria-expanded', 'false');
+  }
+  document.addEventListener('pointerdown', (e) => { if ((CALV.open || CALT.open) && !e.target.closest?.('.cal-layers')) { closeCalViews(); closeCalTeam(); } }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (CALV.open || CALT.open)) { e.stopPropagation(); closeCalViews(); closeCalTeam(); } }, true);
 
   // Your own layers: a name and a colour each, up to 12. One taken away leaves what was on it on My plans.
   function calLayersSheet() {
@@ -27776,6 +27857,8 @@
         ...(amAdmin() ? [h('section', { class: 'fin-reports' }, h('h3', {}, 'Reports'), ...finReportsTab().filter(Boolean))] : [])];
     // A template open in the designer takes the whole page.
     if (FIN.design && FIN.tab === 'look' && DZ.tpl) return designerPage();
+    // A quote open in its builder takes the whole page too.
+    if (FIN.qb && FIN.tab === 'quotes' && QB.pid) return quoteBuilderPage();
     // Full size (not in the split): a sidebar of Money's pages beside the page (the owner, 2026-11-29); else tabs on top.
     if (wide && !inSplitRender) return [h('div', { class: 'mn-layout' }, moneySide(allowed, tab), h('div', { class: 'mn-page' }, ...body.filter(Boolean)))];
     return [moneyTabsBar(allowed, tab), ...body];
@@ -27837,7 +27920,7 @@
   function dzLoad() {
     if (DZ.list || DZ.loading) return;
     DZ.loading = true;
-    api('GET', '/money-templates').then((x) => { DZ.list = x; }).catch((e) => { DZ.list = { templates: [], defaults: {}, presets: [] }; toast(e.message); }).finally(() => { DZ.loading = false; dzTeam().finally(dzSecDraw); });
+    api('GET', '/money-templates').then((x) => { DZ.list = x; }).catch((e) => { DZ.list = { templates: [], defaults: {}, presets: [] }; toast(e.message); }).finally(() => { DZ.loading = false; dzTeam().finally(() => { dzSecDraw(); if (QB.el?.isConnected) qbDraw(); }); });
   }
   // A small picture of a template, drawn by the layout itself.
   function dzThumb(tpl, width = 150) {
@@ -28082,6 +28165,117 @@
     return panel;
   }
 
+  // ----- The quote builder (the owner, 2026-11-29: "the build out full of the quotes and invoices like servicetitan").
+  // A quote opens from Money → Quotes as a page of its own: who it's for, its price lines (from the price list, an AI
+  // draft, add-ons, discount, tax, deposit, photos: the job's own editor), its terms, which template it's drawn in,
+  // and beside them the quote as the customer will see it, redrawn as you type. Send, the link, a PDF, and its job. -----
+  const QB = { el: null, pid: null, rid: null, last: null, timer: null, tpl: null };
+  async function openQuote(pid, rid) {
+    if (!projById(pid)) return toast('That quote is in a board you can’t open.');
+    if (!PR.records.has(pid)) { const list = await prCall('GET', `/projects/${pid}/records`); if (!list) return; PR.records.set(pid, list); }
+    if (!recById(pid, rid)) return toast('That quote is gone.');
+    Object.assign(QB, { el: null, pid, rid, last: null, tpl: null, tok: null, drawn: false });
+    FIN.tab = 'quotes';
+    FIN.qb = true;
+    if (!['money', 'bills'].includes(toolOpen)) openTool('money');
+    else renderTool(true);
+  }
+  function closeQuote() {
+    clearInterval(QB.timer);
+    FIN.qb = false;
+    QB.el = null;
+    FIN.quotes = null; // its total or state may have changed
+    renderTool(true);
+  }
+  function quoteBuilderPage() {
+    const p = projById(QB.pid), r = recById(QB.pid, QB.rid);
+    if (!p || !r) { FIN.qb = false; return quotesPage(); }
+    if (!QB.el) {
+      QB.el = h('div', { class: 'qb' });
+      qbDraw();
+      clearInterval(QB.timer);
+      // The preview follows the quote: redrawn a moment after its lines (or anything on it) are saved.
+      QB.timer = setInterval(() => {
+        if (!QB.el?.isConnected) return;
+        const rec = recById(QB.pid, QB.rid);
+        // Sent, or its link turned off: the Send part changes too.
+        if (rec && (rec.share?.token || null) !== QB.tok) { QB.tok = rec.share?.token || null; if (QB.drawn) return qbDraw(); }
+        const key = rec && JSON.stringify([rec.values, rec.share?.token, QB.tpl]);
+        if (key && key !== QB.last) { QB.last = key; qbPreview(); }
+      }, 700);
+    }
+    return [QB.el];
+  }
+  async function qbPreview() {
+    const box = QB.el?.querySelector('.qb-sheet');
+    if (!box) return;
+    try {
+      const x = await api('GET', `/money-templates/quote-sheet/${QB.rid}`);
+      box.innerHTML = x.html;
+      QB.own = x.own;
+    } catch (e) { box.replaceChildren(h('p', { class: 'day-hint' }, e.message)); }
+  }
+  function qbDraw() {
+    const p = projById(QB.pid);
+    let r = recById(QB.pid, QB.rid);
+    const t = p && r && prType(p, r.typeId);
+    if (!t) return;
+    const items = t.fields.filter((f) => f.type === 'items');
+    const cf = t.fields.find((f) => f.type === 'contact');
+    const st = t.fields.find((f) => f.type === 'select' && ['status', 'stage'].includes(f.key));
+    const status = st && prText(p, st, r.values[st.id]);
+    const who = cf && r.values[cf.id] ? prText(p, cf, r.values[cf.id]) : '';
+    const changeWho = () => pickContact(async (c) => {
+      const y = await prCall('PATCH', '/records/' + r.id, { values: { [cf.id]: c.id } });
+      if (y) { prUpsertRecord(y); qbDraw(); }
+    });
+    // Which template this quote is drawn in: the team's quote template unless one is picked for it.
+    if (DZ.list == null) dzLoad();
+    const tpls = DZ.list?.templates || [];
+    const teamTpl = tpls.find((x) => x.id === DZ.list?.defaults?.quote);
+    const own = DZ.list?.for?.[r.id] || '';
+    const tplSel = h('select', { class: 'qb-tpl', 'aria-label': 'Template', 'data-qb': 'template' },
+      h('option', { value: '' }, `Team’s quote look (${teamTpl?.name || 'Classic'})`), tpls.map((x) => h('option', { value: x.id, selected: x.id === own }, x.name)));
+    tplSel.addEventListener('change', async () => {
+      try { const y = await api('PUT', '/money-templates/for', { recordId: r.id, id: tplSel.value || null }); DZ.list = { ...DZ.list, for: y.for }; QB.tpl = tplSel.value; qbPreview(); } catch (e) { toast(e.message); }
+    });
+    // Its title (the job's name), typed here.
+    const numF = t.fields.find((f) => f.type === 'autonumber');
+    const num = numF && r.values[numF.id];
+    const titleIn = h('input', { class: 'qb-name', value: r.values[t.primary] || '', placeholder: 'What the quote is for', maxlength: 200, 'data-qb': 'title', 'aria-label': 'Quote title' });
+    titleIn.addEventListener('change', async () => { const y = await prCall('PATCH', '/records/' + r.id, { values: { [t.primary]: titleIn.value.trim() } }); if (y) prUpsertRecord(y); });
+    titleIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') titleIn.blur(); });
+    const pdf = async () => { await prFresh(p, r); pdfBlob(`/money-templates/quote-pdf/${r.id}`, null, quoteName(t, r) || 'Quote').catch((e) => toast(e.message)); };
+    const top = h('div', { class: 'qb-top' },
+      h('button', { class: 'btn small', 'data-act': 'qb-back', onclick: closeQuote }, '‹ Quotes'),
+      h('div', { class: 'qb-title' }, num ? h('b', {}, num) : null, titleIn, status ? h('span', { class: 'fin-q-st s-' + String(status).toLowerCase() }, status) : null),
+      h('span', { class: 'dz-gap' }),
+      h('label', { class: 'qb-tpl-l' }, h('small', { class: 'muted' }, 'Look'), tplSel),
+      h('button', { class: 'btn small', 'data-act': 'qb-pdf', onclick: pdf }, 'PDF'),
+      h('button', { class: 'btn small', 'data-act': 'qb-job', onclick: () => { closeTool(); openJob(p.id, r.id); } }, 'Open job'));
+    const terms = t.fields.find((f) => f.key === 'terms');
+    let termsEl = null;
+    if (terms) {
+      termsEl = h('textarea', { rows: 3, 'data-qb': 'terms', placeholder: 'Leave empty to use your terms from Brand & look' }, r.values[terms.id] || '');
+      termsEl.addEventListener('change', async () => { const y = await prCall('PATCH', '/records/' + r.id, { values: { [terms.id]: termsEl.value } }); if (y) prUpsertRecord(y); });
+    }
+    const editor = h('div', { class: 'qb-edit' },
+      cf ? h('section', { class: 'qb-card qb-who' }, h('div', { class: 'mn-h' }, 'For'), who ? h('b', {}, who) : h('span', { class: 'muted' }, 'No customer yet'), h('button', { class: 'btn small', 'data-act': 'qb-who', onclick: changeWho }, who ? 'Change' : 'Pick a customer')) : null,
+      ...items.map((f) => h('section', { class: 'qb-card' }, prItems(p, t, r, f))),
+      termsEl ? h('section', { class: 'qb-card' }, h('div', { class: 'mn-h' }, 'Terms'), termsEl) : null,
+      h('section', { class: 'qb-card qb-send' }, h('div', { class: 'mn-h' }, 'Send'), (() => {
+        const qa = quoteActions(p, t, r);
+        // The PDF is up top here, in the quote's look.
+        qa?.querySelectorAll('button').forEach((b) => { if (b.textContent === 'Download PDF') b.remove(); });
+        return qa || h('p', { class: 'day-hint' }, 'Owners and admins send quotes.');
+      })()));
+    const preview = h('div', { class: 'qb-preview' }, h('div', { class: 'mn-h' }, 'What your customer sees'), h('div', { class: 'qb-sheet', style: 'container-type:inline-size' }, h('p', { class: 'day-hint' }, 'Drawing…')));
+    QB.el.replaceChildren(top, h('div', { class: 'qb-body' }, editor, preview));
+    QB.last = null; // draw the preview again
+    QB.tok = r.share?.token || null;
+    QB.drawn = true;
+  }
+
   function quotesPage() {
     return [h('div', { class: 'btns fin-new' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-quote', onclick: (e) => newQuote(e.currentTarget) }, '+ New quote')), ...finQuotesTab()];
   }
@@ -28099,11 +28293,8 @@
         const rec = await prCall('POST', `/projects/${p.id}/records`, { typeId: t.id, values: { [cf.id]: c.id } });
         if (!rec) return;
         prUpsertRecord(rec);
-        PR.tabOf[rec.id] = 'finance';
-        PR.finTab = 'quote';
-        store.set('pjFinTab', 'quote');
-        closeTool();
-        await openJob(p.id, rec.id);
+        // It opens in the quote builder (step 3 of the owner's quote & invoice builder, 2026-11-29).
+        await openQuote(p.id, rec.id);
         toast('Add its price lines, then Send to customer.');
       };
       if (lists.length === 1) return start(lists[0]);
@@ -28247,7 +28438,7 @@
         finCard('Accepted', money2(sum(by('accepted'))), plural(by('accepted').length, 'quote')),
         finCard('Win rate', answered ? Math.round((by('accepted').length / answered) * 100) + '%' : '—', answered ? `of ${plural(answered, 'answered quote')}` : 'none answered yet')),
       h('div', { class: 'seg seg-sm fin-q-f' }, [['pending', 'Waiting'], ['accepted', 'Accepted'], ['declined', 'Declined'], ['all', 'All']].map(([k, l]) => h('button', { class: f === k ? 'on' : null, onclick: () => { FIN.qFilter = k; renderTool(); } }, l))),
-      shown.length ? h('div', { class: 'fin-list' }, shown.map((x) => h('button', { class: 'fin-row fin-q', 'data-rec': x.recordId, onclick: () => finOpenJob(x.recordId) },
+      shown.length ? h('div', { class: 'fin-list' }, shown.map((x) => h('button', { class: 'fin-row fin-q', 'data-rec': x.recordId, onclick: () => (x.projectId ? openQuote(x.projectId, x.recordId) : finOpenJob(x.recordId)) },
         h('span', { class: 'fin-row-t' }, h('b', {}, [x.number, x.title].filter(Boolean).join(' · ')), h('small', {}, [x.customer, x.project, x.sentAt ? 'sent ' + ago(x.sentAt) : null, x.acceptedBy ? 'accepted by ' + x.acceptedBy : null].filter(Boolean).join(' · '))),
         x.changed?.length ? h('span', { class: 'fin-q-chg', title: x.changed.map((c) => `${c.desc}: ${money2(c.was)} → ${money2(c.now)}`).join('\n') }, `⚠ ${plural(x.changed.length, 'price')} changed`) : null,
         h('span', { class: 'fin-q-st s-' + x.status }, Q_LABEL[x.status] || x.status),
