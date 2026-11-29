@@ -123,7 +123,7 @@ try {
   // Phase 2 (docs/jobflows/PHASE2.md §5): Items, the builder's billing, the Quote step, the automatic invoice, and
   // Quotes and Invoices in Jobs.
   // Quotes and Invoices are Workspace tabs of their own (the owner, 2026-11-29); Clients is in Contacts.
-  ok(await A.ev(`['overview', 'map', 'jobs', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`), 'an owner’s Jobs has Overview, Map, Jobs and Job Flows (Items is in Money): ' + await A.ev(`[...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`));
+  ok(await A.ev(`['jobs', 'map', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`), 'an owner’s Jobs has Jobs, Map and Job Flows (Overview is beside the jobs; Items is in Money): ' + await A.ev(`[...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`));
   await moneyTab('items');
   ok(await A.until(`!!${TOOL('[data-act=new-item]')}`), 'Items opens, with + New item');
   await A.tap(TOOL('[data-act=new-item]'));

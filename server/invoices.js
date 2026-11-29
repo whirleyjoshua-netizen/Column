@@ -15,7 +15,7 @@ const METHODS = ['cash', 'check', 'card', 'bank', 'other'];
 const DUE_DAYS = 14;
 const CHECK_MS = Number(process.env.INVOICE_CHECK_MS) || 5 * 60_000;
 
-export function invoicesModule({ mayInvoice = null, clockMinutes = () => null, docsOf = null, bizHtml = () => '', onInvoice = () => {}, bindInvoice = () => {}, flowDueDays = () => null, proofUrl = () => null, stockCost = () => 0, jobMoney = () => ({ expenses: 0, income: 0, committed: 0, entries: [] }), jobBack = () => {}, onPaymentGone = () => {}, notifyAdmins = null, db, save, broadcast, rid, hold = null, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, addMoney, dropMoneyId, publicUrl, emit = () => {} }) {
+export function invoicesModule({ pdfOf = null, sendPdf = null, mayInvoice = null, clockMinutes = () => null, docsOf = null, bizHtml = () => '', onInvoice = () => {}, bindInvoice = () => {}, flowDueDays = () => null, proofUrl = () => null, stockCost = () => 0, jobMoney = () => ({ expenses: 0, income: 0, committed: 0, entries: [] }), jobBack = () => {}, onPaymentGone = () => {}, notifyAdmins = null, db, save, broadcast, rid, hold = null, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, addMoney, dropMoneyId, publicUrl, emit = () => {} }) {
   db.invoices ||= {};
   db.payKeys ||= {};
   const money = (c) => ((c || 0) / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -28,6 +28,13 @@ export function invoicesModule({ mayInvoice = null, clockMinutes = () => null, d
     const paid = inv.payments.reduce((n, x) => n + x.amount, 0);
     return { subtotal: t.subtotal, discount: t.discount, tax: t.tax, total: t.total, paid, balance: Math.max(0, t.total - paid) };
   };
+  // An invoice as a document to lay out (client/doclayout.js): who it's to, its lines and its totals.
+  const docOf = (inv) => ({
+    number: inv.number, title: inv.title, issued: inv.issued || null, due: inv.due || null,
+    to: { name: inv.to?.name || '', lines: [inv.to?.address, inv.to?.email, inv.to?.phone].filter(Boolean) },
+    rows: (inv.lines?.rows || []).map((r) => ({ desc: r.desc, qty: r.qty, unit: r.unit || '', price: r.price, amount: Math.round((Number(r.qty) || 0) * (Number(r.price) || 0)) })),
+    showPrices: true, totals: { ...totals(inv), taxRate: inv.lines?.taxRate || 0 }, note: inv.note || '',
+  });
   const overdue = (inv) => !!inv.due && ['sent', 'viewed', 'partial'].includes(inv.status) && inv.due < teamDay(inv.wsId);
   const publicInvoice = ({ wsId, sessions, ...x }) => ({ ...x, ...totals({ ...x }), overdue: overdue({ wsId, ...x }), url: x.token ? `${publicUrl}/i/${x.token}` : null });
   const news = (inv) => {
@@ -371,6 +378,8 @@ export function invoicesModule({ mayInvoice = null, clockMinutes = () => null, d
     if (!inv || inv.wsId !== ws.id) return send(res, 404, { error: 'That invoice is gone.' });
     const rec = db.records[inv.recordId];
     if (m === 'GET' && !c) return send(res, 200, publicInvoice(inv));
+    // The invoice as a PDF, in the team's invoice template (Money → Brand & look).
+    if (m === 'GET' && c === 'pdf' && pdfOf) return sendPdf(res, await pdfOf(ws, docOf(inv)), inv.number, false);
     if (m === 'PATCH' && !c) {
       const body = await readJson(req, 200_000);
       if (inv.status === 'void') return send(res, 400, { error: 'This invoice was voided.' });
@@ -488,6 +497,7 @@ export function invoicesModule({ mayInvoice = null, clockMinutes = () => null, d
         paying.delete(inv.id);
       }
     }
+    if (act === 'pdf' && req.method === 'GET' && pdfOf) return sendPdf(res, await pdfOf(ws, docOf(inv)), `${ws.name} ${inv.number}`);
     if (act) return html(res, 404, null, '<h1>Not found</h1>');
     let thanks = false;
     const paidId = url.searchParams.get('paid');
@@ -519,6 +529,7 @@ export function invoicesModule({ mayInvoice = null, clockMinutes = () => null, d
       <table><thead><tr><th>Description</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Amount</th></tr></thead><tbody>${lines || '<tr><td colspan="4" class="muted">No lines.</td></tr>'}</tbody></table>
       <div class="sums"><div><span>Subtotal</span><span>${money(tot.subtotal)}</span></div>${tot.discount ? `<div><span>Discount</span><span>−${money(tot.discount)}</span></div>` : ''}${inv.lines.taxRate ? `<div><span>Tax (${inv.lines.taxRate}%)</span><span>${money(tot.tax)}</span></div>` : ''}<div class="total"><span>Total</span><span>${money(tot.total)}</span></div>${paidRows}${inv.payments.length ? `<div class="total"><span>Balance</span><span>${money(tot.balance)}</span></div>` : ''}</div>
       ${inv.note ? `<div class="terms"><small>Note</small><p>${escHtml(inv.note).replace(/\n/g, '<br>')}</p></div>` : ''}
+      ${pdfOf ? `<p class="pdf" style="text-align:center;margin-top:18px;font-size:14px"><a href="/i/${token}/pdf" target="_blank" rel="noopener">Download as PDF</a></p>` : ''}
       ${state}${docsOf && docsOf(ws).footer ? `<p class="foot" style="text-align:center;color:var(--muted);font-size:13px;margin-top:22px">${escHtml(docsOf(ws).footer)}</p>` : ''}${(() => { const u = proofUrl(ws); return u ? `<p class="proof" style="text-align:center;margin-top:22px;font-size:14px"><a href="${escHtml(u)}" rel="noopener">🪪 Our licenses &amp; insurance</a></p>` : ''; })()}`;
   }
   function html(res, code, ws, inner) {
@@ -542,5 +553,5 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
 </style></head><body><main>${inner}</main><footer>Sent with Kloomie</footer></body></html>`);
   }
 
-  return { makeDeposit, depositOf, route, page, dropFor, costing, publicInvoice, apiInvoice, addPayment, removePayment, totals, payInfo, checkAll, makeFor, sendIt, STATUSES, METHODS };
+  return { docOf, makeDeposit, depositOf, route, page, dropFor, costing, publicInvoice, apiInvoice, addPayment, removePayment, totals, payInfo, checkAll, makeFor, sendIt, STATUSES, METHODS };
 }

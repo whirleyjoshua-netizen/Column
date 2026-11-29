@@ -72,7 +72,7 @@ try {
   await A.ev(`(document.querySelector('#side [data-tab=work]') || document.querySelector('[data-tab=work]')).click(); true`);
   await A.until(`!!document.querySelector('#workTabs [data-tab=jobs]')`);
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
-  ok(await A.until(`!!document.querySelector('#tool [data-jb=overview]')`, 8000) && !(await A.ev(`!!document.querySelector('#tool [data-jb=clients]')`)), 'Jobs has no Clients sub-tab');
+  ok(await A.until(`!!document.querySelector('#tool [data-jb=jobs]')`, 8000) && !(await A.ev(`!!document.querySelector('#tool [data-jb=clients]')`)), 'Jobs has no Clients sub-tab');
   // Contacts: All · Clients · Leads.
   await A.ev(`document.querySelector('#workTabs [data-tab=contacts]').click(); true`);
   const names = `[...document.querySelectorAll('#tool .contact-row .contact-name')].map((b) => b.textContent.trim()).filter((x) => /^CT-/.test(x)).sort().join('|')`;

@@ -57,7 +57,8 @@ try {
   const A = await tab(APP);
   // A computer set to dark mode: Kloomie stays white.
   await A.cmd('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
-  await A.until(`document.readyState === 'complete'`, 15000);
+  // On the app (a new tab is about:blank first, where localStorage isn't allowed), then loaded.
+  await A.until(`location.origin === new URL(${JSON.stringify(APP)}).origin && document.readyState === 'complete'`, 15000);
   // A device that had the full sidebar open (the strip is the start since 2026-11-29: side_rail_ui).
   await A.ev(`localStorage.setItem('column.token', ${JSON.stringify(JSON.stringify(a.token))}); localStorage.setItem('column.sideFolded', 'false'); location.reload(); true`);
   ok(await A.until(`!document.querySelector('#app')?.classList.contains('hidden') && document.querySelectorAll('#tabs [data-tab]').length >= 6`, 20000), 'signed in');
