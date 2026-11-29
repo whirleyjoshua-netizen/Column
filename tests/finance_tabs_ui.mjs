@@ -62,7 +62,21 @@ try {
   ok(shown.split(',').includes('money') && !['quotes', 'invoices', 'budgets'].some((k) => shown.split(',').includes(k)), 'an owner’s Workspace has one Money tab: ' + shown);
   await A.ev(`document.querySelector('#workTabs [data-tab=money]').click(); true`);
   await A.until(`!!document.querySelector('#tool .fin-tabs')`, 8000);
-  ok(await finTabs() === 'overview,flow,bills,quotes,invoices,budgets,items,reports', 'with every money page under it: ' + await finTabs());
+  ok(await finTabs() === 'overview,quotes,invoices,budgets,flow,bills,items,look', 'with every money page under it: ' + await finTabs());
+  // Full size, Money has a sidebar (the owner, 2026-11-29): Overview, Quotes and Invoices first, then Tools: Budgets,
+  // Profit & Loss (was In & out), Bills, Items, and Brand & look. Reports is in Overview.
+  ok(await A.ev(`!!document.querySelector('#tool nav.mn-side') && !document.querySelector('#tool .seg.fin-tabs')`), 'at full size Money’s pages are a sidebar, not tabs along the top');
+  ok(await A.ev(`[...document.querySelectorAll('#tool .mn-side .mn-main [data-fin]')].map((b) => b.dataset.fin).join()`) === 'overview,quotes,invoices', 'Overview, Quotes and Invoices are its main items');
+  ok(await A.ev(`document.querySelector('#tool .mn-side .mn-tools .mn-h')?.textContent === 'Tools' && [...document.querySelectorAll('#tool .mn-side .mn-tools [data-fin]')].map((b) => b.dataset.fin).join() === 'budgets,flow,bills,items,look'`), 'and Budgets, Profit & Loss, Bills, Items and Brand & look are under Tools');
+  ok(await A.ev(`document.querySelector('#tool [data-fin=flow] span:last-child').textContent === 'Profit & Loss'`), 'In & out is called Profit & Loss');
+  await A.ev(`document.querySelector('#tool [data-fin=overview]').click(); true`);
+  ok(await A.until(`!!document.querySelector('#tool .fin-period')`, 8000), 'Overview has the reports (profit for a period) in it');
+  await A.ev(`document.querySelector('#tool [data-fin=look]').click(); true`);
+  ok(await A.until(`!!document.querySelector('#tool [data-doc=depositType]') && !!document.querySelector('#tool [data-doc=business-name]') && !!document.querySelector('#tool .mn-logo-up') && !!document.querySelector('#tool .brand-colors')`, 8000), 'Brand & look has the logo, colours, business details and deposit');
+  await A.ev(`(() => { document.querySelector('#tool [data-doc=footer]').value = 'Licensed and insured.'; [...document.querySelectorAll('#tool .docs-sec .btns button')].find((b) => b.textContent === 'Save').click(); return true; })()`);
+  let ds = null;
+  for (let i = 0; i < 30 && ds?.footer !== 'Licensed and insured.'; i++) { await sleep(200); ds = await api('GET', '/docs-settings'); }
+  ok(ds?.footer === 'Licensed and insured.', 'and saves them');
   // Jobs no longer has them as sub-tabs.
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
   await A.until(`!!document.querySelector('#tool .jb-tabs')`, 8000);
@@ -98,7 +112,7 @@ try {
   ok(shown.split(',').includes('money'), 'Priya’s Workspace still has Money: ' + shown);
   await A.ev(`document.querySelector('#workTabs [data-tab=money]').click(); true`);
   await A.until(`!!document.querySelector('#tool .fin-tabs')`, 8000);
-  ok(await finTabs() === 'overview,flow,bills,invoices,budgets,items', 'Priya (Billing: Invoices) gets her own money, Invoices and Items, not Quotes or Reports: ' + await finTabs());
+  ok(await finTabs() === 'overview,invoices,budgets,flow,bills,items', 'Priya (Billing: Invoices) gets her own money, Invoices and Items, not Quotes or Brand & look: ' + await finTabs());
   // With Finance off for members, only what her role gives: Invoices and Items.
   await api('PATCH', '/workspace', { memberAccess: { bills: false } });
   await A.ev(`location.reload(); true`).catch(() => {});

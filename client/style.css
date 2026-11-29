@@ -5750,3 +5750,16 @@ body:not(.wide) .contacts-bar { flex-wrap: wrap; } body:not(.wide) .contacts-bar
 .pf-want.req .pj-flabel::after { content: ' *'; color: var(--bad, #c92a2a); }
 .pf-want.need .pj-cell { outline: 1px dashed var(--bad, #c92a2a); border-radius: 6px; }
 .pf-more > summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 8px 0 4px; }
+
+/* Money at full size: its pages in a sidebar beside the page (the owner, 2026-11-29). */
+.mn-layout { display: flex; gap: 22px; align-items: flex-start; }
+.mn-side { flex: 0 0 196px; position: sticky; top: 0; display: flex; flex-direction: column; gap: 14px; padding: 6px; border-right: 1px solid var(--line); min-height: 60vh; }
+.mn-side .mn-main, .mn-side .mn-tools { display: flex; flex-direction: column; gap: 2px; }
+.mn-side .mn-h { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 4px 10px; }
+.mn-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 9px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.mn-item:hover { background: var(--card-hover); }
+.mn-item.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.mn-ic { width: 20px; text-align: center; }
+.mn-page { flex: 1; min-width: 0; }
+.mn-look { display: flex; flex-direction: column; gap: 18px; max-width: 820px; }
+.fin-reports { margin-top: 22px; }
