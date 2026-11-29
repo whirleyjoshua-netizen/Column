@@ -7678,6 +7678,8 @@
     }
     return HM.biz;
   }
+  // Money's pages (Quotes, Invoices…) are where Jobs' used to be (the owner, 2026-11-29).
+  const moneyAt = (tab) => { FIN.tab = tab; store.set('finTab', tab); clearCovers(); openTool('money'); };
   const jobsAt = (tab) => { JB.tab = tab; store.set('jbTab', tab); if (toolOpen !== 'jobs') { clearCovers(); openBarItem('jobs'); } else renderTool(true); };
   function bizCard(card) {
     if (!amAdmin() || !hasJobLists() || !itemOk('jobs')) return null;
@@ -7685,11 +7687,11 @@
     if (!b) return null;
     const tile = (k, n, label, sub, run) => h('button', { type: 'button', class: 'biz-tile', 'data-biz': k, onclick: run }, h('b', {}, n), h('span', {}, label), sub ? h('small', {}, sub) : null);
     const v = b.visits;
-    return card('biz wide', 'Today’s business', null, ['Open Jobs', () => jobsAt('overview')],
+    return card('biz wide', 'Today’s business', null, ['Open Jobs', () => jobsAt('jobs')],
       h('div', { class: 'biz-tiles' },
-        tile('visits', String(v.count), v.count === 1 ? 'crew visit today' : 'crew visits today', v.left && v.left < v.count ? `${v.left} still to go` : '', () => jobsAt('schedule')),
-        tile('owed', money(b.owed.total), 'owed to you', b.owed.overdue ? `${money(b.owed.overdue)} overdue` : plural(b.owed.count, 'invoice'), () => jobsAt('invoices')),
-        tile('quotes', money(b.quotes.total), 'in quotes waiting', plural(b.quotes.count, 'quote'), () => jobsAt('quotes'))),
+        tile('visits', String(v.count), v.count === 1 ? 'crew visit today' : 'crew visits today', v.left && v.left < v.count ? `${v.left} still to go` : '', () => { clearCovers(); setTab('day'); }),
+        tile('owed', money(b.owed.total), 'owed to you', b.owed.overdue ? `${money(b.owed.overdue)} overdue` : plural(b.owed.count, 'invoice'), () => moneyAt('invoices')),
+        tile('quotes', money(b.quotes.total), 'in quotes waiting', plural(b.quotes.count, 'quote'), () => moneyAt('quotes'))),
       v.next.length ? h('div', { class: 'biz-next' }, v.next.map((x) => h('button', { type: 'button', class: 'biz-visit', onclick: () => openJob(x.projectId, x.recordId, x.id) },
         h('span', { class: 'biz-when' }, x.start != null ? fmtTime(x.start) : 'Today'), h('span', {}, x.job), h('small', {}, x.who.join(', '))))) : null);
   }
@@ -20056,7 +20058,7 @@
   // ----- Jobs and Job Flows (docs/jobflows/CONTRACTS.md): Workspace → Jobs. Every job on the team's job lists, the
   // flows they run on (owners and admins build them), New job from a flow, and on a job's Overview the step it's at
   // with a Next button that opens the sheet that does it. The server decides every step; this only shows it. -----
-  const JB = { tab: store.get('jbTab', 'overview'), jobs: null, flows: null, items: null, q: '', flow: '', edit: null, loading: false, runs: new Map(), runBusy: new Set(), pick: {}, ov: null, clients: null, move: null, pipe: null, cq: '', sched: store.get('jbSched', 'day'), day: todayKey(), wk: null, mv: store.get('jbMapView', 'today'), mday: todayKey(), mund: false, mwho: '', mp: null };
+  const JB = { tab: store.get('jbTab', 'jobs'), jobs: null, flows: null, items: null, q: '', flow: '', edit: null, loading: false, runs: new Map(), runBusy: new Set(), pick: {}, ov: null, clients: null, move: null, pipe: null, cq: '', sched: store.get('jbSched', 'day'), day: todayKey(), wk: null, mv: store.get('jbMapView', 'today'), mday: todayKey(), mund: false, mwho: '', mp: null };
   const JB_KIND = { client: ['👤', 'Add client info'], details: ['📝', 'Add job info'], book: ['🗓', 'Book a visit'], remind: ['🔔', 'Visit reminder'], omw: ['🚗', 'On my way'], work: ['🧰', 'Do the work'], signoff: ['✍️', 'Customer signs off'], quote: ['📨', 'Send the quote'], invoice: ['🧾', 'Send the invoice'], payment: ['💵', 'Collect payment'], review: ['⭐', 'Review request'], tasks: ['☑️', 'Tasks'], campaign: ['🚀', 'Run a campaign'], gearOut: ['📤', 'Gear check-out'], gearIn: ['📥', 'Gear check-in'], custom: ['⭐', 'Your own step'] };
   const JB_HOW = { remind: 'Kloomie emails (or texts) the customer at 9am the day before the next visit.', omw: 'Done when someone taps On my way on the job’s visit.', review: 'Kloomie asks the customer for a review, a while after the step before it is done.', client: 'Done when a client is on the job.', details: 'Done when the fields you pick are filled in.', book: 'Done when a visit is booked.', work: 'Done when the job’s checklist is ticked (and photos are on it, if you ask for them).', signoff: 'Done when the customer signs.', quote: 'Done when the customer accepts the quote. The accepted quote is the price.', invoice: 'Done when an invoice is sent.', payment: 'Done when the job’s invoices are paid in full.', tasks: 'Done when its tasks are done or skipped.', campaign: 'Starts a campaign from a saved one, linked to the job, when the job gets here. Done when that campaign is done.', gearOut: 'Done when the gear it lists has gone out to the job (checked out in Inventory).', gearIn: 'Done when everything checked out to the job is back.', custom: 'Done when someone taps Done, after its checklist.' };
   const JB_NEXT = { omw: '🚗 On my way', client: 'Add the client', details: 'Fill in the job', book: 'Book the visit', work: 'Open the checklist', signoff: 'Get it signed', quote: 'Send the quote', invoice: 'Make the invoice', payment: 'Record the payment', tasks: 'See the tasks', campaign: '🚀 Open the campaign', gearOut: '📤 Check out gear', gearIn: '📥 Check gear in', custom: 'Done' };
@@ -20128,7 +20130,9 @@
   // refuses the rest anyway.
   const jbTabs = () => {
     const admin = amAdmin();
-    return [['overview', 'Overview'], ['map', 'Map'], ['jobs', 'Jobs'],
+    // Overview is a column beside the jobs now (the owner, 2026-11-29: "combine overview page with the main jobs sub
+    // page making the overview a column widget tile to the right").
+    return [['jobs', 'Jobs'], ['map', 'Map'],
       // Items went to Money with Quotes and Invoices (the owner, 2026-11-29).
       ...(admin ? [['flows', 'Job Flows']] : [])];
   };
@@ -20137,10 +20141,10 @@
     const admin = amAdmin();
     if (JB.edit && admin) return jbBuilder();
     const list = jbTabs();
-    const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
+    const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'jobs';
     const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
     // Quotes and Invoices are Finance's lists, here too (PHASE2.md §5); Items is the business's price list.
-    const body = tab === 'overview' ? jbOverview() : tab === 'map' ? jbMapTab() : tab === 'flows' ? jbFlowsList() : jbJobsList();
+    const body = tab === 'map' ? jbMapTab() : tab === 'flows' ? jbFlowsList() : jbJobsPage();
     return [tabs, ...body].filter(Boolean);
   }
 
@@ -20152,13 +20156,10 @@
       return [h('p', { class: 'day-hint' }, 'Loading…')];
     }
     const can = jbStartable();
-    const tiles = h('div', { class: 'jb-pipe' }, JB_PIPE.map(([k, label, icon]) => h('button', { type: 'button', class: 'jb-tile', 'data-pipe': k, onclick: () => { JB.pipe = { key: k, label }; JB.tab = 'jobs'; store.set('jbTab', 'jobs'); renderTool(true); } },
+    const tiles = h('div', { class: 'jb-pipe' }, JB_PIPE.map(([k, label, icon]) => h('button', { type: 'button', class: 'jb-tile', 'data-pipe': k, 'aria-pressed': String(JB.pipe?.key === k), onclick: () => { JB.pipe = JB.pipe?.key === k ? null : { key: k, label }; renderTool(true); } },
       h('span', { class: 'jb-tile-n' }, String(JB.ov.counts?.[k] ?? 0)), h('span', { class: 'jb-tile-l' }, `${icon} ${label}`))));
-    return [
-      h('div', { class: 'jb-bar' }, h('h3', { class: 'jb-h' }, 'Your pipeline'), can.length ? h('button', { class: 'btn primary-btn', 'data-act': 'new-job', onclick: () => jbNewJob() }, '+ New job') : null),
-      tiles,
-      amAdmin() ? jbMoveSection() : null,
-    ].filter(Boolean);
+    void can;
+    return [h('h3', { class: 'jb-h' }, 'Your pipeline'), tiles, amAdmin() ? jbMoveSection() : null].filter(Boolean);
   }
   // Move my jobs here (PHASE5.md §6): each job board with jobs not on a flow, moved onto a flow (one of the list's,
   // or a ready-made start made for it). Nothing is sent by the move; each job lands on the step for its stage.
@@ -20382,11 +20383,15 @@
   }
 
   // Jobs: every job, newest change first, with where its flow is and a button for the step it's at.
+  // Jobs: the jobs as cards, and the pipeline beside them (on a phone, above them).
+  function jbJobsPage() {
+    return [h('div', { class: 'jb-split' }, h('div', { class: 'jb-split-main' }, ...jbJobsList()), h('aside', { class: 'jb-side', 'aria-label': 'Your pipeline' }, ...jbOverview()))];
+  }
   function jbJobsList() {
     const can = jbStartable();
     const q = h('input', { type: 'search', class: 'jb-q', placeholder: 'Find a job or a client', value: JB.q, 'aria-label': 'Find a job' });
     const flowSel = h('select', { class: 'jb-flow-f', 'aria-label': 'Which flow' }, h('option', { value: '' }, 'Every flow'), ...JB.flows.map((f) => h('option', { value: f.id, selected: JB.flow === f.id }, `${f.icon || ''} ${f.name}`.trim())), h('option', { value: 'none', selected: JB.flow === 'none' }, 'Not on a flow'));
-    const box = h('div', { class: 'jb-rows' });
+    const box = h('div', { class: 'jb-rows jb-cards' });
     const draw = () => {
       const s = JB.q.trim().toLowerCase();
       const pipe = JB.pipe && new Set(JB.ov?.lists?.[JB.pipe.key] || []);
@@ -20399,11 +20404,25 @@
     const chip = JB.pipe ? h('button', { type: 'button', class: 'chip jb-pipe-chip', 'data-act': 'clear-pipe', title: 'Show every job', onclick: () => { JB.pipe = null; renderTool(true); } }, `${JB.pipe.label} ✕`) : null;
     return [h('div', { class: 'jb-bar' }, q, flowSel, chip, can.length || jbLists().length ? h('button', { class: 'btn primary-btn', 'data-act': 'new-job', onclick: () => jbNewJob() }, '+ New job') : null), box];
   }
+  // A job as a card (the owner, 2026-11-29: "make them look cooler, more 3D and crisper text, and colour, keep the size of
+  // the tile proportional"): its kind's orb, in its stage's colour, the name and client, the stage and day, the flow's
+  // progress, and its next step.
+  const ORB_C = { gray: '#7c8aa0', blue: '#4ea1ff', green: '#2fbf7a', amber: '#f5a524', rose: '#ff5d7d', violet: '#8b7cff', teal: '#22b8b0' };
+  function jbStageColor(j) {
+    const t = projById(j.projectId)?.types?.find((x) => x.id === j.typeId);
+    const f = t?.fields.find((x) => x.type === 'select' && ['status', 'stage'].includes(x.key));
+    return ORB_C[f?.choices.find((c) => c.label === j.stage)?.color] || ORB_C.blue;
+  }
   function jbRow(j) {
     const r = j.run;
-    const sub = [j.client?.name, j.stage, j.scheduled ? dueLabel(String(j.scheduled).slice(0, 10)) : null, j.total ? money2(j.total) : null].filter(Boolean).join(' · ');
-    return h('div', { class: 'jb-row', 'data-job': j.id },
-      h('button', { type: 'button', class: 'jb-main', onclick: () => openJob(j.projectId, j.id) }, h('b', {}, j.name || 'Job'), sub ? h('small', {}, sub) : null,
+    const t = projById(j.projectId)?.types?.find((x) => x.id === j.typeId);
+    const c = jbStageColor(j);
+    const sub = [j.client?.name, j.total ? money2(j.total) : null].filter(Boolean).join(' · ');
+    const when = j.scheduled ? dueLabel(String(j.scheduled).slice(0, 10)) : null;
+    return h('div', { class: 'jb-row kl-tile', 'data-job': j.id, style: `--orb:${c}` },
+      h('button', { type: 'button', class: 'jb-main', onclick: () => openJob(j.projectId, j.id) },
+        h('span', { class: 'jb-card-top' }, h('span', { class: 'kl-orb', 'aria-hidden': 'true' }, t?.icon || '🛠️'), h('span', { class: 'jb-card-t' }, h('b', {}, j.name || 'Job'), sub ? h('small', {}, sub) : null)),
+        h('span', { class: 'jb-card-meta' }, j.stage ? h('span', { class: 'jb-stage' }, j.stage) : null, when ? h('span', { class: 'kl-chip' }, '🗓 ' + when) : null),
         r ? h('span', { class: 'jb-prog' }, h('span', { class: 'lead-bar', style: '--c:var(--accent)' }, h('i', { style: `width:${Math.round((r.done / Math.max(1, r.total)) * 100)}%` })), h('small', {}, `${r.flowName} · ${r.done}/${r.total}`))
           : h('small', { class: 'muted' }, j.legacy ? 'On campaign steps' : 'Not on a flow')),
       // The step it's at: a button that does it for whoever may (as Next on the job), otherwise only its name.
