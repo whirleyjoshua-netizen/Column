@@ -58,9 +58,9 @@ try {
   await A.ev(`document.querySelector('#workTabs [data-tab=tools]').click(); true`);
   await A.until(`!!document.querySelector('#menu [data-tool=bills]')`);
   await A.ev(`document.querySelector('#menu [data-tool=bills]').click(); true`);
-  await A.until(`!!document.querySelector('#split .fin-tabs [data-fin=reports]')`);
-  await A.ev(`document.querySelector('#split .fin-tabs [data-fin=reports]').click(); true`);
-  ok(await A.until(`[...document.querySelectorAll('#split .fin-card')].map((c) => c.firstChild.textContent).join('|') === 'Money in|Money out|Profit|Set aside for taxes'`), 'Reports: money in, money out, profit, set aside');
+  await A.until(`!!document.querySelector('#split .fin-tabs [data-fin=overview]')`);
+  await A.ev(`document.querySelector('#split .fin-tabs [data-fin=overview]').click(); true`);
+  ok(await A.until(`[...document.querySelectorAll('#split .fin-card')].map((c) => c.firstChild.textContent).join('|') === 'Money in|Money out|Profit|Set aside for taxes'`), 'Overview has the reports: money in, money out, profit, set aside');
   await A.pick(`document.querySelector('#split .fin-period')`, 'month');
   ok(await A.until(`[...document.querySelectorAll('#split .fin-card')][2]?.textContent.includes('2,350.00')`), 'this month’s profit: $3,000 − $650 = $2,350');
   ok(await A.ev(`document.querySelector('#split .fin-taxline[data-cat="Fuel"]').value === 'Car & truck'`), 'Fuel goes under Car & truck');
