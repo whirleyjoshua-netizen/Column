@@ -97,6 +97,11 @@ try {
   let dep = null;
   for (let i = 0; i < 30 && !dep; i++) { await sleep(200); const rr = await api('GET', `/projects/${tr.id}/records`); dep = (rr.records || rr).find((x) => x.id === job.id)?.values[itemsF.id]?.deposit; }
   ok(dep?.type === 'percent' && dep.value === 25, 'a quote’s own deposit: 25%, saved: ' + JSON.stringify(dep));
+  // Photos on the quote, when it's set to.
+  await A.ev(`(() => { const c = document.querySelector('.pj-panel .pj-photos-on'); c.click(); return true; })()`);
+  let ph = null;
+  for (let i = 0; i < 30 && !ph; i++) { await sleep(200); const rr = await api('GET', `/projects/${tr.id}/records`); ph = (rr.records || rr).find((x) => x.id === job.id)?.values[itemsF.id]?.photos; }
+  ok(ph === true, 'Photos on the quote is saved on its lines');
   ok(A.errors.length === 0, 'no script errors' + (A.errors.length ? ': ' + A.errors.join(' | ') : ''));
 } catch (e) { ok(false, 'threw: ' + e.stack); }
 chrome.kill('SIGKILL');
