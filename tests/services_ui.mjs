@@ -81,6 +81,23 @@ try {
   const svc = (await rico('GET', '/services')).services[0];
   ok(svc?.flowId === flow.id && svc.checklist.length === 2 && svc.minutes === 90, 'saved with its checklist, length and flow');
 
+  // A service whose item doesn't exist yet (the owner, 2026-11-29: "turn the service into an item from that page so they
+  // wouldn't have to leave and go make an item in the money page"): + New item makes it in Items and puts it on the service.
+  await A.tap(TOOL('[data-act=new-service]'));
+  await A.until(`!!document.querySelector('#sheet input[name=svcname]')`);
+  await type('#sheet input[name=svcname]', 'Duct cleaning');
+  await A.tap(`document.querySelector('#sheet [data-act=svc-new-item]')`);
+  ok(await A.until(`document.querySelector('#sheet input[name=niname]')?.value === 'Duct cleaning'`), '+ New item starts with the service’s name (a service with no lines yet)');
+  await type('#sheet input[name=niprice]', '249.50');
+  await type('#sheet input[name=niunit]', 'job');
+  await A.tap(`document.querySelector('#sheet [data-act=svc-make-item]')`);
+  ok(await A.until(`document.querySelectorAll('#sheet .svc-line').length === 1 && document.querySelector('#sheet .svc-total')?.textContent === '$249.50'`), 'Add item puts it on the service: $249.50');
+  const madeItem = (await rico('GET', '/job-items')).items?.find((x) => x.name === 'Duct cleaning');
+  ok(madeItem?.price === 24950 && madeItem.unit === 'job', 'and it’s in Money → Items at $249.50 a job');
+  await A.tap(`document.querySelector('#sheet .btns .primary-btn')`);
+  ok(await A.until(`[...document.querySelectorAll('#tool .svc-card')].some((c) => /Duct cleaning/.test(c.textContent) && /\\$249\\.50/.test(c.textContent))`), 'the service saves with it');
+  ok((await rico('GET', '/services')).services.find((x) => x.name === 'Duct cleaning')?.lines[0]?.itemId === madeItem?.id, 'its line is that item');
+
   // New job: a brand-new client, the service, details.
   await A.tap(TOOL('[data-jb=jobs]'));
   await A.tap(TOOL('[data-act=new-job]'));
