@@ -13605,7 +13605,7 @@
 
   // ---------- Contacts: the team's people (owners only) ----------
   // Typed in, imported from a spreadsheet, or filled by PSS. Tick people to email them; tap one to change it.
-  const CT = { q: '', stage: '', group: store.get('ctGroup', ''), picked: new Set(), sort: store.get('ctSort', null) };
+  const CT = { q: '', stage: '', source: '', kind: store.get('ctKind', 'all'), group: store.get('ctGroup', ''), picked: new Set(), sort: store.get('ctSort', null) };
   // Contacts come with the team's groups (vendors, inspectors, a lawyer…); keep both.
   const ctLoaded = (r) => { if (r?.groups) S.cgroups = r.groups; return r?.contacts; };
   const cgroups = () => S.cgroups || [];
@@ -13628,10 +13628,73 @@
     const twoFromOne = (g) => ['pss', 'google'].some((src) => new Set(g.filter((x) => x.ext?.[src]).map((x) => x.ext[src])).size > 1);
     return groups.map((g) => [...g].map((id) => seen.get(id)).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))).filter((g) => g.length > 1 && !twoFromOne(g));
   }
+  // Clients and leads (the owner, 2026-11-29: Jobs → Clients "merged with contacts … neatly and simply"). A client
+  // has a job (from /jobs/clients, with their jobs and, for owners and admins, what they owe) or is marked Client; a
+  // lead has a stage and isn't a client or lost.
+  const CTC = { at: 0, busy: false, map: null };
+  function ctClientsLoad() {
+    if (!toolOn('projects') || CTC.busy || Date.now() - CTC.at < 30_000) return;
+    CTC.busy = true;
+    api('GET', '/jobs/clients').then((y) => { CTC.map = new Map((y.clients || []).map((c) => [c.id, c])); CTC.at = Date.now(); })
+      .catch(() => { CTC.map = CTC.map || new Map(); CTC.at = Date.now(); })
+      .finally(() => { CTC.busy = false; if (toolOpen === 'contacts') renderTool(); });
+  }
+  const CLIENT_RE = /^(client|customer|won)$/i;
+  const ctIsClient = (x) => !!(CTC.map?.get(x.id)?.jobs) || CLIENT_RE.test(x.stage || '');
+  // On a row: a client's jobs (and, for owners and admins, open quotes and what they owe); a lead's Make client.
+  function ctRowExtra(x) {
+    const c = CTC.map?.get(x.id);
+    const info = c?.jobs ? h('small', { class: 'ct-client-info' }, [plural(c.jobs, 'job') + (c.open ? ` · ${c.open} open` : ''), c.quotes ? plural(c.quotes, 'open quote') : null, c.invoices ? `${money2(c.balance)} owed` : null].filter(Boolean).join(' · ')) : null;
+    const make = ctIsLead(x) ? h('button', { type: 'button', class: 'btn small ct-make-client', title: 'They’re a client now', onclick: () => ctMakeClient(x) }, 'Make client') : null;
+    return [info, make].filter(Boolean);
+  }
+  const ctIsLead = (x) => !ctIsClient(x) && !!x.stage && !/^(lost|dead|closed|junk|spam)/i.test(x.stage);
+  const CT_KINDS = [['all', 'All'], ['clients', 'Clients'], ['leads', 'Leads']];
+  const ctKindOk = (k, x) => k === 'clients' ? ctIsClient(x) : k === 'leads' ? ctIsLead(x) : true;
+  async function ctMakeClient(x) {
+    try { const y = await api('PATCH', '/contacts/' + x.id, { stage: 'Client' }); const c = y.contact || y; S.contacts = (S.contacts || []).map((z) => (z.id === x.id ? { ...z, ...c } : z)); toast(`${contactName(x)} is a client`); renderTool(); } catch (e) { toast(e.message); }
+  }
+  // Import: a spreadsheet, or phone contacts (picked on Android; a contact card file shared from an iPhone).
+  function ctImportSheet() {
+    sheet('Import contacts', [h('div', { class: 'new-list' },
+      h('button', { type: 'button', class: 'more-row', 'data-imp': 'sheet', onclick: () => { closeSheet(); setTimeout(pickContactsFile, 30); } }, h('span', { class: 'app-ic' }, '📄'), h('span', { class: 'more-l' }, 'A spreadsheet (CSV)')),
+      h('button', { type: 'button', class: 'more-row', 'data-imp': 'phone', onclick: () => { closeSheet(); setTimeout(ctFromPhone, 30); } }, h('span', { class: 'app-ic' }, '📱'), h('span', { class: 'more-l' }, 'Phone contacts')),
+      S.gc?.configured && !S.gc?.connected ? h('button', { type: 'button', class: 'more-row', 'data-imp': 'google', onclick: () => { closeSheet(); connectGc(); } }, h('span', { class: 'app-ic' }, '👥'), h('span', { class: 'more-l' }, 'Google Contacts')) : null)]);
+  }
+  async function ctFromPhone() {
+    if ('contacts' in navigator && 'ContactsManager' in window) {
+      try {
+        const got = await navigator.contacts.select(['name', 'email', 'tel'], { multiple: true });
+        if (!got?.length) return;
+        return importSheet([['Name', 'Phone', 'Email'], ...got.map((c) => [c.name?.[0] || '', c.tel?.[0] || '', c.email?.[0] || ''])], 'your phone', 'Phone');
+      } catch (e) { return toast(e.message); }
+    }
+    sheet('Phone contacts', [
+      h('p', {}, 'On an iPhone: open Contacts, tap Lists (top left), press and hold a list (or All Contacts), tap Export, and save the file to Files. On a Mac: select people in Contacts and choose File → Export → Export vCard.'),
+      h('p', { class: 'hint' }, 'Then pick that contact card file (.vcf) here.'),
+      h('button', { type: 'button', class: 'btn primary-btn', 'data-imp': 'vcf', onclick: () => ctPickVcf() }, 'Choose a contact card file'),
+    ]);
+  }
+  function ctPickVcf() {
+    $('#contactsFile')?.remove();
+    const input = h('input', { type: 'file', id: 'contactsFile', class: 'hidden', accept: '.vcf,text/vcard,text/x-vcard' });
+    document.body.append(input);
+    input.addEventListener('change', async () => {
+      const file = input.files[0];
+      input.remove();
+      if (!file) return;
+      if (file.size > 20_000_000) return toast('That file is too big.');
+      const t = readVcf(await file.text());
+      if (!t) return toast('Couldn’t find anyone in that file.');
+      importSheet([t.columns, ...t.rows.map((r) => r.cells)], file.name, 'Phone');
+    });
+    input.click();
+  }
   function contactsTool() {
     const all = [...(S.contacts || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    ctClientsLoad();
     const add = h('button', { class: 'btn small', onclick: () => contactSheet() }, '+ Add');
-    const imp = h('button', { class: 'btn small', onclick: pickContactsFile }, 'Import');
+    const imp = h('button', { class: 'btn small ct-import', onclick: ctImportSheet }, 'Import');
     const dupes = contactDupes(all);
     const tools = h('div', { class: 'contacts-tools' }, add, imp,
       dupes.length ? h('button', { class: 'btn small', onclick: () => dupesSheet(dupes) }, `Duplicates · ${dupes.length}`) : null,
@@ -13639,6 +13702,14 @@
       S.gc?.connected ? h('small', { class: 'day-hint' }, `Google Contacts (${S.gc.account}) keeps its people current here.`) : S.gc?.configured ? h('button', { class: 'btn small', onclick: connectGc }, 'Connect Google Contacts') : null);
     if (!all.length) return [tools, h('p', { class: 'day-hint' }, 'Nobody here yet. Add people one at a time, import a spreadsheet (CSV), connect Google Contacts, or connect PSS admin in Settings to bring in your website’s leads.')];
     const q = h('input', { type: 'search', value: CT.q, placeholder: 'Search name, company, phone, email, city', 'aria-label': 'Search contacts' });
+    const kind = CT_KINDS.some(([k]) => k === CT.kind) ? CT.kind : 'all';
+    const inKind = all.filter((x) => ctKindOk(kind, x));
+    const kinds = h('div', { class: 'seg ct-kinds', role: 'tablist', 'aria-label': 'Who' }, CT_KINDS.map(([k, l]) => h('button', { type: 'button', role: 'tab', 'data-kind': k, 'aria-selected': String(kind === k), class: kind === k ? 'on' : null,
+      onclick: () => { CT.kind = k; CT.source = ''; CT.picked.clear(); store.set('ctKind', k); renderTool(); } }, l, ' ', h('small', {}, String(all.filter((x) => ctKindOk(k, x)).length)))));
+    const srcs = [...new Map(inKind.filter((x) => x.source).map((x) => [x.source, inKind.filter((y) => y.source === x.source).length])).entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: 'base' }));
+    if (CT.source && !srcs.some(([v]) => v === CT.source)) CT.source = '';
+    const source = srcs.length ? h('select', { class: 'ct-source', 'aria-label': 'Where they came from' }, h('option', { value: '' }, 'All sources'), srcs.map(([v, n]) => h('option', { value: v, selected: CT.source === v }, `${v} · ${n}`))) : null;
+    const clientsMap = kind === 'clients' && toolOn('projects') ? h('button', { class: 'btn small', 'data-act': 'clients-map', onclick: () => { MP.mode = 'jobs'; openMap(); } }, '🗺 On the map') : null;
     const stages = stagesIn(all.filter((x) => x.stage));
     const stage = stages.length ? h('select', { 'aria-label': 'Stage' }, h('option', { value: '' }, 'All stages'), stages.map((v) => h('option', { value: v, selected: CT.stage === v }, `${stageLabel(v)} · ${all.filter((x) => x.stage === v).length}`))) : null;
     const count = h('p', { class: 'day-hint' });
@@ -13661,9 +13732,10 @@
     const show = () => {
       CT.q = q.value;
       CT.stage = stage?.value || '';
+      CT.source = source?.value || '';
       const n = q.value.trim().toLowerCase();
       const inGroup = (x) => !CT.group || (CT.group === 'none' ? !(x.groups || []).length : (x.groups || []).includes(CT.group));
-      const hits = all.filter((x) => inGroup(x) && (!CT.stage || x.stage === CT.stage) && (!n || [x.name, x.company, x.phone, x.email, x.city, x.address, ...(x.tags || []), ...(x.groups || []).map((id) => cgroupById(id)?.name)].some((v) => (v || '').toLowerCase().includes(n))));
+      const hits = inKind.filter((x) => inGroup(x) && (!CT.source || x.source === CT.source) && (!CT.stage || x.stage === CT.stage) && (!n || [x.name, x.company, x.phone, x.email, x.city, x.address, ...(x.tags || []), ...(x.groups || []).map((id) => cgroupById(id)?.name)].some((v) => (v || '').toLowerCase().includes(n))));
       count.textContent = hits.length === all.length ? plural(all.length, 'contact') : `${hits.length.toLocaleString()} of ${all.length.toLocaleString()}`;
       // Full size: a table, sortable by any column (this device remembers). Narrow: one card per person.
       const wide = document.body.classList.contains('wide');
@@ -13680,7 +13752,7 @@
           vaultLinked('contact', x.id) || vaultLinked('contact', x.pss) ? h('button', { class: 'link vault-tag', title: 'In your vault', onclick: () => openVaultFor('contact', vaultLinked('contact', x.id) ? x.id : x.pss) }, '🔒') : null];
         if (wide) return h('div', { class: 'contact contact-row ct-tr' }, cb,
           h('div', { class: 'ct-td ct-name' }, h('button', { class: 'link contact-name', title: 'Open', onclick: () => contactSheet(x) }, h('b', {}, contactName(x))), ...badges.filter(Boolean),
-            ctGroupChips(x), (x.tags || []).length ? h('small', {}, (x.tags || []).map((t) => '#' + t).join(' ')) : null),
+            ctGroupChips(x), (x.tags || []).length ? h('small', {}, (x.tags || []).map((t) => '#' + t).join(' ')) : null, ...ctRowExtra(x)),
           h('div', { class: 'ct-td' }, COLS[1][2](x)),
           h('div', { class: 'ct-td' }, x.stage ? h('span', { class: 'lead-stage' }, stageLabel(x.stage)) : ''),
           h('div', { class: 'ct-td' }, x.phone ? h('a', { href: 'tel:' + x.phone.replace(/[^\d+]/g, '') }, x.phone) : ''),
@@ -13697,14 +13769,15 @@
             h('small', {}, [x.name && x.company, x.address, x.city, x.source, x.assignedTo ? '→ ' + x.assignedTo : '', ...(x.tags || []).map((t) => '#' + t)].filter(Boolean).join(' · ')),
             h('small', { class: 'contact-reach' },
               x.phone ? h('a', { href: 'tel:' + x.phone.replace(/[^\d+]/g, '') }, x.phone) : null,
-              x.email ? (x.dne ? h('s', {}, x.email) : h('a', { href: 'mailto:' + x.email }, x.email)) : null)));
+              x.email ? (x.dne ? h('s', {}, x.email) : h('a', { href: 'mailto:' + x.email }, x.email)) : null), ...ctRowExtra(x)));
       }), ...(hits.length > (wide ? 500 : 150) ? [h('p', { class: 'day-hint' }, `Showing ${wide ? 500 : 'the newest 150'}. Search to narrow it down.`)] : []));
       act();
     };
     q.addEventListener('input', show);
     stage?.addEventListener('change', show);
+    source?.addEventListener('change', show);
     show();
-    const main = [tools, h('div', { class: 'contacts-bar' }, q, stage), count, box, bar];
+    const main = [tools, h('div', { class: 'ct-kinds-row' }, kinds, clientsMap), h('div', { class: 'contacts-bar' }, ...[q, source, stage].filter(Boolean)), count, box, bar];
     return document.body.classList.contains('wide') ? [h('div', { class: 'ct-layout' }, ctGroupsRail(all, false), h('div', { class: 'ct-main' }, ...main))] : [ctGroupsRail(all, true), ...main];
   }
   // ----- contact groups: vendors, inspectors, a lawyer, partners, mentors… (2026-11-19) -----
@@ -13888,7 +13961,7 @@
     ['company', 'Company', /company|business|organi[sz]ation|account/i], ['email', 'Email', /e-?mail/i], ['phone', 'Phone', /phone|mobile|cell|tel/i],
     ['address', 'Address', /address|street/i], ['city', 'City', /city|town/i], ['groups', 'Groups', /groups?|categor(y|ies)|labels?|type of contact|relationship/i], ['tags', 'Tags', /tags?/i], ['note', 'Note', /notes?|comments?|description/i], ['source', 'Source', /source|lead source|origin/i],
   ];
-  function importSheet(raw, name) {
+  function importSheet(raw, name, source = 'Import') {
     const head = raw[0], body = raw.slice(1);
     const cols = head.map((c, i) => h('option', { value: i }, c || `Column ${i + 1}`));
     const used = new Set();
@@ -13918,7 +13991,7 @@
     ], async () => {
       const rows = read();
       if (!rows.length) throw new Error('Pick the columns with names, emails or phone numbers.');
-      const r = await api('POST', '/contacts/import', { rows, tags: tag.value.split(',').map((t) => t.trim()).filter(Boolean), source: 'Import' });
+      const r = await api('POST', '/contacts/import', { rows, tags: tag.value.split(',').map((t) => t.trim()).filter(Boolean), source });
       S.contacts = ctLoaded(await api('GET', '/contacts'));
       renderTool();
       toast([r.added && `${r.added.toLocaleString()} added`, r.updated && `${r.updated.toLocaleString()} filled in`, r.skipped && `${r.skipped.toLocaleString()} already here`].filter(Boolean).join(' · ') || 'Nothing new');
@@ -19932,7 +20005,7 @@
   // refuses the rest anyway.
   const jbTabs = () => {
     const admin = amAdmin();
-    return [['overview', 'Overview'], ...(admin || memberMay('contacts') ? [['clients', 'Clients']] : []), ['jobs', 'Jobs'],
+    return [['overview', 'Overview'], ['jobs', 'Jobs'],
       ...(admin ? [['quotes', 'Quotes'], ['invoices', 'Invoices'], ['items', 'Items'], ['flows', 'Job Flows']] : [])];
   };
   function jobsTool() {
@@ -19943,7 +20016,7 @@
     const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
     const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
     // Quotes and Invoices are Finance's lists, here too (PHASE2.md §5); Items is the business's price list.
-    const body = tab === 'overview' ? jbOverview() : tab === 'clients' ? jbClientsTab() : tab === 'flows' ? jbFlowsList() : tab === 'quotes' ? finQuotesTab() : tab === 'invoices' ? finInvoicesTab() : tab === 'items' ? jbItemsTab() : jbJobsList();
+    const body = tab === 'overview' ? jbOverview() : tab === 'flows' ? jbFlowsList() : tab === 'quotes' ? finQuotesTab() : tab === 'invoices' ? finInvoicesTab() : tab === 'items' ? jbItemsTab() : jbJobsList();
     return [tabs, ...body].filter(Boolean);
   }
 
@@ -20002,28 +20075,7 @@
   }
 
   // Clients (PHASE5.md §2): everyone you work for, the same records as Contacts.
-  function jbClientsTab() {
-    if (!JB.clients) {
-      if (!JB.clBusy) { JB.clBusy = true; api('GET', '/jobs/clients').then((y) => { JB.clients = y.clients; }).catch((e) => { JB.clients = []; toast(e.message); }).finally(() => { JB.clBusy = false; jbRender(); }); }
-      return [h('p', { class: 'day-hint' }, 'Loading…')];
-    }
-    const admin = amAdmin();
-    const q = h('input', { type: 'search', class: 'jb-q', placeholder: 'Find a client', value: JB.cq, 'aria-label': 'Find a client' });
-    const box = h('div', { class: 'jb-rows' });
-    const draw = () => {
-      const t = JB.cq.trim().toLowerCase();
-      const xs = JB.clients.filter((c) => !t || `${c.name} ${c.company}`.toLowerCase().includes(t));
-      box.replaceChildren(...(xs.length ? xs.map((c) => h('div', { class: 'jb-row', 'data-client': c.id },
-        h('button', { type: 'button', class: 'jb-main', onclick: () => openContactById(c.id) }, h('b', {}, c.name || c.company || 'Client'),
-          h('small', {}, [c.company && c.company !== c.name ? c.company : null, `${plural(c.jobs, 'job')}${c.open ? ` · ${c.open} open` : ''}`,
-            admin && c.quotes ? plural(c.quotes, 'open quote') : null, admin && c.invoices ? `${plural(c.invoices, 'unpaid invoice')} · ${money2(c.balance)} owed` : null].filter(Boolean).join(' · '))))) : [h('p', { class: 'day-hint' }, JB.clients.length ? 'No client matches.' : 'No clients yet. A client is added with a job, or here with + New client.')]));
-    };
-    q.addEventListener('input', () => { JB.cq = q.value; draw(); });
-    draw();
-    return [h('div', { class: 'jb-bar' }, q,
-      h('button', { class: 'btn', 'data-act': 'clients-map', onclick: () => { MP.mode = 'jobs'; openMap(); } }, '🗺 On the map'),
-      h('button', { class: 'btn primary-btn', 'data-act': 'new-client', onclick: async () => { if (!S.contacts) S.contacts = ctLoaded(await api('GET', '/contacts').catch(() => ({ contacts: [] }))); contactSheet(null); } }, '+ New client')), box];
-  }
+
 
   // Schedule (PHASE5.md §3): the team's job visits by day (the Team page's Visits, here) and by week.
 
