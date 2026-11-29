@@ -92,6 +92,11 @@ try {
   let rowsNow = null;
   for (let i = 0; i < 30 && !rowsNow?.[0]?.optional; i++) { await sleep(200); const rr = await api('GET', `/projects/${tr.id}/records`); rowsNow = (rr.records || rr).find((x) => x.id === job.id)?.values[itemsF.id]?.rows; }
   ok(rowsNow?.[0]?.optional === true, 'and it’s saved as optional');
+  // A quote's own deposit (the owner, 2026-11-29).
+  await A.ev(`(() => { const s = document.querySelector('.pj-panel .pj-dep-sel'); s.value = 'percent'; s.dispatchEvent(new Event('change', { bubbles: true })); const i = document.querySelector('.pj-panel .pj-dep-in'); i.value = '25'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  let dep = null;
+  for (let i = 0; i < 30 && !dep; i++) { await sleep(200); const rr = await api('GET', `/projects/${tr.id}/records`); dep = (rr.records || rr).find((x) => x.id === job.id)?.values[itemsF.id]?.deposit; }
+  ok(dep?.type === 'percent' && dep.value === 25, 'a quote’s own deposit: 25%, saved: ' + JSON.stringify(dep));
   ok(A.errors.length === 0, 'no script errors' + (A.errors.length ? ': ' + A.errors.join(' | ') : ''));
 } catch (e) { ok(false, 'threw: ' + e.stack); }
 chrome.kill('SIGKILL');
