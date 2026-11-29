@@ -5734,7 +5734,7 @@ body:not(.wide) .app-dock { box-shadow: 0 -10px 24px -18px rgba(80, 50, 200, .35
 .ct-kinds button small { color: var(--muted); font-weight: 400; margin-left: 2px; }
 .ct-client-info { display: block; color: var(--muted); }
 .ct-make-client { margin-top: 4px; }
-body:not(.wide) .ct-make-client { min-height: 40px; }
+body:not(.wide) .ct-make-client { min-height: 36px; width: auto; justify-self: start; align-self: flex-start; padding: 6px 14px; }
 body:not(.wide) .contacts-bar { flex-wrap: wrap; } body:not(.wide) .contacts-bar input[type=search] { flex: 1 1 100%; }
 
 /* ----- fields per phase (docs/jobflows/PHASE-FIELDS.md) ----- */
@@ -5950,6 +5950,16 @@ body.wide #projects .pj-board .pj-col { min-height: calc(100vh - 330px); }
 .qb-sheet .dl-page { box-shadow: 0 2px 14px rgba(0, 0, 0, 0.12); }
 .qb-name { font: inherit; font-weight: 600; font-size: 16px; padding: 6px 10px; border: 1px solid transparent; border-radius: 9px; background: none; min-width: 260px; color: var(--text); }
 .qb-name:hover, .qb-name:focus { border-color: var(--line); background: var(--card); }
+/* The invoice builder (Money → Invoices, an invoice), beside the quote builder's look. */
+.ib-sched { display: flex; flex-direction: column; gap: 6px; }
+.ib-sch-row { display: grid; grid-template-columns: minmax(0, 1.2fr) 140px 90px 64px minmax(0, 1fr) 28px; gap: 6px; align-items: center; }
+.ib-sch-row input { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.ib-pay { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.ib-pay input, .ib-pay select { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.ib-pay input { width: 110px; }
+.ib-remind { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 10px; }
+.ib-log { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); }
+.ib .docs-grid input { font: inherit; font-size: 13.5px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; }
 /* A Job board's Flow menu (Boards step 2). */
 #projects .pj-flow { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; border-radius: 999px; }
 #projects .pj-flow b { font-weight: 700; color: var(--accent); }
@@ -6100,3 +6110,65 @@ body.wide #projects .pj-board .pj-col { min-height: calc(100vh - 330px); }
 #tool .fb-col .fb-colh input.fb-colname:focus, #tool .jb-titlebar input.jb-name:focus { border-color: var(--accent); background: var(--bg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 #tool .jb-titlebar input.jb-name { flex: 1 1 220px; }
 #tool .jb-titlebar .tg-title { text-transform: none; letter-spacing: 0; }
+/* No title across the top of a page at full size (the owner, 2026-11-29): the name stays for screen readers, ✕ floats
+   in the corner. */
+body.wide #tool > h2 { justify-content: flex-end; min-height: 28px; margin: -6px 0 4px; } /* just the ✕, on its own slim row (floating, it covered buttons) */
+#tool > h2 .tool-title, body.wide #projects .pj-head h2 { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* ---------- Leads (the owner, 2026-11-29): its own slim column, and Lead gen ---------- */
+.ct-layout.ld-layout { grid-template-columns: 176px minmax(0, 1fr); gap: 18px; }
+.ld-rail { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; align-self: start; padding: 8px; border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .7), rgba(255, 255, 255, 0) 120px), linear-gradient(180deg, rgba(124, 92, 240, .1), rgba(124, 92, 240, .04));
+  border: 1px solid rgba(124, 92, 240, .16); box-shadow: inset 0 1px 0 #fff, 0 10px 24px -20px rgba(80, 50, 200, .45); }
+.ld-item { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 6px 9px; border: 0; border-radius: 10px; background: none; color: var(--text); font-size: 13.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.ld-item:hover { background: rgba(255, 255, 255, .75); }
+.ld-item.on { background: #fff; color: var(--accent); box-shadow: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 6px 14px -8px rgba(80, 50, 200, .45); }
+.ld-ic { flex: none; width: 20px; text-align: center; font-size: 15px; }
+.ld-l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ld-c { flex: none; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgba(124, 92, 240, .1); color: var(--muted); font-size: 11px; font-weight: 600; text-align: center; }
+.ld-item.on .ld-c { background: color-mix(in srgb, var(--accent) 14%, #fff); color: var(--accent); }
+.ld-sec { display: flex; align-items: center; justify-content: space-between; margin: 10px 4px 2px 9px; color: var(--muted); font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.ld-add { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 8px; background: none; color: var(--accent); font-size: 18px; line-height: 1; cursor: pointer; }
+.ld-add:hover { background: #fff; }
+.ld-row { position: relative; display: flex; align-items: center; }
+.ld-more { position: absolute; right: 4px; display: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.ld-row:hover .ld-more, .ld-row .ld-item.on + .ld-more { display: grid; place-items: center; }
+.ld-row:hover .ld-c { visibility: hidden; }
+.ld-foot { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(124, 92, 240, .15); }
+.ld-gen-btn .ld-ic { filter: drop-shadow(0 2px 3px rgba(124, 92, 240, .45)); }
+.ld-chips { flex-direction: row; overflow-x: auto; scrollbar-width: none; position: static; padding: 6px; margin-bottom: 10px; }
+.ld-chips::-webkit-scrollbar { display: none; }
+.ld-chips .ld-item, .ld-chips .ld-row { flex: none; width: auto; }
+.ld-chips .ld-sec { margin: 0 2px 0 8px; }
+.ld-chips .ld-sec span { display: none; }
+.ld-chips .ld-foot { margin: 0 0 0 4px; padding: 0 0 0 6px; border-top: 0; border-left: 1px solid rgba(124, 92, 240, .15); }
+body:not(.wide) .ld-item { min-height: 40px; }
+/* Lead gen */
+.ld-gen { display: flex; flex-direction: column; gap: 14px; max-width: 1100px; }
+.ld-gen-head h3 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
+.ld-gen-head p { margin: 4px 0 0; color: var(--muted); }
+.ld-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ld-stat { padding: 14px 16px; border-radius: 16px; background: linear-gradient(180deg, #fff, #faf9ff); border: 1px solid rgba(110, 90, 220, .14); box-shadow: inset 0 1px 0 #fff, 0 10px 20px -14px rgba(60, 40, 170, .4); }
+.ld-stat b { display: block; font-size: 26px; letter-spacing: -.02em; }
+.ld-stat small { color: var(--muted); }
+.ld-stat.ld-rate b { color: var(--accent); }
+.ld-card { padding: 14px 16px; border-radius: 18px; background: linear-gradient(180deg, rgba(255, 255, 255, .7), rgba(255, 255, 255, 0) 90px), linear-gradient(180deg, rgba(124, 92, 240, .08), rgba(124, 92, 240, .03)); border: 1px solid rgba(124, 92, 240, .16); }
+.ld-card-h { margin-bottom: 10px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.ld-src { display: flex; flex-direction: column; gap: 4px; }
+.ld-src-row { display: grid; grid-template-columns: minmax(0, 2fr) 70px 70px minmax(110px, 1.2fr) 90px; align-items: center; gap: 10px; padding: 9px 12px; border: 0; border-radius: 12px; background: #fff; color: var(--text); font: inherit; text-align: left; box-shadow: 0 6px 14px -12px rgba(60, 40, 170, .4); cursor: pointer; }
+.ld-src-row:hover { box-shadow: 0 8px 18px -10px rgba(60, 40, 170, .5); }
+.ld-src-h { background: none; box-shadow: none; cursor: default; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+.ld-s { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ld-bar { display: inline-block; width: 60px; height: 7px; margin-right: 8px; border-radius: 999px; vertical-align: middle; background: linear-gradient(90deg, var(--accent) var(--w), rgba(124, 92, 240, .14) var(--w)); }
+.ld-ways { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.ld-way { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 10px 12px; align-items: start; padding: 14px; border-radius: 16px; background: #fff; border: 1px solid rgba(110, 90, 220, .12); box-shadow: 0 8px 18px -14px rgba(60, 40, 170, .4); }
+.ld-way-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; font-size: 20px; background: linear-gradient(150deg, #fff, rgba(124, 92, 240, .14)); box-shadow: inset 0 1px 0 #fff, 0 4px 10px -6px rgba(80, 50, 200, .5); }
+.ld-way-t b { display: block; }
+.ld-way-t small { color: var(--muted); }
+.ld-way .btn { grid-column: 2; justify-self: start; }
+.ld-way.on .ld-way-ic { background: linear-gradient(150deg, #e9fbe9, #c9f0cf); }
+body:not(.wide) .ld-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+body:not(.wide) .ld-src-row { grid-template-columns: minmax(0, 1fr) 50px 50px; }
+body:not(.wide) .ld-src-row > :nth-child(n+4) { display: none; }
+
+.ld-gen-lede { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+body:not(.wide) #tool > h2 { justify-content: flex-end; margin-bottom: 6px; }

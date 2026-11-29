@@ -6598,7 +6598,7 @@ async function tellCustomer(ws, rec, c, { tag, subject, heading, lines, button, 
     emailed = await (MAIL_THROW ? Promise.reject(new Error('Test: the email provider failed')) : mailer.customerEmail(c.email, { team: ws.name, replyTo, subject, heading, lines, button, tag }))
       .then(() => true, (e) => { console.error('Customer email failed:', e.message); failed = e.message || 'The email provider failed'; return false; });
   }
-  if (emailed) PJ.recordActivity(rec.id, { kind: 'email', what, note: `Emailed ${c.email}`, by });
+  if (emailed && rec) PJ.recordActivity(rec.id, { kind: 'email', what, note: `Emailed ${c.email}`, by }); // an invoice with no job has no record
   let texted = false;
   if (textable(c)) texted = await TW.sendText(ws.id, c, text, by, { recordId: rec?.id, what }).then(() => { if (rec) PJ.recordActivity(rec.id, { kind: 'text', what, note: `Texted ${c.phone}`, by }); return true; }, (e) => { console.error('Customer text failed:', e.message); failed ||= e.message || 'The text failed'; return false; });
   return { emailed, texted, blocked, failed, email: emailable(c) ? c.email : null, dne: !!c && noContact(c), sms: !texted && c && !noContact(c) && c.phone ? smsOf(c, text) : null };
@@ -13775,8 +13775,46 @@ const JF = jobFlowsModule({ services: { jobParts: (ws, ids) => SV.jobParts(ws, i
   geocode: (addr) => (routesOn() ? geocodeOnce(addr, 5000) : Promise.resolve(undefined)), mapsOn: () => routesOn(),
   presetsOf: (wsId) => presetsOf(wsId), templateFor: (ws, auth, id) => { const t = db.templates[id]; return t && t.wsId === ws.id && seesTemplate(t, auth.memberId) ? t : null; },
   campaignFromSnapshot: (...a) => campaignFromSnapshot(...a), stockMove: (...a) => STOCK.move(...a) });
-const DT = docTemplatesModule({ quoteDataFor: (ws, recId) => PJ.quoteDataFor(ws, recId), quotePdfFor: (res, ws, recId) => PJ.quotePdfFor(res, ws, recId), mayQuotes: (ws, auth) => mayDo(ws.id, auth.memberId, 'quotes'), db, save, rid, readJson, send, isAdmin, broadcast, imageType, logoPath, logoUrl, brandOf, docsOf, fsp });
-const INV = invoicesModule({ sheetOf: (ws, data) => DT.sheet(ws, 'invoice', data), pdfOf: (ws, data) => DT.pdf(ws, 'invoice', data), sendPdf: DT.sendPdf, mayInvoice: (ws, auth) => isAdmin(auth) || mayDo(ws.id, auth.memberId, 'invoices'), clockMinutes: (recId) => TC.jobMinutes(recId), docsOf, bizHtml, onInvoice: (inv) => { JF.invoiceNews(inv); stepsSoon(inv.wsId); }, flowDueDays: (rec) => JF.dueDaysFor(rec), bindInvoice: (rec, inv, stepId) => JF.bindInvoice(rec, inv, stepId), proofUrl: (ws) => pagesProof(ws), stockCost: (recId) => STOCK.stockCost(recId), jobMoney: (recId) => jobMoney(recId), notifyAdmins: (...a) => notifyAdmins(...a), jobBack: (rec) => jobBack(rec), onPaymentGone: (...a) => QB.paymentGone(...a), db, save, broadcast, rid, hold, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall: stripe.callWith, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, publicUrl: PUBLIC_URL, emit: (...a) => { PJ.emit(...a); QB.soon(a[0]); try { eventFromHook(a[0], a[1], a[2], a[3]); } catch (e) { alarm('An automation event failed to build', e); } },
+// An invoice's customer, for emailing it or a reminder from the invoice builder: its contact, its job's customer, or
+// the name, email and phone it was made out to.
+function invCustomer(inv) {
+  const rec = db.records[inv.recordId];
+  const c = (inv.to?.contactId && db.contacts?.[inv.to.contactId]) || (rec && jobCustomer(rec)) || null;
+  if (c) return c;
+  return inv.to?.email || inv.to?.phone ? { wsId: inv.wsId, name: inv.to.name || '', email: inv.to.email || '', phone: inv.to.phone || '' } : null;
+}
+// The invoice, or a reminder about it: overdue says "was due", else "is due".
+function invMsg(ws, inv, kind) {
+  const rec = db.records[inv.recordId] || null;
+  const c = invCustomer(inv);
+  const url = INV.publicInvoice(inv).url;
+  const tot = INV.totals(inv);
+  if (kind !== 'reminder') return { c, rec, msg: flowMsg.invoice(ws, rec, c, inv, url, tot.total) };
+  const msg = flowMsg.payReminder(ws, rec, c, inv, url, tot.balance);
+  if (inv.due && inv.due >= dayIn(tzOf(ws))) {
+    msg.lines = [`Hi ${firstName(c)},`, `This is a reminder that invoice ${inv.number} from ${ws.name} for ${money$(tot.balance)} is due ${longDay(inv.due)}.`, 'If you’ve already paid, thank you, and please ignore this.'];
+    msg.text = `Hi ${firstName(c)}, a reminder from ${ws.name}: invoice ${inv.number} for ${money$(tot.balance)} is due ${longDay(inv.due)}. ${url}`;
+  }
+  return { c, rec, msg };
+}
+async function invEmail(ws, auth, inv, kind, confirm) {
+  const { c, rec, msg } = invMsg(ws, inv, kind);
+  const why = flowReach(c);
+  if (why) return { status: 400, body: { error: why === 'No client on the job' ? 'This invoice has no customer email or phone to send to.' : why } };
+  const gate = sendGate(ws, auth, 'invoice-' + kind, inv.id, custPreview(c, msg, { admin: isAdmin(auth) }), custDigest(c, msg), confirm);
+  if (gate) return gate;
+  return { status: 200, body: await tellCustomer(ws, rec, c, { ...msg, by: auth.member }) };
+}
+// The reminders a team turned on for an invoice (its builder): that setting is their OK, as a Job Flow step's is.
+async function invRemind(ws, inv) {
+  if (!ws) return { error: 'No team' };
+  const { c, rec, msg } = invMsg(ws, inv, 'reminder');
+  const why = flowReach(c);
+  if (why) return { error: why };
+  return tellCustomer(ws, rec, c, { ...msg, by: 'Kloomie' });
+}
+const DT = docTemplatesModule({ invoiceDataFor: (ws, id) => { const inv = db.invoices[id]; return inv && inv.wsId === ws.id ? INV.docOf(inv) : null; }, mayInvoices: (ws, auth) => mayDo(ws.id, auth.memberId, 'invoices'), quoteDataFor: (ws, recId) => PJ.quoteDataFor(ws, recId), quotePdfFor: (res, ws, recId) => PJ.quotePdfFor(res, ws, recId), mayQuotes: (ws, auth) => mayDo(ws.id, auth.memberId, 'quotes'), db, save, rid, readJson, send, isAdmin, broadcast, imageType, logoPath, logoUrl, brandOf, docsOf, fsp });
+const INV = invoicesModule({ emailIt: (...a) => invEmail(...a), remindSend: (...a) => invRemind(...a), sheetOf: (ws, data) => DT.sheet(ws, 'invoice', data), pdfOf: (ws, data) => DT.pdf(ws, 'invoice', data), sendPdf: DT.sendPdf, mayInvoice: (ws, auth) => isAdmin(auth) || mayDo(ws.id, auth.memberId, 'invoices'), clockMinutes: (recId) => TC.jobMinutes(recId), docsOf, bizHtml, onInvoice: (inv) => { JF.invoiceNews(inv); stepsSoon(inv.wsId); }, flowDueDays: (rec) => JF.dueDaysFor(rec), bindInvoice: (rec, inv, stepId) => JF.bindInvoice(rec, inv, stepId), proofUrl: (ws) => pagesProof(ws), stockCost: (recId) => STOCK.stockCost(recId), jobMoney: (recId) => jobMoney(recId), notifyAdmins: (...a) => notifyAdmins(...a), jobBack: (rec) => jobBack(rec), onPaymentGone: (...a) => QB.paymentGone(...a), db, save, broadcast, rid, hold, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall: stripe.callWith, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, publicUrl: PUBLIC_URL, emit: (...a) => { PJ.emit(...a); QB.soon(a[0]); try { eventFromHook(a[0], a[1], a[2], a[3]); } catch (e) { alarm('An automation event failed to build', e); } },
   // A payment is money in on the business's Finance, under the team's owner.
   addMoney: (ws, { amount, day, note, invoiceId = null }) => {
     const owner = ws.members.find((m) => m.role === 'owner') || ws.members[0];

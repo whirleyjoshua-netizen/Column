@@ -38,7 +38,7 @@ Categories (fixed; the test refuses others):
 | File | Sender | Calls | Covered by | Where |
 | --- | --- | --- | --- | --- |
 | `server/index.js` | `mailer.customerEmail(` | 3 | ticket, auto step, team switch, approval, own action | tellCustomer (every customer message below); SIGNOFF_MAIL (sign links, signed copies); agentEmail (Kloomie's address when no mailbox) |
-| `server/index.js` | `tellCustomer(` | 4 | ticket, auto step, team switch | flowTell (Job Flows); onMyWay; remindVisit and askReview (the ticketed routes, and the team switches' daily run) |
+| `server/index.js` | `tellCustomer(` | 6 | ticket, auto step, team switch | flowTell (Job Flows); onMyWay; remindVisit and askReview (the ticketed routes, and the team switches' daily run); invEmail (POST /invoices/:id/email, the invoice builder's Email it / Email a reminder: ticket) and invRemind (an invoice's own reminders, turned on in its builder: team switch) |
 | `server/index.js` | `flowTell(` | 1 | auto step, ticket | handed to Job Flows (the calls in jobflows.js) |
 | `server/index.js` | `twilioText(` | 1 | ticket | On my way by text from the team's number |
 | `server/index.js` | `sendText(` | 2 | ticket, auto step, team switch | twilioText; tellCustomer's text |

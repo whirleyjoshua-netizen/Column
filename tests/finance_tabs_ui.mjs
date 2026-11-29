@@ -87,15 +87,18 @@ try {
   await A.ev(`document.querySelector('#tool [data-act=new-invoice]').click(); true`);
   await A.until(`[...document.querySelectorAll('#sheet .pj-pick-row')].some((b) => /Ann Olsen/.test(b.textContent))`, 8000);
   await A.ev(`[...document.querySelectorAll('#sheet .pj-pick-row')].find((b) => /Ann Olsen/.test(b.textContent)).click(); true`);
-  await A.until(`!!document.querySelector('#sheet .ni-desc')`);
-  await A.ev(`(() => { const s = document.querySelector('#sheet'); s.querySelector('.ni-title').value = 'Service call'; s.querySelector('.ni-desc').value = 'Service call'; s.querySelector('.ni-price').value = '95'; [...s.querySelectorAll('.btns button')].find((b) => b.textContent === 'Save draft').click(); return true; })()`);
+  // It opens in the invoice builder: a title and a line typed in.
+  ok(await A.until(`!!document.querySelector('#tool .ib [data-ib=title]')`, 8000), 'the new invoice opens in the invoice builder');
+  await A.ev(`(() => { const i = document.querySelector('#tool .ib [data-ib=title]'); i.value = 'Service call'; i.dispatchEvent(new Event('change')); return true; })()`);
+  await sleep(400);
+  await A.ev(`document.querySelector('#tool [data-act=ib-add-line]').click(); true`);
+  await A.until(`!!document.querySelector('#tool .ib tbody tr:last-child .desc')`);
+  await A.ev(`(() => { const tr = document.querySelector('#tool .ib tbody tr:last-child'); const d = tr.querySelector('.desc'); d.value = 'Service call'; d.dispatchEvent(new Event('input')); const p = tr.querySelector('.price'); p.value = '95'; p.dispatchEvent(new Event('input')); return true; })()`);
   let invs = [];
-  for (let i = 0; i < 30 && !invs.some((x) => x.title === 'Service call'); i++) { await sleep(200); invs = await api('GET', '/invoices'); }
+  for (let i = 0; i < 30 && !invs.some((x) => x.title === 'Service call' && x.total === 9500); i++) { await sleep(200); invs = await api('GET', '/invoices'); }
   const inv = invs.find((x) => x.title === 'Service call');
   ok(inv && inv.total === 9500 && !inv.recordId && inv.to?.name === 'Ann Olsen', 'it makes a $95 draft for Ann, with no job');
-  // + New quote: the job, open on its Quote tab.
-  await A.ev(`(document.querySelector('#sheet [aria-label=Close], #sheet .sheet-x')?.click(), true)`);
-  await A.cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  // + New quote.
   await toMoney('quotes');
   ok(await A.until(`!!document.querySelector('#tool [data-act=new-quote]')`, 8000), 'Money → Quotes has + New quote');
   await A.ev(`document.querySelector('#tool [data-act=new-quote]').click(); true`);

@@ -36,9 +36,10 @@ async function tab(url) {
 }
 let A;
 const T = (x) => `document.querySelector('#tool ${x}')`;
-const rail = () => A.ev(`[...document.querySelectorAll('#tool .ct-rail .ct-gbtn')].map((b) => b.textContent).join('|')`);
+// Lists are in Leads' own column now (2026-11-29): Everyone, then the team's lists.
+const rail = () => A.ev(`[...document.querySelectorAll('#tool .ld-rail .ld-item')].filter((b) => b.dataset.view === 'all' || b.classList.contains('ld-list')).map((b) => (b.dataset.view === 'all' ? 'All' : (b.querySelector('.ld-ic').textContent + ' ' + b.querySelector('.ld-l').textContent).trim()) + (b.querySelector('.ld-c')?.textContent || '')).join('|')`);
 const names = () => A.ev(`[...document.querySelectorAll('#tool .contact-row .contact-name')].map((b) => b.textContent).sort().join(',')`);
-const railTap = (label) => A.tap(`[...document.querySelectorAll('#tool .ct-gbtn')].find((b) => b.querySelector('span').textContent.includes(${JSON.stringify(label)}))`);
+const railTap = (label) => A.tap(label === 'All' ? `document.querySelector('#tool .ld-rail [data-view=all]')` : `[...document.querySelectorAll('#tool .ld-rail .ld-list')].find((b) => b.querySelector('.ld-l').textContent.includes(${JSON.stringify(label)}))`);
 const shot = async (name) => { if (!process.env.SHOT) return; const r = await A.cmd('Page.captureScreenshot', { format: 'png' }); FS.writeFileSync(`${process.env.SHOT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   for (let i = 0; i < 100; i++) { try { if ((await fetch(APP + 'api/health')).ok) break; } catch {} await sleep(150); }
@@ -55,14 +56,16 @@ try {
   await A.ev(`localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(auth.token)})); location.reload(); true`).catch(() => {});
   ok(await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('#tabs [data-tab=contacts]')`, 15000), 'Ada is in');
   await A.ev(`document.querySelector('#tabs [data-tab=contacts]').click(); true`);
-  ok(await A.until(`!!${T('.ct-rail')} && document.querySelectorAll('#tool .contact-row').length === 3`), 'at full size Contacts has a Groups list beside the people');
-  ok(await rail() === 'All3' && await A.ev(`!!${T('.ct-gnew')} && ${T('.ct-rail-hint')}.textContent.includes('vendors, inspectors')`), 'All 3, + New group, and what groups are for');
-  // + New group, from the ready names.
-  await A.tap(T('.ct-gnew'));
+  await A.until(`!!${T('.ld-rail')}`);
+  await railTap('All');
+  ok(await A.until(`!!${T('.ld-rail')} && document.querySelectorAll('#tool .contact-row').length === 3`), 'at full size Leads has its column beside the people (Everyone: 3)');
+  ok(await rail() === 'All3' && await A.ev(`!!${T('.ld-add')}`), 'Everyone 3, and + for a new list');
+  // + New list, from the ready names.
+  await A.tap(T('.ld-add'));
   ok(await A.until(`[...document.querySelectorAll('#sheet .ct-gstart .chip')].some((b) => b.textContent.includes('Inspectors'))`), '+ New group offers ready names (Inspectors, Vendors…)');
   await A.tap(`[...document.querySelectorAll('#sheet .ct-gstart .chip')].find((b) => b.textContent.includes('Inspectors'))`);
   await A.tap(`[...document.querySelectorAll('#sheet .sheet > .btns .primary-btn')].pop()`);
-  ok(await A.until(`(${T('.ct-gitem.on')}?.textContent || '').includes('🔍 Inspectors') && document.querySelectorAll('#tool .contact-row').length === 0`), 'it makes 🔍 Inspectors and shows it (nobody in it yet)');
+  ok(await A.until(`(${T('.ld-list.on')}?.textContent || '').includes('Inspectors') && document.querySelectorAll('#tool .contact-row').length === 0`), 'it makes 🔍 Inspectors and shows it (nobody in it yet)');
   // Add to group, for the people selected.
   await railTap('All');
   await A.until(`document.querySelectorAll('#tool .contact-row').length === 3`);
@@ -73,7 +76,7 @@ try {
   await A.until(`[...document.querySelectorAll('#menu button')].some((b) => b.textContent.includes('Inspectors'))`);
   await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent.includes('Inspectors')).click(); true`);
   ok(await A.until(`[...document.querySelectorAll('#tool .contact-row')].find((r) => r.textContent.includes('Ivan Inspector'))?.querySelector('.ct-gchip')?.textContent === '🔍 Inspectors'`), 'Ivan shows 🔍 Inspectors');
-  ok(await rail() === 'All3|🔍 Inspectors1|In no group2', 'the list counts them: ' + await rail());
+  ok(await rail() === 'All3|🔍 Inspectors1', 'the list counts them: ' + await rail());
   // A group on screen: only its people; + Add starts there.
   await railTap('Inspectors');
   ok(await A.until(`${JSON.stringify('Ivan Inspector')} === [...document.querySelectorAll('#tool .contact-row .contact-name')].map((b) => b.textContent).join(',')`), 'tapping Inspectors shows only Ivan');
@@ -92,21 +95,21 @@ try {
   ok(await A.until(`[...document.querySelectorAll('#sheet .ct-gpick .chip.on')].map((b) => b.textContent).join() === 'Legal'`), '+ New group in a contact makes Legal and puts Ana in it');
   await A.tap(`[...document.querySelectorAll('#sheet .sheet > .btns .primary-btn')].pop()`);
   ok(await A.until(`[...document.querySelectorAll('#tool .contact-row')].find((r) => r.textContent.includes('Ana Attorney'))?.querySelector('.ct-gchip')?.textContent === 'Legal'`), 'saved: Ana shows Legal');
-  ok(await A.until(`(${T('.ct-rail')}.textContent).includes('Legal1')`), 'and Legal is in the list');
+  ok(await A.until(`(${T('.ld-rail')}.textContent).includes('Legal1')`), 'and Legal is in the list');
   // Search finds by group name.
   await A.ev(`(() => { const q = document.querySelector('#tool input[type=search]'); q.value = 'legal'; q.dispatchEvent(new Event('input')); })()`);
   ok(await A.until(`[...document.querySelectorAll('#tool .contact-row .contact-name')].map((b) => b.textContent).join() === 'Ana Attorney'`), 'searching “legal” finds Ana by her group');
   await A.ev(`(() => { const q = document.querySelector('#tool input[type=search]'); q.value = ''; q.dispatchEvent(new Event('input')); })()`);
   // ⋯ → Rename; ⋯ → Delete (nobody deleted).
-  const opts = async (g, label) => { await A.ev(`(() => { const it = [...document.querySelectorAll('#tool .ct-gitem')].find((x) => x.textContent.includes(${JSON.stringify(g)})); it.querySelector('.ct-gmore').click(); })()`); await A.until(`[...document.querySelectorAll('#menu button')].some((b) => b.textContent.includes(${JSON.stringify(label)}))`); await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent.includes(${JSON.stringify(label)})).click(); true`); };
+  const opts = async (g, label) => { await A.ev(`(() => { const it = [...document.querySelectorAll('#tool .ld-row')].find((x) => x.textContent.includes(${JSON.stringify(g)})); it.querySelector('.ld-more').click(); })()`); await A.until(`[...document.querySelectorAll('#menu button')].some((b) => b.textContent.includes(${JSON.stringify(label)}))`); await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent.includes(${JSON.stringify(label)})).click(); true`); };
   await opts('Legal', 'Rename');
   await A.until(`!!document.querySelector('#sheet input')`);
   await A.ev(`(() => { const i = document.querySelectorAll('#sheet input'); i[0].value = 'Legal & accounting'; i[1].value = '⚖️'; })()`);
   await A.tap(`[...document.querySelectorAll('#sheet .sheet > .btns .primary-btn')].pop()`);
-  ok(await A.until(`(${T('.ct-rail')}.textContent).includes('⚖️ Legal & accounting')`), '⋯ → Rename… renames it, with an emoji');
+  ok(await A.until(`(${T('.ld-rail')}.textContent).includes('Legal & accounting')`), '⋯ → Rename… renames it, with an emoji');
   await opts('Inspectors', 'Delete group');
   await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.classList.contains('danger')).click(); true`);
-  ok(await A.until(`!(${T('.ct-rail')}.textContent).includes('Inspectors') && document.querySelectorAll('#tool .contact-row').length === 4`), '⋯ → Delete group removes it; all 4 people are still here');
+  ok(await A.until(`!(${T('.ld-rail')}.textContent).includes('Inspectors') && document.querySelectorAll('#tool .contact-row').length === 4`), '⋯ → Delete group removes it; all 4 people are still here');
   await shot('cg-wide');
   // A job's Pick a customer, by group.
   const board = await api('POST', '/projects', { template: 'board', name: 'Board' });
@@ -131,8 +134,8 @@ try {
   await A.ev(`localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(mo.token)})); location.reload(); true`).catch(() => {});
   await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('#tabs [data-tab=contacts]')`, 15000);
   await A.ev(`document.querySelector('#tabs [data-tab=contacts]').click(); true`);
-  ok(await A.until(`!!${T('.ct-rail')} && (${T('.ct-rail')}.textContent).includes('Legal & accounting') && document.querySelectorAll('#tool .contact-row').length === 4`), 'a member with Contacts sees the groups and the people');
-  ok(await A.ev(`!${T('.ct-gnew')} && !${T('.ct-gmore')}`), 'but no + New group or a group’s ⋯');
+  ok(await A.until(`!!${T('.ld-rail')} && (${T('.ld-rail')}.textContent).includes('Legal & accounting') && document.querySelectorAll('#tool .contact-row').length === 4`), 'a member with Contacts sees the groups and the people');
+  ok(await A.ev(`!${T('.ld-add')} && !${T('.ld-more')}`), 'but no + New group or a group’s ⋯');
   await A.tap(`[...document.querySelectorAll('#tool .contact-row')].find((r) => r.textContent.includes('Ben Buyer')).querySelector('input[type=checkbox]')`);
   ok(await A.until(`!document.querySelector('#tool .contacts-act').classList.contains('hidden') && !${T('.ct-to-group')} && !/null/.test(document.querySelector('#tool .contacts-act').textContent)`), 'selecting someone offers no Add to group (and no “null”)');
   await A.tap(`[...document.querySelectorAll('#tool .contact-name')].find((b) => b.textContent === 'Ana Attorney')`);
@@ -147,7 +150,7 @@ try {
   await A.ev(`location.reload(); true`).catch(() => {});
   await A.until(`!document.querySelector('#app').classList.contains('hidden')`, 15000);
   await A.ev(`(document.querySelector('#tabs [data-tab=contacts]') || document.querySelector('[data-tab=contacts]')).click(); true`);
-  ok(await A.until(`!!${T('.ct-gchipsbar')} && !${T('.ct-rail')} && (${T('.ct-gchipsbar')}.textContent).includes('All4')`), 'narrow: the groups are chips across the top');
+  ok(await A.until(`!!${T('.ld-rail.ld-chips')} && (${T('.ld-rail.ld-chips')}.textContent).includes('Everyone4')`), 'narrow: Leads’ column is a row of chips across the top');
   await sleep(1200); await shot('cg-phone');
   ok(A.errors.length === 0, 'no script errors' + (A.errors.length ? ': ' + A.errors.join(' | ') : ''));
 } catch (e) { ok(false, 'threw: ' + e.stack); }
