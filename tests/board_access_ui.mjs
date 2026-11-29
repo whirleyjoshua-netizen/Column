@@ -91,7 +91,9 @@ try {
   ok(await A.until(`!document.querySelector('#projects').classList.contains('hidden') && document.querySelector('#projects')?.textContent.includes('HVAC jobs') && !document.querySelector('#projects .pj-grid')`, 8000), 'Sam’s Boards opens on HVAC jobs');
   await shot('3-sam-start');
   // Back to the list of boards: only his.
-  await A.tap(`document.querySelector('#projects .pj-head .icon-btn, #projects .pj-top button')`);
+  const tabs = await A.ev(`[...document.querySelectorAll('#projects .bt-tab .bt-name')].map((b) => b.textContent).join('|')`);
+  ok(tabs.includes('HVAC jobs') && !tabs.includes('Roofing'), `his board tabs have HVAC jobs, not Roofing (${tabs})`);
+  await A.tap(`document.querySelector('#projects .bt-all')`);
   await A.until(`!!document.querySelector('#projects .pj-card')`, 6000);
   const names = await A.ev(`[...document.querySelectorAll('#projects .pj-card b')].map((b) => b.textContent).join('|')`);
   await shot('4-sam-boards');

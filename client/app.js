@@ -16884,7 +16884,8 @@
   const BT = { chain: null, defaulted: false };
   const pjKind = (p) => p?.kind || (p?.types?.some((t) => t.key === 'jobs' || String(t.key || '').startsWith('trade_')) ? 'job' : 'project');
   const btState = () => (S.me ||= {}, S.me.boardTabs ||= { tabs: [], active: null });
-  const btTabs = () => btState().tabs.filter((id) => projById(id) && !isProfileP(projById(id)));
+  // Only boards in this person's workspace (board access, BOARD-ACCESS.md) stay as tabs.
+  const btTabs = () => btState().tabs.filter((id) => projById(id) && !isProfileP(projById(id)) && boardAllowed(projById(id)));
   const btActive = () => (btTabs().includes(btState().active) ? btState().active : btTabs()[0] || null);
   // Saved straight away, one after another, so a reload right after closing a tab keeps it closed.
   function btSave() {
