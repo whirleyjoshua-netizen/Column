@@ -710,6 +710,8 @@
     } else if (msg.type === 'msg-templates') {
       TPL.list = null;
       if (toolShown('templates')) renderTool();
+    } else if (msg.type === 'forms') {
+      loadForms();
     } else if (msg.type === 'doc-templates') {
       DT.list = null;
       TPL.docs = null;
@@ -1136,6 +1138,7 @@
     S.money = st.money || [];
     S.budgets = st.budgets || [];
     S.projects = st.projects || [];
+    loadForms();
     api('GET', '/meetings').then((x) => { S.meetings = x; renderRec(); }).catch(() => {});
     api('GET', '/plans').then((x) => { S.plans = x; renderTool(); }).catch(() => {});
     loadMap();
@@ -1355,14 +1358,15 @@
     const sec = h('section', { class: 'billing-sec' }, h('h3', {}, 'Billing'));
     if (b.state === 'free') return null;
     const n = S.workspace.members.length;
+    const paid = b.paid ?? n; // people paused aren't paid for
     const each = money0(b.price);
     const line = { trial: `Free trial · ${b.daysLeft} day${b.daysLeft === 1 ? '' : 's'} left`, trial_over: 'The free trial has ended', ended: 'The subscription has ended', active: `Subscribed · ${b.seats} ${b.seats === 1 ? 'person' : 'people'}`, past_due: 'Subscribed · the last payment didn’t go through' }[b.state] || '';
     const when = b.cancelAt ? `Ends ${new Date(b.cancelAt).toLocaleDateString()}` : b.periodEnd ? `Renews ${new Date(b.periodEnd).toLocaleDateString()}` : '';
-    sec.append(h('div', { class: 'srow' }, h('span', {}, line, h('small', {}, [`${each} per person a month · ${n} on the team now`, when].filter(Boolean).join(' · ')))));
+    sec.append(h('div', { class: 'srow' }, h('span', {}, line, h('small', {}, [`${each} per person a month · ${n} on the team now`, paid < n && `${n - paid} paused, not charged`, when].filter(Boolean).join(' · ')))));
     if (!amOwner()) sec.append(h('p', { class: 'day-hint' }, 'Team owners manage billing.'));
     else if (b.state === 'active' || b.state === 'past_due') sec.append(h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => billingGo('portal') }, 'Manage billing')),
-      h('p', { class: 'day-hint' }, 'Change the card, see invoices, or cancel, on Stripe. People who join or leave change the seats; you’re charged or credited for the difference.'));
-    else sec.append(h('div', { class: 'btns' }, h('button', { class: 'btn primary-btn', onclick: () => billingGo('checkout') }, `Subscribe · ${money0(b.price * Math.max(1, n))} a month`)),
+      h('p', { class: 'day-hint' }, 'Change the card, see invoices, or cancel, on Stripe. People who join, leave, are paused or come back change the seats; you’re charged or credited for the difference.'));
+    else sec.append(h('div', { class: 'btns' }, h('button', { class: 'btn primary-btn', onclick: () => billingGo('checkout') }, `Subscribe · ${money0(b.price * Math.max(1, paid))} a month`)),
       h('p', { class: 'day-hint' }, 'You pay on Stripe’s secure page; Kloomie never sees your card. Cancel any time.'));
     return sec;
   }
@@ -1721,7 +1725,7 @@
       if (feedPeople(it, v).length) a.append(btn(I.share, 'Ask someone in this feed to sign', () => askToSign(signTarget(it), it, v), 'ask-btn'));
     }
     if (docable(it)) a.append(btn(I.copy, 'Make it a doc', () => makeItDoc(it)));
-    if (it.type === 'message' && isMine(it)) a.append(btn(I.edit, 'Edit', (b) => editMessage(b.closest('.msg'), it)));
+    if (it.type === 'message' && isMine(it) && !it.form) a.append(btn(I.edit, 'Edit', (b) => editMessage(b.closest('.msg'), it)));
     if (it.type !== 'message' || isMine(it) || amAdmin()) {
       a.append(btn(I.trash, it.type === 'message' ? 'Delete message' : it.type === 'text' ? 'Move to trash' : 'Delete everywhere', (b) => (it.type === 'text' ? docTrash(it) : confirmClick(b, () => api('DELETE', '/items/' + it.id).catch((e) => toast(e.message))))));
     }
@@ -1942,12 +1946,15 @@
       { cmd: 'email', hint: 'Open Email', on: toolOn('email') && mayEmail(), off: toolOn('email') ? 'Your team’s owners haven’t turned on email for members.' : off('Email'), run: () => openTool('email') },
       { cmd: 'folders', hint: 'Open Folders', on: toolOn('folders'), off: off('Folders'), run: () => openTool('folders') },
       stack ? { cmd: 'request', hint: 'Ask someone to send files into this stack', run: () => requestSheet(stack) } : null,
+      { cmd: 'forms', also: ['form'], hint: amAdmin() ? 'The team’s forms: make one, change one, see answers' : 'The team’s forms', run: () => formsOpen(view) },
+      // The team's own forms (Settings → Forms): each opens to be filled in, with any words typed after it in its first field.
+      ...(FM.list || []).map((f) => ({ cmd: f.cmd, hint: `${f.icon} ${f.name}`, form: true, on: f.who !== 'admins' || amAdmin(), off: `Only owners and admins can send /${f.cmd}.`, run: (t) => formSendSheet(f, view, t) })),
     ].filter(Boolean).map((c) => ({ on: true, ...c }));
   }
   const findSlash = (view, w) => slashCommands(view).find((c) => c.cmd === w || c.also?.includes(w));
   // True when the text was a command (run, or refused because its tool is off).
   function runSlash(view, text, clear) {
-    const m = text.trim().match(/^\/([a-z]+)(?:\s+([\s\S]*))?$/i);
+    const m = text.trim().match(/^\/([a-z][a-z0-9]*)(?:\s+([\s\S]*))?$/i);
     const c = m && findSlash(view, m[1].toLowerCase());
     if (!c) return false;
     if (!c.on) { toast(c.off); return true; }
@@ -1975,7 +1982,7 @@
       pop.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
     };
     ta.addEventListener('input', () => {
-      const m = ta.value.match(/^\/([a-z]*)$/i);
+      const m = ta.value.match(/^\/([a-z0-9]*)$/i);
       if (!m) return close();
       const q = m[1].toLowerCase();
       rows = slashCommands(view).filter((c) => c.on && [c.cmd, ...(c.also || [])].some((w) => w.startsWith(q)));
@@ -2020,12 +2027,182 @@
     return h('article', { class: 'msg' + (mine ? ' mine' : '') + (atMe ? ' at-me' : '') },
       h('div', { class: 'who', draggable: 'true', title: 'Drag into a pinned stack to keep it', ondragstart: (e) => { S.internalDrag = true; S.dragItem = { it, at: Date.now() }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', plainText(it.text)); }, ondragend: () => (S.internalDrag = false) }, `${mine ? 'You' : it.by} · ${it.device} · `, h('span', { 'data-ago': it.createdAt }, ago(it.createdAt)),
         it.editedAt ? h('span', { class: 'edited', title: 'Edited ' + new Date(it.editedAt).toLocaleString() }, ' · edited') : null),
-      text ? h('div', { class: 'bubble', html: mentionify(linkify(text)) }) : null,
+      it.form ? formCardEl(it) : text ? h('div', { class: 'bubble', html: mentionify(linkify(text)) }) : null,
       links.length ? h('div', { class: 'links' }, links.map(linkEl)) : null,
       reactsEl(it),
       threadEl(it, view),
       actionsEl(it, view)
     );
+  }
+
+  // ---------- forms in chat: the team's own /commands (docs/forms/PLAN.md) ----------
+  // Owners and admins make them (Settings → Forms); anyone sends one from the / list in a chat or a stack, and it's
+  // posted there as a card with its answers. What it does (check out, bring back, a task) is the tool's own request,
+  // run by the server as whoever sends it.
+  const FM = { list: null };
+  const FORM_TYPES = [['text', 'Short answer'], ['long', 'Long answer'], ['number', 'Number'], ['date', 'Date'], ['yesno', 'Yes or no'], ['choice', 'Pick one'], ['member', 'Teammate'], ['job', 'Job'], ['equipment', 'Equipment'], ['place', 'Inventory place']];
+  const FORM_DOES = [['save', 'Just save the answers'], ['checkout', 'Check out equipment'], ['return', 'Bring equipment back'], ['task', 'Make a task']];
+  // Ready-made starts for a new form; everything in them can be changed.
+  const FORM_STARTS = [
+    { name: 'Equipment checkout', cmd: 'checkout', icon: '🧰', action: { kind: 'checkout' }, fields: [{ label: 'Equipment', type: 'equipment', required: true }, { label: 'Who’s taking it', type: 'member', hint: 'Leave it empty for yourself' }, { label: 'Job', type: 'job' }, { label: 'Back by', type: 'date' }, { label: 'Condition', type: 'choice', options: ['Good', 'Worn', 'Damaged'] }, { label: 'Note', type: 'long' }] },
+    { name: 'Equipment return', cmd: 'checkin', icon: '📦', action: { kind: 'return' }, fields: [{ label: 'Equipment', type: 'equipment', required: true }, { label: 'Where it’s going', type: 'place', required: true }, { label: 'Condition', type: 'choice', options: ['Good', 'Needs cleaning', 'Damaged'], required: true }, { label: 'Note', type: 'long' }] },
+    { name: 'Daily job report', cmd: 'dailyreport', icon: '📝', action: { kind: 'save' }, fields: [{ label: 'Job', type: 'job', required: true }, { label: 'Crew on site', type: 'number' }, { label: 'What got done', type: 'long', required: true }, { label: 'Problems', type: 'long' }, { label: 'Done for good', type: 'yesno' }] },
+    { name: 'Fix request', cmd: 'fixit', icon: '🔧', action: { kind: 'task', text: 'Fix {What needs fixing}' }, fields: [{ label: 'What needs fixing', type: 'text', required: true }, { label: 'Who should fix it', type: 'member' }, { label: 'By', type: 'date' }, { label: 'Job', type: 'job' }] },
+  ];
+  const formDoes = (f) => (FORM_DOES.find((x) => x[0] === f.action?.kind) || FORM_DOES[0])[1];
+  function loadForms() {
+    return api('GET', '/forms').then((x) => {
+      FM.list = x.forms;
+      if (S.setTab === 'forms' && !$('#settings')?.classList.contains('hidden') && !$('#sheet:not(.hidden) .fm-edit')) renderSettings();
+    }).catch(() => {});
+  }
+  // A search box and the matches from the server (jobs the person can see, the team's equipment or places).
+  function formPicker(kind, pre = '') {
+    const q = h('input', { type: 'search', class: 'fm-q', value: pre, placeholder: { job: 'Search jobs', equipment: 'Search equipment', place: 'Search places' }[kind], 'aria-label': 'Search' });
+    const sel = h('select', { class: 'fm-sel' }, h('option', { value: '' }, 'Loading…'));
+    let n = 0, t = null;
+    const load = async () => {
+      const my = ++n;
+      try {
+        const x = await api('GET', `/forms/pick?kind=${kind}&q=${encodeURIComponent(q.value.trim())}`);
+        if (my !== n) return;
+        const st = (o) => (o.status && o.status !== 'available' ? ` (${o.status === 'repair' ? 'in repair' : o.status})` : '');
+        sel.replaceChildren(h('option', { value: '' }, x.options.length ? 'Pick one' : 'Nothing matches'), ...x.options.map((o) => h('option', { value: o.id }, o.label + (o.sub ? ' · ' + o.sub : '') + st(o))));
+        if (x.options.length && q.value.trim()) sel.value = x.options[0].id; // only what they searched for is picked for them
+      } catch (e) { if (my === n) sel.replaceChildren(h('option', { value: '' }, e.message)); }
+    };
+    q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
+    load();
+    return { el: h('div', { class: 'fm-pick' }, q, sel), value: () => sel.value };
+  }
+  // Filling one in. The words typed after the command go in its first field.
+  function formSendSheet(f, view, typed = '') {
+    const get = {};
+    const rows = f.fields.map((fd, i) => {
+      const pre = i === 0 ? typed : '';
+      let el, val;
+      if (fd.type === 'long') { el = h('textarea', { rows: 3 }); el.value = pre; val = () => el.value; }
+      else if (fd.type === 'number') { el = h('input', { inputmode: 'decimal', value: pre }); val = () => el.value.trim(); }
+      else if (fd.type === 'date') { el = h('input', { type: 'date' }); val = () => el.value; }
+      else if (fd.type === 'yesno') { el = h('select', {}, h('option', { value: '' }, '—'), h('option', { value: 'yes' }, 'Yes'), h('option', { value: 'no' }, 'No')); val = () => (el.value === '' ? '' : el.value === 'yes'); }
+      else if (fd.type === 'choice') {
+        const hit = pre && fd.options.find((o) => o.toLowerCase().startsWith(pre.toLowerCase()));
+        el = h('select', {}, h('option', { value: '' }, 'Pick one'), fd.options.map((o) => h('option', { value: o, selected: o === hit }, o)));
+        val = () => el.value;
+      } else if (fd.type === 'member') {
+        el = h('select', {}, h('option', { value: '' }, fd.required ? 'Pick someone' : 'Me'), S.workspace.members.map((m) => h('option', { value: m.id }, m.name)));
+        val = () => el.value;
+      } else if (['job', 'equipment', 'place'].includes(fd.type)) { const p = formPicker(fd.type, pre); el = p.el; val = p.value; }
+      else { el = h('input', { value: pre }); val = () => el.value; }
+      get[fd.id] = val;
+      return h('label', { class: 'fm-field', 'data-type': fd.type }, fd.label + (fd.required ? ' *' : ''), el, fd.hint ? h('small', { class: 'hint' }, fd.hint) : null);
+    });
+    const does = f.action?.kind && f.action.kind !== 'save' ? h('p', { class: 'day-hint fm-does' }, `Sending it will: ${formDoes(f).toLowerCase()}.`) : null;
+    sheet(`${f.icon} ${f.name}`, [h('div', { class: 'fm-send' }, does, ...rows)], async () => {
+      const answers = Object.fromEntries(Object.entries(get).map(([k, v]) => [k, v()]));
+      await api('POST', `/forms/${f.id}/send`, { answers, ...destOf(view) });
+    }, 'Send');
+  }
+  // The card a sent form is, in the chat.
+  function formCardEl(it) {
+    const f = it.form, r = f.result || {};
+    const show = (a) => (a.type === 'job' ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); openRecord(a.value); } }, a.show) : String(a.show));
+    return h('div', { class: 'fm-card' },
+      h('div', { class: 'fm-h' }, h('span', { class: 'fm-ic' }, f.icon || '📋'), h('b', {}, f.name), h('small', {}, ' /' + f.cmd)),
+      h('dl', { class: 'fm-ans' }, f.answers.flatMap((a) => [h('dt', {}, a.label), h('dd', {}, show(a))])),
+      r.text ? h('p', { class: 'fm-res' + (r.pending ? ' wait' : '') }, r.text) : null,
+      r.back ? h('p', { class: 'fm-res back' }, `Brought back to ${r.back.place} by ${r.back.by}.`) : null,
+      h('div', { class: 'fm-btns' },
+        r.taskId && taskById(r.taskId) ? h('button', { class: 'btn small', onclick: () => showStep(taskById(r.taskId)) }, 'Open the task') : null,
+        r.kind === 'checkout' && r.ok && !r.back && toolOn('inventory') ? h('button', { class: 'btn small fm-back', onclick: (e) => formBringBack(it, e.currentTarget) }, 'Bring it back') : null));
+  }
+  async function formBringBack(it, btn) {
+    const x = await api('GET', '/forms/pick?kind=place').catch((e) => { toast(e.message); return null; });
+    if (!x) return;
+    if (!x.options.length) return toast('Add a place in Inventory first.');
+    openMenu(btn, [{ head: 'Where is it going?' }, ...x.options.map((o) => ({ label: o.label, run: () => api('POST', `/forms/sent/${it.id}/return`, { placeId: o.id }).then(() => toast('Brought back'), (e) => toast(e.message)) }))]);
+  }
+  // /forms: owners and admins manage them; everyone else picks one to send.
+  async function formsOpen(view) {
+    if (amAdmin()) return openSettings('forms', '.fm-sec');
+    if (!FM.list) await loadForms();
+    const mine = (FM.list || []).filter((f) => f.who !== 'admins');
+    sheet('The team’s forms', [mine.length ? h('div', { class: 'fm-list' }, mine.map((f) => h('div', { class: 'srow' }, h('span', {}, `${f.icon} ${f.name}`, h('small', {}, '/' + f.cmd + ' · ' + formDoes(f))),
+      h('span', { class: 'fm-row-btns' }, h('button', { class: 'btn small', onclick: () => formResponses(f) }, 'Answers'), h('button', { class: 'btn small primary-btn', onclick: () => formSendSheet(f, view) }, 'Fill in'))))) : h('p', { class: 'day-hint' }, 'Your team has no forms yet. Owners and admins make them in Settings → Forms.')], null);
+  }
+  // Settings → Forms.
+  function formsSection() {
+    const sec = h('section', { class: 'fm-sec' }, h('h3', {}, 'Forms'),
+      h('p', { class: 'day-hint' }, 'Your team’s own / commands. Type / in any chat or stack to fill one in, and it’s posted there for everyone in that chat. A form can just keep the answers, or check equipment out, bring it back, or make a task.'));
+    if (!FM.list) { loadForms(); sec.append(h('p', { class: 'day-hint' }, 'Loading…')); return sec; }
+    for (const f of FM.list) sec.append(h('div', { class: 'srow fm-row', 'data-form': f.id }, h('span', {}, `${f.icon} ${f.name}`, h('small', {}, `/${f.cmd} · ${f.fields.length} field${f.fields.length === 1 ? '' : 's'} · ${formDoes(f)}${f.who === 'admins' ? ' · owners and admins only' : ''}`)),
+      h('span', { class: 'fm-row-btns' }, h('button', { class: 'btn small', onclick: () => formResponses(f) }, 'Answers'), h('button', { class: 'btn small', onclick: () => formEditSheet(f) }, 'Edit'))));
+    sec.append(h('div', { class: 'btns' }, h('button', { class: 'btn primary-btn fm-new', onclick: (e) => openMenu(e.currentTarget, [{ head: 'Start from' }, { label: 'A blank form', run: () => formEditSheet(null) }, ...FORM_STARTS.map((x) => ({ label: `${x.icon} ${x.name}`, run: () => formEditSheet(null, x) }))]) }, 'New form…')));
+    return sec;
+  }
+  function formEditSheet(f, start = null) {
+    const src = f || start || { name: '', cmd: '', icon: '📋', who: 'all', action: { kind: 'save' }, fields: [{ label: '', type: 'text' }] };
+    const D = { fields: src.fields.map((x) => ({ ...x, options: x.options ? [...x.options] : undefined })) };
+    const name = h('input', { value: src.name, placeholder: 'Equipment checkout', class: 'fm-name' });
+    const cmd = h('input', { value: src.cmd, placeholder: 'checkout', class: 'fm-cmd', autocapitalize: 'off', spellcheck: 'false' });
+    const icon = h('input', { value: src.icon || '📋', class: 'fm-icon', maxlength: 4, 'aria-label': 'Icon' });
+    const who = h('select', {}, h('option', { value: 'all' }, 'Everyone on the team'), h('option', { value: 'admins', selected: src.who === 'admins' }, 'Owners and admins'));
+    const does = h('select', { class: 'fm-does-sel' }, FORM_DOES.map(([k, l]) => h('option', { value: k, selected: k === (src.action?.kind || 'save') }, l)));
+    const ttext = h('input', { value: src.action?.text || '', placeholder: 'Fix {What needs fixing}', class: 'fm-ttext' });
+    const tlab = h('label', { class: 'fm-tlab' }, 'The task says', ttext, h('small', { class: 'hint' }, 'Put a field’s name in { } for its answer. A Teammate field says who it’s for and a Date field when it’s due.'));
+    const doesHint = h('small', { class: 'hint fm-does-hint' });
+    const list = h('div', { class: 'fm-fields' });
+    const syncDoes = () => {
+      tlab.classList.toggle('hidden', does.value !== 'task');
+      doesHint.textContent = { checkout: 'Needs an Equipment field. A Teammate field says who’s taking it (else whoever sends it), a Job field what it’s for.', return: 'Needs an Equipment field and a Place field for where it goes.', task: '', save: 'The answers are kept on the card in the chat, and in Answers.' }[does.value];
+    };
+    does.addEventListener('change', syncDoes);
+    const draw = () => {
+      list.replaceChildren(...D.fields.map((fd, i) => {
+        const lab = h('input', { value: fd.label, placeholder: 'Field name', class: 'fm-flabel', oninput: (e) => (fd.label = e.target.value) });
+        const type = h('select', { class: 'fm-ftype', onchange: (e) => { fd.type = e.target.value; if (fd.type === 'choice' && !fd.options) fd.options = []; draw(); } }, FORM_TYPES.map(([k, l]) => h('option', { value: k, selected: k === fd.type }, l)));
+        const req = h('input', { type: 'checkbox', checked: !!fd.required, onchange: (e) => (fd.required = e.target.checked) });
+        const opts = fd.type === 'choice' ? h('input', { value: (fd.options || []).join(', '), placeholder: 'Choices, with commas: Good, Worn, Damaged', class: 'fm-fopts', oninput: (e) => (fd.options = e.target.value.split(',').map((y) => y.trim()).filter(Boolean)) }) : null;
+        const mv = (d) => { const j = i + d; if (j < 0 || j >= D.fields.length) return; [D.fields[i], D.fields[j]] = [D.fields[j], D.fields[i]]; draw(); };
+        return h('div', { class: 'fm-frow' },
+          h('div', { class: 'fm-fline' }, lab, type, h('label', { class: 'fm-req' }, req, 'Needed'),
+            h('button', { class: 'icon-btn', title: 'Up', 'aria-label': 'Move up', onclick: () => mv(-1) }, '↑'), h('button', { class: 'icon-btn', title: 'Down', 'aria-label': 'Move down', onclick: () => mv(1) }, '↓'),
+            h('button', { class: 'icon-btn', title: 'Remove', 'aria-label': 'Remove field', html: I.trash, onclick: () => { D.fields.splice(i, 1); draw(); } })),
+          opts);
+      }), h('button', { class: 'btn small fm-addf', onclick: () => { D.fields.push({ label: '', type: 'text' }); draw(); list.querySelector('.fm-frow:last-of-type .fm-flabel')?.focus(); } }, '+ Add a field'));
+    };
+    draw();
+    syncDoes();
+    const del = f ? h('button', { class: 'btn small danger', 'data-label': '1' }, 'Delete form') : null;
+    del?.addEventListener('click', () => confirmClick(del, () => api('DELETE', '/forms/' + f.id).then(() => { closeSheet(); loadForms(); }, (e) => toast(e.message))));
+    sheet(f ? `Edit ${f.name}` : 'New form', [h('div', { class: 'fm-edit' },
+      h('div', { class: 'row2' }, h('label', {}, 'Name', name), h('label', {}, 'Icon', icon)),
+      h('label', {}, 'Command', h('span', { class: 'fm-cmdwrap' }, '/', cmd), h('small', { class: 'hint' }, 'What people type in chat. Letters and digits.')),
+      h('div', { class: 'row2' }, h('label', {}, 'Who can send it', who), h('label', {}, 'Sending it will', does)), doesHint, tlab,
+      h('h4', {}, 'Fields'), list, del)], async () => {
+      const body = { name: name.value, cmd: cmd.value, icon: icon.value, who: who.value, action: { kind: does.value, ...(does.value === 'task' ? { text: ttext.value } : {}) }, fields: D.fields };
+      await api(f ? 'PATCH' : 'POST', f ? '/forms/' + f.id : '/forms', body);
+      await loadForms();
+      if (!$('#settings').classList.contains('hidden')) renderSettings();
+    }, f ? 'Save' : 'Make the form');
+  }
+  // What's been sent with a form, in the chats this person is in, and a CSV of it.
+  async function formResponses(f) {
+    const x = await api('GET', `/forms/${f.id}/responses`).catch((e) => { toast(e.message); return null; });
+    if (!x) return;
+    const labels = [...new Set([...f.fields.map((y) => y.label), ...x.responses.flatMap((r) => r.answers.map((a) => a.label))])];
+    const where = (r) => (r.stackId ? stackById(r.stackId)?.name || 'a stack' : r.channelId ? '#' + (S.workspace.channels.find((c) => c.id === r.channelId)?.name || 'a chat') : '#general');
+    const csv = () => {
+      const esc = (v) => { let t = String(v ?? ''); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+      const rows = x.responses.map((r) => [new Date(r.at).toLocaleString(), r.by, where(r), ...labels.map((l) => r.answers.find((a) => a.label === l)?.show ?? ''), r.result?.text || '']);
+      const out = [['Sent', 'By', 'Where', ...labels, 'What happened'], ...rows].map((r) => r.map(esc).join(',')).join('\r\n') + '\r\n';
+      h('a', { href: URL.createObjectURL(new Blob(['﻿' + out], { type: 'text/csv' })), download: `${f.name} - ${new Date().toISOString().slice(0, 10)}.csv` }).click();
+    };
+    sheet(`${f.icon} ${f.name}: answers`, [
+      h('p', { class: 'day-hint' }, x.responses.length ? `${x.responses.length} sent, in the chats and stacks you’re in.` : 'Nothing sent yet in the chats and stacks you’re in.'),
+      x.responses.length ? h('div', { class: 'fm-resp-wrap' }, h('table', { class: 'fm-resp' }, h('thead', {}, h('tr', {}, ['Sent', 'By', 'Where', ...labels, 'What happened'].map((l) => h('th', {}, l)))),
+        h('tbody', {}, x.responses.map((r) => h('tr', {}, h('td', {}, ago(r.at)), h('td', {}, r.by), h('td', {}, where(r)), labels.map((l) => h('td', {}, String(r.answers.find((a) => a.label === l)?.show ?? ''))), h('td', {}, r.result?.back ? `${r.result.text} Back at ${r.result.back.place}.` : r.result?.text || '')))))) : null,
+      x.responses.length ? h('div', { class: 'btns' }, h('button', { class: 'btn small fm-csv', onclick: csv }, 'Download CSV')) : null], null);
   }
 
   // ---------- reactions + editing ----------
@@ -5991,7 +6168,7 @@
     const dateF = t.kind === 'record.date' && projById(t.projectId)?.types.find((y) => y.id === t.typeId)?.fields.find((f) => f.id === t.fieldId);
     const when = t.kind === 'schedule' ? `Every ${t.slots?.[0] ? t.slots[0].days.map((d) => DOWS[d]).join(', ') + ' at ' + hhmm(t.slots[0].time) : '…'}`
       : t.kind === 'record.date' ? `${t.days ? `${plural(Math.abs(t.days), 'day')} ${t.days < 0 ? 'before' : 'after'}` : 'On'} ${dateF ? dateF.name : 'a date'} in ${projById(t.projectId)?.name || 'a project'}`
-      : (AUTO_WHEN[t.kind] || t.kind).replace(/ \(.*\)$/, '') + [t.projectId && projById(t.projectId) ? ` in ${projById(t.projectId).name}` : '', t.to ? ` to ${t.to}` : '', t.over ? ` over $${t.over}` : '', t.direction ? (t.direction === 'in' ? ' (money in)' : ' (money out)') : '', t.step ? ` (${t.task || (t.taskId && taskById(t.taskId)?.text) ? `“${t.task || taskById(t.taskId).text}” in ` : ''}${t.step})` : '', t.campaignId && campById(t.campaignId) ? ` in ${campById(t.campaignId).name}` : '', t.stage ? ` to ${stageLabel(t.stage)}` : '', t.outcome ? ` as ${t.outcome}` : '', t.statuses?.length ? ` (${t.statuses.map((v) => HEALTH_L[v]).join(' or ')})` : ''].join('');
+      : (AUTO_WHEN[t.kind] || t.kind).replace(/ \(.*\)$/, '') + [t.projectId && projById(t.projectId) ? ` in ${projById(t.projectId).name}` : '', t.to ? ` to ${t.to}` : '', t.over ? ` over $${t.over}` : '', t.direction ? (t.direction === 'in' ? ' (money in)' : ' (money out)') : '', t.formId ? ` (${(FM.list || []).find((f) => f.id === t.formId)?.name || 'a form'})` : '', t.step ? ` (${t.task || (t.taskId && taskById(t.taskId)?.text) ? `“${t.task || taskById(t.taskId).text}” in ` : ''}${t.step})` : '', t.campaignId && campById(t.campaignId) ? ` in ${campById(t.campaignId).name}` : '', t.stage ? ` to ${stageLabel(t.stage)}` : '', t.outcome ? ` as ${t.outcome}` : '', t.statuses?.length ? ` (${t.statuses.map((v) => HEALTH_L[v]).join(' or ')})` : ''].join('');
     const said = (list) => list.map((a) => (a.kind === 'wait' ? `wait ${a.amount} ${a.unit}` : a.kind === 'if' ? `if ${a.when.map((c) => '{' + c.field + '}').join(' and ')}: ${said(a.then) || 'nothing'}${a.else?.length ? '; otherwise ' + said(a.else) : ''}` : (AUTO_DO[a.kind] || a.kind).toLowerCase())).join(', ');
     return `${when} → ${said(x.actions)}`;
   }
@@ -6296,6 +6473,11 @@
         const dir = h('select', {}, opt('', 'Money in or out', t.direction || ''), opt('in', 'Money in', t.direction || ''), opt('out', 'Money out', t.direction || ''));
         dir.addEventListener('change', () => (t.direction = dir.value || null));
         only.push(h('label', {}, 'Which', dir));
+      }
+      if (fl.includes('form')) {
+        const sel = h('select', { class: 'auto-form' }, h('option', { value: '' }, 'Any form'), (FM.list || []).map((f) => h('option', { value: f.id, selected: f.id === t.formId }, `${f.icon} ${f.name} (/${f.cmd})`)));
+        sel.addEventListener('change', () => (t.formId = sel.value || null));
+        only.push(h('label', {}, 'Which form', sel));
       }
       if (t.kind === 'money.added') only.push(h('small', { class: 'hint' }, 'The business’s money only (never anyone’s own), and only owners’ automations hear it.'));
       if (fl.includes('campaign')) {
@@ -27524,7 +27706,7 @@
   // Settings' pages, in groups down the side: [key, name, icon, what it's for]. Members see their own pages and the team's people.
   const setPages = (admin, billing) => [
     ['You', [['profile', 'Profile & sign-in', '👤', 'Your email, password and the devices you’re signed in on.'], ['notify', 'Notifications', '🔔', 'What this device tells you, and how.'], ['prefs', 'Preferences', '🎛️', 'How Kloomie looks and works for you.'], ['signature', 'Signature', '✍️', 'Your email signature, and the one you sign documents with.']]],
-    ['Team', [['members', 'Members & invites', '👥', 'Who’s on the team, their roles, and how new people join.'], ...(admin ? [['access', 'What members can use', '🔐', 'Choose what members see and use. Owners and admins always have everything.']] : []), ['roles', 'Roles', '🏷️', 'The kinds of work people do, so tasks can go to a role.'], ...(admin ? [['teamset', 'Team settings', '🛠️', 'Time zone, clean-up and messages for the whole team.']] : [])]],
+    ['Team', [['members', 'Members & invites', '👥', 'Who’s on the team, their roles, and how new people join.'], ...(admin ? [['forms', 'Forms', '📋', 'Your team’s own / commands in chat: checkouts, reports, requests.']] : []), ...(admin ? [['access', 'What members can use', '🔐', 'Choose what members see and use. Owners and admins always have everything.']] : []), ['roles', 'Roles', '🏷️', 'The kinds of work people do, so tasks can go to a role.'], ...(admin ? [['teamset', 'Team settings', '🛠️', 'Time zone, clean-up and messages for the whole team.']] : [])]],
     ['Business', [['business', 'Business', '🏢', 'Your brand, Company HQ, business cards and signatures.'], ...(admin ? [['docs', 'Quotes & invoices', '🧾', 'Business details, your signature, and how quotes look and are accepted.']] : []), ...(admin ? [['website', 'Website', '🌐', 'Get a website built, or connect the one you have, so its leads land in Contacts.']] : []), ...(billing ? [['billing', 'Billing', '💳', 'Your plan, seats and payment.']] : [])]],
     ['Data', [['data', 'Export & delete', '🗂️', 'Take a copy of your things or the team’s, or leave and delete.']]],
   ];
@@ -27547,6 +27729,7 @@
     docs: 'quotes invoices business details address phone license signature terms footer valid expiry prices accept',
     billing: 'billing plan seats payment card trial invoice',
     website: 'website site web build design pages domain hosting leads form care',
+    forms: 'forms commands slash checkout check out return report request fields answers responses csv',
     data: 'export download zip delete team account leave close',
   };
 
@@ -27710,6 +27893,16 @@
       // People
       const onlineIds = new Set(S.online.map((d) => d.memberId));
       const peopleCall = (method, path, body) => api(method, path, body).then((w) => { S.workspace = w; renderSettings(); }).catch((e) => toast(e.message));
+      // Pausing instead of removing (the team audit, step 2): for a seasonal tech or someone on leave.
+      const pauseSheet = (mb) => sheet(`Pause ${mb.name}?`, [
+        h('p', {}, `${mb.name} is signed out and can’t sign in or use the team’s API keys they made until you turn them back on.`),
+        h('p', {}, `They stay on the team as themselves: their roles, jobs, visits and history stay as they are. Give their upcoming visits to someone else if they won’t be there.`),
+        h('p', { class: 'day-hint' }, 'You’re not charged for them while they’re paused; their seat comes back when you turn them back on.'),
+      ], async () => {
+        S.workspace = await api('PATCH', '/members/' + mb.id, { paused: true });
+        renderSettings();
+        toast(`${mb.name} is paused.`);
+      }, 'Pause');
       // Removing someone says first what happens to their visits, and after where they went (the team audit, 2026-11-28).
       const removeSheet = async (mb) => {
         const x = await api('GET', `/members/${mb.id}/removal`).catch((e) => { toast(e.message); return null; });
@@ -27730,7 +27923,7 @@
       const sorted = [...ws.members].sort((a, b) => (b.id === me?.id) - (a.id === me?.id) || a.name.localeCompare(b.name));
       for (const mb of sorted) {
         const you = mb.id === me?.id;
-        const notes = [{ owner: 'Owner', admin: 'Admin' }[mb.role] || 'Member', ...rolesOf(mb.id).map((r) => r.name), mb.hasPassword ? null : 'no password yet', onlineIds.has(mb.id) ? 'online' : null].filter(Boolean).join(' · ');
+        const notes = [mb.paused ? 'Paused' : null, { owner: 'Owner', admin: 'Admin' }[mb.role] || 'Member', ...rolesOf(mb.id).map((r) => r.name), mb.hasPassword ? null : 'no password yet', onlineIds.has(mb.id) ? 'online' : null].filter(Boolean).join(' · ');
         const row = h('div', { class: 'srow person' },
           h('span', {}, h('span', { class: 'live' + (onlineIds.has(mb.id) ? ' on' : '') }), mb.name, you ? ' (you)' : '', h('small', {}, notes)));
         // Owners change anyone; admins look after members.
@@ -27745,6 +27938,8 @@
               // Only shown now: the code that lets this one person set a new password.
               sheet(`${mb.name}’s reset code`, [h('p', {}, `${mb.name} is signed out. Give them this code (it works once, for 7 days). They choose Join team, type their name, the invite code and this reset code, and pick a new password.`), h('p', { class: 'reset-code' }, h('code', {}, w.claimCode), ' ', h('button', { class: 'btn small', onclick: () => { copyText(w.claimCode); toast('Copied'); } }, 'Copy'))], null);
             }).catch((e) => toast(e.message)) },
+            mb.paused ? { label: 'Turn back on', run: () => peopleCall('PATCH', '/members/' + mb.id, { paused: false }).then(() => toast(`${mb.name} can sign in again.`)) }
+              : { label: 'Pause…', run: () => pauseSheet(mb) },
             { label: 'Remove from team', danger: true, run: () => removeSheet(mb) },
           ].filter(Boolean)) }));
         }
@@ -27828,6 +28023,7 @@
       }
       P('business', W(900, () => brandSection()));
       if (admin && page === 'website') P('website', ...websiteSection());
+      if (admin && page === 'forms') P('forms', formsSection());
       if (bill) P('billing', bill);
       if (amOwner()) P('data', () => exportSection('team'));
       if (amOwner()) P('data', W(1001, h('section', { class: 'danger-sec' }, h('h3', {}, 'Delete team'),
