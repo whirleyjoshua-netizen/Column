@@ -64,7 +64,7 @@ try {
   A = await tab(APP);
   await A.cmd('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
   await A.until(`location.origin === new URL(${JSON.stringify(APP)}).origin`, 20000);
-  await A.ev(`localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(auth.token)})); location.reload(); true`).catch(() => {});
+  await A.ev(`localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(auth.token)})); localStorage.setItem('column.jbView', '"list"'); location.reload(); true`).catch(() => {});
   await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('[data-tab=work]')`, 15000);
   await A.ev(`document.querySelector('[data-tab=work]').click(); true`);
   await A.until(`!!document.querySelector('#workTabs [data-tab=jobs]')`);

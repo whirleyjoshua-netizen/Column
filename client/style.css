@@ -5805,6 +5805,40 @@ body:not(.wide) .bt-tab { min-height: 44px; }
 #projects .pj-top > .pj-ic, #projects .pj-top > .pj-name { display: none; }
 body.wide #projects .pj-board .pj-col { min-height: calc(100vh - 330px); }
 
+/* ----- the flow as its board (flow editor rework, step 2) ----- */
+.fb-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+.fb-head h4 { margin: 0; }
+.fb-wrap { display: grid; gap: 10px; }
+.fb-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fb-preview { font-size: 13px; white-space: nowrap; }
+.fb-board { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; }
+.fb-col { flex: 0 0 250px; min-width: 0; border-radius: 14px; background: var(--soft, rgba(127,127,127,.08)); padding: 10px; display: grid; gap: 8px; align-content: start; }
+/* A board template's board, read only, in the New flow sheet (FLOW-TEMPLATES.md). */
+.fb-tpl { min-width: 0; max-width: 100%; margin: 4px 0 8px; }
+.fb-board.is-tpl .fb-col { flex-basis: 200px; }
+.fb-board.is-tpl .fb-step { cursor: default; }
+.fb-colh { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.fb-steps { display: grid; gap: 6px; }
+.fb-step { display: flex; align-items: center; gap: 6px; text-align: left; width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--card, var(--bg)); padding: 6px 8px; font: inherit; font-size: 13px; cursor: pointer; flex-wrap: wrap; }
+.fb-step.on { border-color: var(--accent, #3b5bdb); box-shadow: 0 0 0 2px rgba(80, 120, 255, .25); }
+.fb-step .fb-sname { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
+.fb-to { font-size: 11px; color: var(--accent, #3b5bdb); white-space: nowrap; }
+.fb-add { justify-self: start; font-size: 13px; }
+.fb-card { border: 1px solid var(--line); border-radius: 12px; background: var(--card, var(--bg)); padding: 10px; display: grid; gap: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.fb-card .pf-phase { border: 0; padding: 0; background: none; }
+.fb-card .pf-ph { display: none; }
+.fb-ch { display: grid; gap: 2px; }
+.fb-stage { justify-self: start; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: rgba(80, 120, 255, .14); color: var(--accent, #3b5bdb); }
+.fb-next { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+.fb-fake { pointer-events: none; }
+.fb-fields { display: grid; gap: 4px; }
+.fb-what { font-weight: 600; font-size: 12px; }
+.fb-frow { display: grid; grid-template-columns: auto 1fr; gap: 2px 6px; align-items: center; font-size: 13px; }
+.fb-frow.req > span:nth-child(2)::after { content: ' *'; color: var(--bad, #c92a2a); }
+.fb-empty { grid-column: 1 / -1; border: 1px dashed var(--line); border-radius: 6px; padding: 4px 8px; color: var(--muted); font-size: 12px; }
+.fb-frow.req .fb-empty { border-color: var(--bad, #c92a2a); }
+.fb-newcol { flex: 0 0 120px; border: 2px dashed var(--line); background: none; color: var(--muted); font: inherit; cursor: pointer; min-height: 80px; place-content: center; }
+.fb-edit { border-top: 1px solid var(--line); padding-top: 10px; }
 /* Money at full size: its pages in a sidebar beside the page (the owner, 2026-11-29). */
 .mn-layout { display: flex; gap: 22px; align-items: flex-start; }
 .mn-side { flex: 0 0 196px; position: sticky; top: 0; display: flex; flex-direction: column; gap: 14px; padding: 6px; border-right: 1px solid var(--line); min-height: 60vh; }
