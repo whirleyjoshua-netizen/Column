@@ -25,6 +25,7 @@ import { invoicesModule } from './invoices.js';
 import { jobFlowsModule, isJobRun } from './jobflows.js';
 import { playbookList, playbookOutline } from './playbooks.js';
 import { inventoryModule } from './inventory.js';
+import { formsModule } from './forms.js';
 import { publicApiModule } from './publicapi.js';
 import { quickbooksModule } from './quickbooks.js';
 import { twoStepModule } from './twostep.js';
@@ -364,6 +365,7 @@ function authFrom(req, url) {
   const ws = session ? db.workspaces[session.wsId] : null;
   const member = ws?.members.find((x) => x.id === session.memberId);
   if (!member) return null;
+  if (member.paused) return null; // paused by the team (the team audit, step 2): signed out until they're back
   if (ws.deleteAt && member.role !== 'owner') return null; // a team being deleted is closed to all but its owners
   // The person's own time zone, from their browser; the team takes the first one it hears.
   const own = okTz(req.headers['x-time-zone']);
@@ -418,7 +420,8 @@ function signOutMember(ws, memberId) {
   push.drop((x) => x.wsId === ws.id && x.memberId === memberId);
   for (const s of sockets.get(ws.id) || []) if (s.meta.memberId === memberId) s.close(4001, 'Signed out');
 }
-const publicMember = (m) => ({ id: m.id, name: m.name, role: m.role, roleIds: m.roleIds || [], hasPassword: hasPass(m) });
+const publicMember = (m) => ({ id: m.id, name: m.name, role: m.role, roleIds: m.roleIds || [], hasPassword: hasPass(m), ...(m.paused ? { paused: true, pausedAt: m.paused.at } : {}) });
+const PAUSED_MSG = 'Your team has paused your account. Ask an owner or admin to turn it back on.';
 
 // ---------- accounts: one email and password for every team you're in ----------
 // A person in a team is a member; a member can belong to an account (users), which holds the email
@@ -2817,14 +2820,17 @@ function channelName(ws, raw, selfId) {
 const TRIAL_DAYS = 14;
 const SEAT_PRICE = Number(process.env.SEAT_PRICE_CENTS) || 1500;
 const LIVE_SUB = ['active', 'trialing', 'past_due'];
+// Who's paid for: everyone on the team except people paused (a seasonal tech, someone on leave; the owner,
+// 2026-11-28), and always at least one.
+const paidSeats = (ws) => Math.max(1, ws.members.filter((x) => !x.paused).length);
 function billingOf(ws) {
   const b = ws.billing || { comp: true };
   if (!stripe.configured() || b.comp) return { state: 'free', readOnly: false };
-  if (b.sub && LIVE_SUB.includes(b.status)) return { state: b.status === 'past_due' ? 'past_due' : 'active', readOnly: false, seats: b.seats || ws.members.length, periodEnd: b.periodEnd || null, cancelAt: b.cancelAt || null };
+  if (b.sub && LIVE_SUB.includes(b.status)) return { state: b.status === 'past_due' ? 'past_due' : 'active', readOnly: false, seats: b.seats || paidSeats(ws), periodEnd: b.periodEnd || null, cancelAt: b.cancelAt || null };
   if ((b.trialEnds || 0) > Date.now()) return { state: 'trial', readOnly: false, trialEnds: b.trialEnds, daysLeft: Math.ceil((b.trialEnds - Date.now()) / 86_400_000) };
   return { state: b.sub ? 'ended' : 'trial_over', readOnly: true, trialEnds: b.trialEnds || null };
 }
-const publicBilling = (ws) => ({ ...billingOf(ws), price: SEAT_PRICE, members: ws.members.length, hasCustomer: !!ws.billing?.customer });
+const publicBilling = (ws) => ({ ...billingOf(ws), price: SEAT_PRICE, members: ws.members.length, paid: paidSeats(ws), hasCustomer: !!ws.billing?.customer });
 // What a read-only team may still do: sign in and out, its own account, export, leave or delete, and pay.
 const READ_ONLY_OK = new Set(['billing', 'exports', 'account', 'auth', 'logout', 'workspace', 'members', 'signature', 'ai']);
 function readOnlyBlock(ws, a, m, b, c) {
@@ -2838,7 +2844,7 @@ function seatsSoon(ws) {
   if (!ws?.billing?.sub || !ws.billing.item || !stripe.configured() || seatTimers.has(ws.id)) return;
   seatTimers.set(ws.id, setTimeout(async () => {
     seatTimers.delete(ws.id);
-    const n = Math.max(1, ws.members.length);
+    const n = paidSeats(ws);
     if (!db.workspaces[ws.id] || ws.billing.seats === n || !LIVE_SUB.includes(ws.billing.status)) return;
     try {
       await stripe.call('POST', `/subscription_items/${ws.billing.item}`, { quantity: n, proration_behavior: 'create_prorations' });
@@ -2940,7 +2946,7 @@ async function onboardTick() {
     const end = ws.billing?.trialEnds;
     if (!end || !stripe.configured() || ws.billing.comp || ws.billing.sub) continue;
     const left = end - now;
-    const info = { team: ws.name, url: PUBLIC_URL + '/?billing=open', seats: Math.max(1, ws.members.length), price: SEAT_PRICE, ends: end, tz: tzOf(ws) };
+    const info = { team: ws.name, url: PUBLIC_URL + '/?billing=open', seats: paidSeats(ws), price: SEAT_PRICE, ends: end, tz: tzOf(ws) };
     if (b.state === 'trial' && left <= 86_400_000 && !sent.t1) await go('t1', (to) => mailer.trialEmail(to, { ...info, days: 1 }));
     else if (b.state === 'trial' && left <= 3 * 86_400_000 && left > 86_400_000 && !sent.t3) await go('t3', (to) => mailer.trialEmail(to, { ...info, days: 3 }));
     else if (b.state === 'trial_over' && -left < 3 * 86_400_000 && !sent.t0) await go('t0', (to) => mailer.trialEmail(to, { ...info, days: 0 }));
@@ -4204,6 +4210,7 @@ function applyAutomation(x, body, ws) {
       to: allow.has('to') ? cleanText(t.to, 40) || null : null,
       over: allow.has('over') && Number.isFinite(over) && over > 0 ? Math.round(over * 100) / 100 : null,
       direction: allow.has('direction') && ['in', 'out'].includes(t.direction) ? t.direction : null,
+      formId: allow.has('form') && t.formId && db.forms[t.formId]?.wsId === ws.id ? t.formId : null,
       // One step of a campaign, by name (2026-11-20): a saved campaign's next run has new steps with the same names.
       step: allow.has('step') ? cleanText(t.step, 200) || null : null,
     };
@@ -4378,7 +4385,7 @@ function autoVars(ctx, wsId) {
   return { task: ctx.task?.text, done: ctx.task ? (ctx.task.done ? 'yes' : 'no') : '', step: ctx.goal?.title, campaign: ctx.campaign?.name, contact: ctx.contact ? ctx.contact.name || ctx.contact.company || ctx.contact.email || ctx.contact.phone : '', file: ctx.file?.name,
     from: ctx.from, who: ctx.who, stage: ctx.stageLabel || (ctx.stage ? stageLabel(ctx.stage) : ''), outcome: ctx.outcome, document: ctx.document, note: ctx.note, date: ctx.date || teamDay(wsId),
     record: ctx.recordName, project: ctx.project?.name, list: ctx.list?.name, customer: ctx.customer, amount: ctx.amount != null ? '$' + Number(ctx.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '',
-    invoice: ctx.invoice, time: ctx.time, crew: ctx.crew, phone: ctx.phone, text: ctx.text, doc: ctx.doc, pin: ctx.pin, category: ctx.category, status: ctx.status, answer: ctx.answer, item: ctx.item, was: ctx.was, now: ctx.now, quotes: ctx.quotes != null ? String(ctx.quotes) : undefined, qty: ctx.qty, unit: ctx.unitName, place: ctx.place, supplier: ctx.supplier, repo: ctx.repo, branch: ctx.branch, url: ctx.url, version: ctx.version, app: ctx.app, error: ctx.error, booking: ctx.booking, metric: ctx.metric, value: ctx.value, target: ctx.target, period: ctx.period };
+    invoice: ctx.invoice, time: ctx.time, crew: ctx.crew, phone: ctx.phone, text: ctx.text, doc: ctx.doc, pin: ctx.pin, category: ctx.category, status: ctx.status, answer: ctx.answer, item: ctx.item, was: ctx.was, now: ctx.now, quotes: ctx.quotes != null ? String(ctx.quotes) : undefined, qty: ctx.qty, unit: ctx.unitName, place: ctx.place, supplier: ctx.supplier, repo: ctx.repo, branch: ctx.branch, url: ctx.url, version: ctx.version, app: ctx.app, error: ctx.error, booking: ctx.booking, metric: ctx.metric, value: ctx.value, target: ctx.target, period: ctx.period, form: ctx.form };
 }
 function autoMatches(t, ctx) {
   if (t.campaignId && ctx.campaign?.id !== t.campaignId && ctx.campaign?.parentId !== t.campaignId) return false;
@@ -4387,6 +4394,7 @@ function autoMatches(t, ctx) {
   if (t.to && !sameText(ctx.stageLabel, t.to)) return false;
   if (t.over != null && !(Number(ctx.amount) >= t.over)) return false;
   if (t.direction && ctx.direction !== t.direction) return false;
+  if (t.formId && ctx.formId !== t.formId) return false;
   if (t.stackId && ctx.file?.stackId !== t.stackId) return false;
   if (t.stage && !sameText(ctx.stage, t.stage)) return false;
   if (t.outcome && ctx.outcome !== t.outcome) return false;
@@ -4423,7 +4431,8 @@ function automate(wsId, kind, ctx = {}) {
     if (cx.record?.id && db.records[cx.record.id] && !PJ.seesRec(db.records[cx.record.id], x.memberId)) continue;
     if (priv) {
       const mine = (x.trigger.campaignId && x.trigger.campaignId === (cx.campaign?.parentId || cx.campaign?.id) && seesCampaign(x.trigger.campaignId, x.memberId))
-        || (x.trigger.projectId && x.trigger.projectId === cx.project?.id && PJ.sees(cx.project, x.memberId));
+        || (x.trigger.projectId && x.trigger.projectId === cx.project?.id && PJ.sees(cx.project, x.memberId))
+        || (x.trigger.formId && x.trigger.formId === cx.formId && !!cx.seenBy?.(x.memberId)); // a form sent in a chat its maker is in
       if (!mine) continue;
     }
     runAutomation(x, cx);
@@ -4831,7 +4840,7 @@ async function resumeSteps(x, ctx, stack, i, log) {
   return r;
 }
 // What a waiting run keeps: what it's about, by id, and the words as they were.
-const CTX_WORDS = ['metric', 'value', 'target', 'period', 'booking', 'app', 'error', 'repo', 'branch', 'url', 'version', 'answer', 'item', 'was', 'now', 'quotes', 'qty', 'unitName', 'place', 'supplier', 'who', 'whoId', 'from', 'stage', 'stageLabel', 'outcome', 'document', 'note', 'date', 'recordName', 'customer', 'amount', 'invoice', 'time', 'crew', 'phone', 'text', 'doc', 'pin', 'category', 'status', 'direction', 'private', 'ownersOnly'];
+const CTX_WORDS = ['form', 'formId', 'metric', 'value', 'target', 'period', 'booking', 'app', 'error', 'repo', 'branch', 'url', 'version', 'answer', 'item', 'was', 'now', 'quotes', 'qty', 'unitName', 'place', 'supplier', 'who', 'whoId', 'from', 'stage', 'stageLabel', 'outcome', 'document', 'note', 'date', 'recordName', 'customer', 'amount', 'invoice', 'time', 'crew', 'phone', 'text', 'doc', 'pin', 'category', 'status', 'direction', 'private', 'ownersOnly'];
 function ctxSnap(ctx) {
   const out = { ids: { task: ctx.task?.id, goal: ctx.goal?.id, campaign: ctx.campaign?.id, contact: ctx.contact?.id || null, contactName: ctx.contact && !ctx.contact.id ? ctx.contact.name || '' : null, file: ctx.file?.id, project: ctx.project?.id, list: ctx.list?.id, record: ctx.record?.id } };
   for (const k of CTX_WORDS) if (ctx[k] !== undefined && ctx[k] !== null) out[k] = ctx[k];
@@ -8847,7 +8856,9 @@ async function api(req, res, url) {
       // Two-step sign-in: the code from their app too.
       const g = TS.gate(u, body.otp, () => loginFailed(keys));
       if (g) return send(res, g.status, g.body);
-      const teams = membersOf(u).filter(({ ws, m }) => !ws.deleteAt || m.role === 'owner');
+      const all0 = membersOf(u).filter(({ ws, m }) => !ws.deleteAt || m.role === 'owner');
+      const teams = all0.filter(({ m }) => !m.paused);
+      if (!teams.length && all0.length) return send(res, 403, { error: PAUSED_MSG });
       if (!teams.length) return send(res, 404, { error: 'This account isn’t in a team yet. Use Join team with an invite code, or Create team.' });
       const all = teams.map(({ ws, m }) => ({ token: session(ws, m), workspace: publicWorkspace(ws, m.id), member: m.name }));
       save();
@@ -8946,6 +8957,7 @@ async function api(req, res, url) {
         if (g) return send(res, g.status, g.body);
       }
     }
+    if (member.paused) return send(res, 403, { error: PAUSED_MSG });
     const token = session(ws, member);
     if (inv) {
       delete db.invites[inv.id];
@@ -9054,7 +9066,7 @@ async function api(req, res, url) {
       }
       const session = await stripe.call('POST', '/checkout/sessions', {
         mode: 'subscription', customer: ws.billing.customer, client_reference_id: ws.id,
-        line_items: [{ price: process.env.STRIPE_PRICE, quantity: Math.max(1, ws.members.length) }],
+        line_items: [{ price: process.env.STRIPE_PRICE, quantity: paidSeats(ws) }],
         subscription_data: { metadata: { wsId: ws.id } }, allow_promotion_codes: 'true',
         success_url: `${PUBLIC_URL}/?billing=done`, cancel_url: `${PUBLIC_URL}/?billing=cancel`,
       });
@@ -9265,6 +9277,7 @@ async function api(req, res, url) {
     const out = await STOCK.route(req, res, parts, auth, ws);
     if (out !== null) return;
   }
+  if (a === 'forms') return FORMS.route(req, res, parts, auth, ws);
   if (a === 'calendly' || a === 'calcom') return BOOK.route(req, res, parts, auth, ws);
   if (a === 'shifts' || a === 'availability') return SHIFTS.route(req, res, parts, auth, ws);
   if (a === 'analytics') return ANALYTICS.route(req, res, parts, auth, ws);
@@ -11834,7 +11847,19 @@ async function api(req, res, url) {
         broadcast(ws.id, { type: 'workspace' });
         return send(res, 200, { ...publicWorkspace(ws, auth.memberId), claimCode: claim });
       } else if (m === 'PATCH') {
-        const { role } = await readJson(req);
+        const body = await readJson(req);
+        const { role } = body;
+        // Pausing instead of removing (the team audit, step 2): signed out and kept out until they're back, still
+        // themselves on the team, with their roles, visits and jobs.
+        if (body.paused !== undefined && role === undefined) {
+          if (typeof body.paused !== 'boolean') return send(res, 400, { error: 'paused is true or false.' });
+          if (body.paused && target.role === 'owner' && !ws.members.some((x) => x.role === 'owner' && x.id !== target.id && !x.paused)) return send(res, 400, { error: 'A team needs an owner who isn’t paused.' });
+          if (body.paused) { target.paused = { at: Date.now(), by: auth.member }; signOutMember(ws, target.id); } else delete target.paused;
+          seatsSoon(ws); // a paused person isn't paid for
+          save();
+          broadcast(ws.id, { type: 'workspace' });
+          return send(res, 200, publicWorkspace(ws, auth.memberId));
+        }
         if (role === 'owner' && auth.role !== 'owner') return send(res, 403, { error: 'Only team owners can make someone an owner.' });
         if (!['owner', 'admin', 'member'].includes(role)) return send(res, 400, { error: 'Pick owner, admin or member.' });
         if (target.role === 'owner' && role !== 'owner' && !ws.members.some((x) => x.role === 'owner' && x.id !== target.id)) return send(res, 400, { error: 'A team needs an owner.' });
@@ -12494,6 +12519,7 @@ async function api(req, res, url) {
       if (body.text !== undefined) {
         // Notes (text cards) are shared, like text files. Messages belong to whoever sent them.
         if (it.type !== 'text' && (it.type !== 'message' || !own)) return send(res, 403, { error: 'You can only edit your own messages.' });
+        if (it.form) return send(res, 400, { error: 'A sent form can’t be edited. Send it again, or delete this one.' });
         if (it.type === 'text' && !canEditDoc(it, auth)) return send(res, 403, { error: 'This doc is locked.' });
         const t = String(body.text).slice(0, 200_000);
         if (!t.trim()) return send(res, 400, { error: 'Empty' });
@@ -13412,6 +13438,11 @@ const INV = invoicesModule({ docsOf, bizHtml, onInvoice: (inv) => { JF.invoiceNe
   },
   dropMoneyId: (id) => { if (db.money[id]) dropMoney(db.money[id]); },
 });
+// Forms in chat (forms.js, docs/forms/PLAN.md): a team's own /commands, sent as a message with its answers; what one
+// does goes through the tool's own request as whoever sends it.
+const FORMS = formsModule({ db, save, broadcast, rid, cleanText, readJson, send, isAdmin, isDay, replayAs: (...a) => replayAs(...a), addItem, baseItem, validStack, validChannel, chatOff: chatOffFor,
+  canSeeItem: (auth, it) => canSee(auth, 'item', it), recordAt: (id, wsId, memberId) => PJ.recordAt(id, wsId, memberId), recordName: (at) => PJ.recName(at.p, at.rec),
+  inventoryOk: (ws, auth) => !!toolsOf(ws).inventory && memberMay(ws, auth, 'inventory'), automate: (...a) => automate(...a), audience: (ws, it) => placeAudience(ws, topItem(it)) });
 const ANALYTICS = analyticsModule({ db, save, rid, readJson, cleanText, notifyAdmins: (...a) => notifyAdmins(...a), automate: (...a) => automate(...a), offline, send, isAdmin, isDay, addDays, teamDay, memberMay, memberOff, taskDoers, canSee, INV, PJ });
 // Goals and alerts are checked every 15 minutes (and whenever one is set).
 setInterval(() => { try { ANALYTICS.checkAll(); } catch (e) { alarm('Checking goals and alerts failed', e); } }, Number(process.env.KPI_WATCH_MS) || 15 * 60_000).unref?.();

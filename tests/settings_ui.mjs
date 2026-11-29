@@ -52,7 +52,7 @@ try {
   await A.ev(`document.querySelector('#settingsBtn').click(); true`);
   ok(await A.until(`!!document.querySelector('#settings .setx-nav')`), 'Settings opens with a menu down the side');
   ok(await A.ev(`[...document.querySelectorAll('#settings .setx-group-h')].map((x) => x.textContent).join('|')`) === 'You|Team|Business|Data', 'grouped: You, Team, Business, Data');
-  ok(await items() === 'profile|notify|prefs|signature|members|access|roles|teamset|business|docs|website|data', 'an owner has every page: ' + await items());
+  ok(await items() === 'profile|notify|prefs|signature|members|forms|access|roles|teamset|business|docs|website|data', 'an owner has every page: ' + await items());
   ok(await A.ev(`document.querySelector('#settings .setx-item.on')?.dataset.page === 'profile' && document.querySelector('#settings .setx-head h2').textContent === 'Profile & sign-in'`), 'a device that saved the old Account tab opens on Profile & sign-in');
   ok(await heads() === 'Your email|Where you’re signed in|Your password|Two-step sign-in|This device and sign-out', 'Profile & sign-in: ' + await heads());
   ok(await A.ev(`(() => { const cs = [...document.querySelectorAll('#settings .setx-cards > section')]; return cs.length > 2 && cs.every((c) => Math.abs(c.getBoundingClientRect().left - cs[0].getBoundingClientRect().left) < 2) && getComputedStyle(cs[0]).borderTopWidth !== '0px'; })()`), 'its cards are one column, each with a border');
@@ -79,6 +79,15 @@ try {
   await sleep(500);
   await open('members');
   await A.until(`[...document.querySelectorAll('#settings .srow.person')].some((r) => r.textContent.startsWith('Ty'))`);
+  // Pausing instead of removing (the team audit, step 2).
+  const tyRow = `[...document.querySelectorAll('#settings .srow.person')].find((r) => r.textContent.startsWith('Ty'))`;
+  const tyMenu = (label) => A.ev(`(() => { ${tyRow}.querySelector('.icon-btn').click(); [...document.querySelectorAll('#menu button')].find((b) => b.textContent === ${JSON.stringify(label)}).click(); return true; })()`);
+  await tyMenu('Pause…');
+  ok(await A.until(`document.querySelector('#sheet .sheet h2')?.textContent === 'Pause Ty?' && document.querySelector('#sheet .sheet').textContent.includes('stay on the team as themselves')`), 'Pause… says what pausing does');
+  await A.ev(`[...document.querySelectorAll('#sheet .btns button')].find((b) => b.textContent === 'Pause').click(); true`);
+  ok(await A.until(`${tyRow}?.textContent.includes('Paused')`), 'the People list says Ty is paused');
+  await tyMenu('Turn back on');
+  ok(await A.until(`!${tyRow}?.textContent.includes('Paused')`), 'Turn back on brings Ty back');
   await A.ev(`[...document.querySelectorAll('#settings .srow.person')].find((r) => r.textContent.startsWith('Ty')).querySelector('.icon-btn').click(); true`);
   await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent === 'Remove from team').click(); true`);
   await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent === 'Click again to confirm').click(); true`);
@@ -101,7 +110,7 @@ try {
   await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('#settingsBtn')`, 15000);
   await A.ev(`document.querySelector('#settingsBtn').click(); true`);
   await A.until(`!!document.querySelector('#settings .setx-nav')`);
-  ok(await items() === 'profile|notify|prefs|signature|members|roles|business|data', 'a member has no What members can use, Team settings or Website: ' + await items());
+  ok(await items() === 'profile|notify|prefs|signature|members|roles|business|data', 'a member has no What members can use, Forms, Team settings or Website: ' + await items());
   // A phone: the list first, then a page, ‹ back.
   await A.cmd('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await sleep(400);

@@ -2376,7 +2376,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
     if (now - (k.lastUsedAt || 0) > 60_000) { k.lastUsedAt = now; save(); }
     // A key works only while the person who made it is on the team, with their role now.
     const mb = ws.members.find((x) => x.id === k.memberId);
-    if (!mb) return null;
+    if (!mb || mb.paused) return null; // paused (the team audit, step 2): their keys wait until they're back
     return { key: k, ws, auth: { wsId: ws.id, memberId: k.memberId, member: `${k.name} (API)`, role: mb.role } };
   }
   function outValue(ws, f, v) {
