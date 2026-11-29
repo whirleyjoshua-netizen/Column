@@ -43,7 +43,7 @@ try {
   await api('PATCH', '/workspace', { tools: { ...st.workspace.tools, projects: true } });
   const p = await api('POST', '/projects', { template: 'trades', trades: ['hvac'] });
   const tp = p.types.find((x) => x.key === 'trade_hvac');
-  const job = await api('POST', `/projects/${p.id}/records`, { typeId: tp.id, values: { job: 'Chen no-cool' } });
+  const job = await api('POST', `/projects/${p.id}/records`, { typeId: tp.id, values: { job: 'Chen no-cool', address: '4210 W Sahara Ave, Las Vegas' } });
   const today = new Date().toLocaleDateString('en-CA');
   const later = Math.min(23 * 60, new Date().getHours() * 60 + new Date().getMinutes() + 30);
   await api('POST', `/records/${job.id}/visits`, { kind: 'Repair', date: today, start: later, end: Math.min(later + 60, 1439), memberIds: [auth.workspace.members[0].id] });
@@ -55,6 +55,7 @@ try {
   ok(await A.until(`!!document.querySelector('#home .home-card.clock [data-act=clock-in]') && /Off the clock/.test(document.querySelector('#home .home-card.clock').textContent)`, 10000), 'Home has a Time clock card: off the clock, with Clock in');
   await A.ev(`document.querySelector('#home .home-card.clock [data-act=clock-in]').click(); true`);
   ok(await A.until(`/On the clock/.test(document.querySelector('#home .home-card.clock')?.textContent || '') && !!document.querySelector('#home .home-card.clock [data-act=clock-out]')`), 'Clock in: on the clock, with Clock out');
+  ok(await A.until(`/4210%20W%20Sahara/.test(document.querySelector('#home .home-card.next [data-act=next-nav]')?.href || '')`), 'the Next job card has Navigate, to the job’s address');
   ok(await A.until(`!!document.querySelector('#home .home-card.next [data-act=clock-start]') && /Switch the clock/.test(document.querySelector('#home .home-card.next [data-act=clock-start]').textContent)`), 'the Next job card offers to switch the clock to the job');
   await A.ev(`document.querySelector('#home .home-card.next [data-act=clock-start]').click(); true`);
   ok(await A.until(`!!document.querySelector('#home .home-card.next [data-act=clock-stop]') && /on Chen no-cool/.test(document.querySelector('#home .home-card.clock').textContent)`), 'switched: the job’s card says Stop the clock, and the Time clock says it’s on Chen no-cool');

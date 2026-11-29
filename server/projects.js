@@ -344,7 +344,7 @@ export const TEMPLATES = {
   },
 };
 
-export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
+export function projectsModule({ trashRecord = null, mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
   const bad = (msg) => badRequest(msg);
   db.projects ||= {};
   db.records ||= {};
@@ -1401,7 +1401,8 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
     rollupsFollow(rec);
     hooksFire(rec, event, by);
   }
-  function recordGone(rec, by) {
+  // quiet: already announced as deleted (a record deleted for good from the trash).
+  function recordGone(rec, by, quiet = false) {
     delete db.records[rec.id];
     // Links to it go too.
     for (const r of Object.values(db.records)) {
@@ -1427,7 +1428,7 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
     recordsChanged(rec.projectId);
     save();
     broadcast(rec.wsId, { type: 'record:remove', id: rec.id, projectId: rec.projectId });
-    hooksFire(rec, 'record.deleted', by);
+    if (!quiet) hooksFire(rec, 'record.deleted', by);
     onRecordGone?.(rec);
   }
   const teamRecords = (wsId) => Object.values(db.records).filter((r) => r.wsId === wsId).length;
@@ -2008,6 +2009,8 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
         if (!mayEditJob(rec, auth, p, t)) return send(res, 403, { error: JOB_LOCKED });
         const held = hold?.(ws, auth, 'deleteRecord', { summary: `Delete ${recName(p, rec)}`, target: { projectId: p.id, recordId: rec.id }, req: { method: 'DELETE', path: req.url, body: null } });
         if (held) return send(res, held.status, held.body);
+        // To the 30-day trash, with undo (the team audit, 2026-11-28); deleted for good from there, or 30 days on.
+        if (trashRecord) { trashRecord(ws, auth, rec); recordsChanged(rec.projectId); return send(res, 200, { ok: true, trashed: true }); }
         recordGone(rec, auth.member);
         return send(res, 200, { ok: true });
       }
@@ -2965,5 +2968,5 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
     const names = p.types.filter((x) => x.trade && TRADES[x.trade]).map((x) => TRADES[x.trade].name).slice(0, 20);
     cf.choices = names.map((n, i) => ({ id: rid(6), label: n.slice(0, 60), color: COLORS[i % COLORS.length] }));
   }
-  return { addPriceList, kindStepsAll, mayEditJob, onVisit: (rec, memberId) => !!visitorsOf(rec.id)?.has(memberId), seesRec, seesJob, reseeJob, reseeAll, reseeWs, isJobT, pricedWrite, rawFor, seesPrices, viewOf, FULL, isPriced, pricedIds, redactValues, jobRecord, announceRecord, publicRecordOf: (rec, view = null) => publicRecord(rec, view), typeOfP: (p, id) => typeOf(p, id), profileOf, moveLicensesOut, isProfile, autoSetClean, autoSetValues, autoUpdate, carryOver, dateField, dateOf, recName, importProject, cleanSpec, createRecord, publicRecord, updateRecord, route, v1, keyAuth, makeHook, publicHook, deliver, emit, quoteOf, quotePage, seesMsg, stateFor, sees, recordActivity, recordNews, words, fillFromProject, fromProjectOk, recordStory, priceList, recordAt, itemsTotals, shareRecord, TEMPLATES: Object.fromEntries(Object.entries(TEMPLATES).map(([k, t]) => [k, { name: t.name, icon: t.icon, about: t.about }])) };
+  return { recordGone, deletedNews: (rec, by) => hooksFire(rec, 'record.deleted', by), addPriceList, kindStepsAll, mayEditJob, onVisit: (rec, memberId) => !!visitorsOf(rec.id)?.has(memberId), seesRec, seesJob, reseeJob, reseeAll, reseeWs, isJobT, pricedWrite, rawFor, seesPrices, viewOf, FULL, isPriced, pricedIds, redactValues, jobRecord, announceRecord, publicRecordOf: (rec, view = null) => publicRecord(rec, view), typeOfP: (p, id) => typeOf(p, id), profileOf, moveLicensesOut, isProfile, autoSetClean, autoSetValues, autoUpdate, carryOver, dateField, dateOf, recName, importProject, cleanSpec, createRecord, publicRecord, updateRecord, route, v1, keyAuth, makeHook, publicHook, deliver, emit, quoteOf, quotePage, seesMsg, stateFor, sees, recordActivity, recordNews, words, fillFromProject, fromProjectOk, recordStory, priceList, recordAt, itemsTotals, shareRecord, TEMPLATES: Object.fromEntries(Object.entries(TEMPLATES).map(([k, t]) => [k, { name: t.name, icon: t.icon, about: t.about }])) };
 }

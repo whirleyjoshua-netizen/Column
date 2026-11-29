@@ -204,6 +204,16 @@ try {
   await A.tap(`document.querySelector('#projects .pj-top [aria-label="All boards"]')`);
   await A.tap(`[...document.querySelectorAll('#projects .pj-card')].find((c) => c.querySelector('b')?.textContent.trim() === 'Board')`);
   await A.tap(`[...document.querySelectorAll('#projects .pj-card-r')].find((c) => c.textContent.includes('Kitchen blinds'))`);
+  // Deleting goes to a 30-day trash, with Undo (the team audit, 2026-11-28).
+  await A.until(`!!document.querySelector('#projects .pj-panel [aria-label="Record options"]')`);
+  await A.ev(`document.querySelector('#projects .pj-panel [aria-label="Record options"]').click(); true`);
+  await A.until(`[...document.querySelectorAll('#menu button')].some((b) => b.textContent.startsWith('Delete this'))`);
+  await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent.startsWith('Delete this')).click(); true`);
+  await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent.startsWith('Delete this') || /again to confirm/i.test(b.textContent))?.click(); true`);
+  ok(await A.until(`[...document.querySelectorAll('#toasts .toast')].some((x) => /Deleted/.test(x.textContent) && [...x.querySelectorAll('button')].some((b) => b.textContent === 'Undo'))`) && await A.until(`![...document.querySelectorAll('#projects .pj-card-r')].some((c) => c.textContent.includes('Kitchen blinds'))`), 'deleting the job: gone from the board, with Undo');
+  await A.ev(`[...document.querySelectorAll('#toasts .toast button')].find((b) => b.textContent === 'Undo').click(); true`);
+  ok(await A.until(`[...document.querySelectorAll('#projects .pj-card-r')].some((c) => c.textContent.includes('Kitchen blinds'))`, 8000), 'Undo brings it back');
+  await A.tap(`[...document.querySelectorAll('#projects .pj-card-r')].find((c) => c.textContent.includes('Kitchen blinds'))`);
   if (await A.ev(`!${P('.pj-camp-btn')}`)) { await A.tap(P('.pj-panel .pj-tab[data-tab=overview]')); await A.until(`!!${P('.pj-camp-btn')}`); } // + Campaign is on the Overview
   await A.tap(P('.pj-camp-btn'));
   await A.until(`[...document.querySelectorAll('#menu button')].some((b) => b.textContent === 'New campaign for this job')`);

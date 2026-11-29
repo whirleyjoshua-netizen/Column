@@ -81,7 +81,7 @@ fs.mkdirSync(FILES_DIR, { recursive: true });
 // Everything lives in memory; save() hands the whole thing to the store a moment later.
 const IMPORT_PATH = path.join(DATA_DIR, 'import-pending.json');
 const store = await openStore({ url: process.env.DATABASE_URL, file: DB_PATH, importFile: IMPORT_PATH });
-let db = { punches: {}, workspaces: {}, tokens: {}, items: {}, entries: {}, tasks: {}, uploads: {}, campaigns: {}, goals: {}, attempts: {}, lists: {}, templates: {}, msgTemplates: {}, calendars: {}, ai: {}, pss: {}, sends: {}, bills: {}, meetings: {}, money: {}, budgets: {}, plans: {}, sidekick: {}, vaults: {}, vaultItems: {}, signs: {}, signatures: {}, trips: {}, pins: {}, zones: {}, comments: {}, users: {}, resets: {}, invites: {}, exports: {}, contacts: {}, optouts: {}, unsubs: {}, gcontacts: {}, automations: {}, notices: {}, calfeeds: {}, pushSubs: {}, keys: {}, mileage: {}, trash: {}, docTemplates: {}, flowWaits: {}, vaultDrops: {}, flowSecrets: {}, contactGroups: {}, proofs: {} };
+let db = { punches: {}, recordTrash: {}, workspaces: {}, tokens: {}, items: {}, entries: {}, tasks: {}, uploads: {}, campaigns: {}, goals: {}, attempts: {}, lists: {}, templates: {}, msgTemplates: {}, calendars: {}, ai: {}, pss: {}, sends: {}, bills: {}, meetings: {}, money: {}, budgets: {}, plans: {}, sidekick: {}, vaults: {}, vaultItems: {}, signs: {}, signatures: {}, trips: {}, pins: {}, zones: {}, comments: {}, users: {}, resets: {}, invites: {}, exports: {}, contacts: {}, optouts: {}, unsubs: {}, gcontacts: {}, automations: {}, notices: {}, calfeeds: {}, pushSubs: {}, keys: {}, mileage: {}, trash: {}, docTemplates: {}, flowWaits: {}, vaultDrops: {}, flowSecrets: {}, contactGroups: {}, proofs: {} };
 const loaded = await store.load();
 if (loaded.db) db = { ...db, ...loaded.db };
 if (loaded.fromFile) console.log(`Moving ${path.basename(loaded.fromFile)} into Postgres.`);
@@ -1148,7 +1148,14 @@ const badRequest = (msg) => Object.assign(new Error(msg), { status: 400 });
 
 function publicEntry(e) {
   const { wsId, ...rest } = e;
+  // A visit carries its job's address, for Navigate on the person's own Next job (the team audit: no Navigate).
+  if (e.visitId && e.recordId) { const w = visitWhere(e.recordId); if (w) rest.where = w; }
   return rest;
+}
+function visitWhere(recId) {
+  const rec = db.records[recId], p = rec && db.projects[rec.projectId], t = p?.types.find((x) => x.id === rec.typeId);
+  const f = t?.fields.find((x) => x.key === 'address' && x.type === 'text');
+  return f && typeof rec.values[f.id] === 'string' ? rec.values[f.id].slice(0, 200) : '';
 }
 
 function applyEntry(e, body) {
@@ -2306,7 +2313,13 @@ function sendZip(req, res, folder) {
 
 // ---------- public share links: /s/<token> is a download page for one file or folder, no sign-in ----------
 const liveShare = (it) => it?.share && (!it.share.expiresAt || it.share.expiresAt > Date.now());
-const sharedItem = (token) => Object.values(db.items).find((it) => it.share?.token === token && liveShare(it) && it.status === 'ready' && !offline(it.wsId));
+// A file in a deleted job's folder or chat (in the trash) isn't shared while it's there.
+const inTrashedJob = (it) => {
+  const top = topItem(it), ws = db.workspaces[it.wsId];
+  const st = top?.stackId && ws?.stacks.find((x) => x.id === top.stackId), ch = top?.channelId && ws?.channels.find((x) => x.id === top.channelId);
+  return !!((st?.recordId && db.recordTrash?.[st.recordId]) || (ch?.recordId && db.recordTrash?.[ch.recordId]));
+};
+const sharedItem = (token) => Object.values(db.items).find((it) => it.share?.token === token && liveShare(it) && it.status === 'ready' && !offline(it.wsId) && !inTrashedJob(it));
 const escHtml = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 function fmtBytes(n) {
   const u = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -2628,6 +2641,84 @@ function jobStackOfItem(x) {
 // A job is gone (or its list, or its board): its stack and the stack's files go as a deleted campaign's do.
 // Everything that goes with a deleted record (one, or its list's or board's): its visits, draft invoices, runs, gear
 // links, campaign links and job stack.
+// ---------- deleted records: a 30-day trash, with undo (the team audit, 2026-11-28: an apprentice deleted a $7,400 job
+// for good, with no trash and no undo). Deleting moves the record aside with what would go with it (its visits, draft
+// invoices, Checklist and flow runs, with their phases and tasks), so it's gone from every list and calendar. Restore
+// puts it all back as it was. Deleting it for good (or the sweep, 30 days on) puts it back for a moment and deletes it
+// as before (PJ.recordGone → recordGoneAll), so there is one way things are cleaned up. db.recordTrash[recordId].
+const RECORD_TRASH_DAYS = 30;
+function trashRecord(ws, auth, rec) {
+  const id = rec.id;
+  const campaigns = Object.values(db.campaigns).filter((c) => c.jobId === id || (c.recordId === id && JF.isJobRun(c)));
+  const cids = new Set(campaigns.map((c) => c.id));
+  const goals = Object.values(db.goals).filter((g) => cids.has(g.campaignId));
+  const gids = new Set(goals.map((g) => g.id));
+  const tasks = Object.values(db.tasks).filter((t) => gids.has(t.goalId));
+  const entries = Object.values(db.entries).filter((e) => e.recordId === id);
+  const invoices = Object.values(db.invoices || {}).filter((x) => x.recordId === id && x.status === 'draft');
+  // What deleting unlinks straight away (as it always did), kept so Restore can link it again: other campaigns run for
+  // it, gear checked out to it, and other records' links and job fields pointing at it.
+  const unlinked = { campaigns: [], units: [], links: [] };
+  for (const c of Object.values(db.campaigns)) if (c.recordId === id && !campaigns.includes(c)) { unlinked.campaigns.push(c.id); c.recordId = null; broadcast(c.wsId, { type: 'campaign', campaign: publicCampaign(c) }); }
+  for (const u of Object.values(db.invUnits || {})) if (u.jobId === id) { unlinked.units.push(u.id); u.jobId = null; }
+  for (const r of Object.values(db.records)) {
+    if (r.wsId !== ws.id || r.id === id) continue;
+    const rp = db.projects[r.projectId];
+    let changed = false;
+    for (const f of (rp && PJ.typeOfP(rp, r.typeId)?.fields) || []) {
+      const v = r.values[f.id];
+      if (f.type === 'job' && v === id) { unlinked.links.push({ recordId: r.id, fieldId: f.id, job: true }); delete r.values[f.id]; changed = true; }
+      else if (r.projectId === rec.projectId && Array.isArray(v) && v.includes(id)) { unlinked.links.push({ recordId: r.id, fieldId: f.id, at: v.indexOf(id) }); const rest = v.filter((x) => x !== id); if (rest.length) r.values[f.id] = rest; else delete r.values[f.id]; changed = true; }
+    }
+    if (changed) { r.updatedAt = Date.now(); broadcast(r.wsId, { type: 'record', record: PJ.publicRecordOf(r), projectId: r.projectId }); }
+  }
+  db.recordTrash[id] = { id, wsId: ws.id, rec, entries, invoices, campaigns, goals, tasks, unlinked, by: auth.member, byId: auth.memberId, at: Date.now(), until: Date.now() + RECORD_TRASH_DAYS * 864e5 };
+  delete db.records[id];
+  for (const e of entries) { delete db.entries[e.id]; pushEntry(e, 'delete'); }
+  for (const x of invoices) delete db.invoices[x.id];
+  for (const t of tasks) delete db.tasks[t.id];
+  for (const g of goals) delete db.goals[g.id];
+  for (const c of campaigns) delete db.campaigns[c.id];
+  save();
+  broadcast(ws.id, { type: 'record:remove', id, projectId: rec.projectId });
+  broadcast(ws.id, { type: 'resync' }); // its visits, steps and runs leave everyone's lists
+  PJ.deletedNews(rec, auth.member); // automations and webhooks hear it was deleted, now (not again 30 days on)
+}
+// Restore links what deleting unlinked, where it's all still there.
+function relink(x) {
+  const u = x.unlinked || {};
+  for (const cid of u.campaigns || []) { const c = db.campaigns[cid]; if (c && !c.recordId) { c.recordId = x.id; broadcast(c.wsId, { type: 'campaign', campaign: publicCampaign(c) }); } }
+  for (const uid of u.units || []) { const un = db.invUnits?.[uid]; if (un && !un.jobId && un.status === 'out') un.jobId = x.id; }
+  for (const l of u.links || []) {
+    const r = db.records[l.recordId];
+    if (!r) continue;
+    if (l.job) { if (!r.values[l.fieldId]) r.values[l.fieldId] = x.id; }
+    else { const v = Array.isArray(r.values[l.fieldId]) ? r.values[l.fieldId] : []; if (!v.includes(x.id)) { v.splice(Math.min(l.at ?? v.length, v.length), 0, x.id); r.values[l.fieldId] = v; } }
+    r.updatedAt = Date.now();
+    broadcast(r.wsId, { type: 'record', record: PJ.publicRecordOf(r), projectId: r.projectId });
+  }
+}
+// Everything back where it was (restore; and for a moment before deleting it for good).
+function untrash(x) {
+  db.records[x.id] = x.rec;
+  for (const e of x.entries) db.entries[e.id] = e;
+  for (const y of x.invoices) db.invoices[y.id] = y;
+  for (const c of x.campaigns) db.campaigns[c.id] = c;
+  for (const g of x.goals) db.goals[g.id] = g;
+  for (const t of x.tasks) db.tasks[t.id] = t;
+  delete db.recordTrash[x.id];
+}
+function purgeTrashed(x) {
+  untrash(x);
+  if (db.projects[x.rec.projectId]) PJ.recordGone(x.rec, x.by, true);
+  else { delete db.records[x.id]; recordGoneAll(x.rec); } // its board was deleted meanwhile
+  save();
+}
+function recordTrashSweep() {
+  for (const x of Object.values(db.recordTrash || {})) if ((x.until || 0) < Date.now()) { try { purgeTrashed(x); } catch (e) { alarm('Deleting a trashed record failed', e); } }
+}
+setTimeout(recordTrashSweep, 800);
+setInterval(recordTrashSweep, 60 * 60_000);
 function recordGoneAll(rec) { dropVisits(rec); INV.dropFor(rec); JF.dropFor(rec); campsOffJob(rec); jcGone(rec); jobStackGone(rec); }
 function jobStackGone(rec) {
   const ws = db.workspaces[rec.wsId];
@@ -9415,6 +9506,32 @@ async function api(req, res, url) {
     if (!isDay(week || '')) return send(res, 400, { error: 'Pick a week.' });
     return send(res, 200, workload(ws, week));
   }
+  // Deleted records (the 30-day trash): owners and admins see, restore and delete them for good.
+  if (a === 'record-trash') {
+    if (!isAdmin(auth)) return send(res, 403, { error: 'Only team owners and admins open the trash.' });
+    if (m === 'GET' && !b) {
+      return send(res, 200, Object.values(db.recordTrash || {}).filter((x) => x.wsId === ws.id).sort((x, y) => y.at - x.at).map((x) => {
+        const p = db.projects[x.rec.projectId];
+        const t = p && PJ.typeOfP(p, x.rec.typeId);
+        return { id: x.id, name: (p && PJ.recName(p, x.rec)) || 'Untitled', projectId: x.rec.projectId, project: p?.name || '', list: t?.singular || t?.name || '', by: x.by, at: x.at, until: x.until, visits: new Set(x.entries.map((e) => e.visitId).filter(Boolean)).size };
+      }));
+    }
+    const x = b && db.recordTrash?.[b];
+    if (!x || x.wsId !== ws.id) return send(res, 404, { error: 'That’s no longer in the trash.' });
+    if (m === 'POST' && c === 'restore') {
+      if (!db.projects[x.rec.projectId]) return send(res, 409, { error: 'Its board was deleted, so it can’t come back.' });
+      untrash(x);
+      relink(x);
+      for (const e of x.entries) pushEntry(e, 'save');
+      save();
+      PJ.reseeAll?.(ws.id);
+      broadcast(ws.id, { type: 'record', record: PJ.publicRecordOf(x.rec), projectId: x.rec.projectId });
+      broadcast(ws.id, { type: 'resync' });
+      return send(res, 200, { ok: true, record: PJ.publicRecordOf(x.rec, PJ.viewOf(ws.id, auth.memberId)) });
+    }
+    if (m === 'DELETE' && !c) { purgeTrashed(x); return send(res, 200, { ok: true }); }
+    return send(res, 405, { error: 'Method not allowed' });
+  }
   // The time clock (the team audit, step 7): clock in and out, timesheets, fixing a punch.
   if (a === 'clock') return TC.route(req, res, ws, auth, b, c);
   if (a === 'hours' && m === 'GET') {
@@ -13092,7 +13209,7 @@ async function replayAs(ws, memberId, approvalId, { method, path: p, body }, as 
   return { status, body: parsed };
 }
 const hold = (...a) => RULES.hold(...a);
-const PJ = projectsModule({ mayDo: (wsId, memberId, k) => mayDo(wsId, memberId, k), jobCurrentWho: (rec) => JF.currentWho(rec), onTouch: (rec) => JF.wake(rec.id), docsOf, bizHtml, inkedPng, jobQuote: (rec) => JF.jobQuote(rec), seesLinked: (kind, x, memberId) => canSee({ memberId }, kind, x), proofUrl: (ws) => pagesProof(ws), onEvent: (...a) => recordEvent(...a), onPrice: (...a) => priceChanged(...a), canSeeItem: (auth, it) => canSee(auth, 'item', it), seal, unseal, db, save, broadcast, rid, hold, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, allowLocalHooks: process.env.ALLOW_LOCAL_WEBHOOKS === '1', qrSvg, publicUrl: PUBLIC_URL,
+const PJ = projectsModule({ trashRecord: (ws, auth, rec) => trashRecord(ws, auth, rec), mayDo: (wsId, memberId, k) => mayDo(wsId, memberId, k), jobCurrentWho: (rec) => JF.currentWho(rec), onTouch: (rec) => JF.wake(rec.id), docsOf, bizHtml, inkedPng, jobQuote: (rec) => JF.jobQuote(rec), seesLinked: (kind, x, memberId) => canSee({ memberId }, kind, x), proofUrl: (ws) => pagesProof(ws), onEvent: (...a) => recordEvent(...a), onPrice: (...a) => priceChanged(...a), canSeeItem: (auth, it) => canSee(auth, 'item', it), seal, unseal, db, save, broadcast, rid, hold, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, allowLocalHooks: process.env.ALLOW_LOCAL_WEBHOOKS === '1', qrSvg, publicUrl: PUBLIC_URL,
   onRecordGone: (rec) => recordGoneAll(rec), stageGate: (...a) => stageGate(...a),
  onMade: (rec) => jobMade(rec),
   onRecordNews: (rec) => { jobChanged(rec); jobChatFollow(rec); jcFromField(rec); if (rec.share || rec.qbo?.estId) QB.soon(rec.wsId); },
