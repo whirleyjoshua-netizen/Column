@@ -2901,6 +2901,9 @@ function startList(ws, auth) {
   const agents = tools.agents && ['agents', asked];
   if (!isAdmin(auth)) {
     if (Date.now() - (me.createdAt || ws.createdAt || 0) > START_DAYS * 86_400_000) return null;
+    // A crew member on a trades team: no AI key or agents step (they can't use either until an owner adds a key; the
+    // team audit, step 4). Their phone's Home leads with the work.
+    if (setup.kind === 'trades') return [['calendar', cal]].map(([key, done]) => ({ key, done }));
     return [['calendar', cal], (tools.sidekick || tools.agents) && ['ai', ai], agents].filter(Boolean).map(([key, done]) => ({ key, done }));
   }
   if (Date.now() - (ws.createdAt || 0) > START_DAYS * 86_400_000) return null;
@@ -11100,6 +11103,15 @@ async function api(req, res, url) {
     const st = (ws.setup ||= {});
     if (body.solo !== undefined) st.solo = !!body.solo;
     if (body.kind !== undefined) st.kind = SETUP_KINDS.includes(body.kind) ? body.kind : 'other';
+    // Do you send quotes? (the team audit, step 4): yes gives setup's Jobs project a Price list, to quote from.
+    if (body.quotes !== undefined) {
+      if (typeof body.quotes !== 'boolean') return send(res, 400, { error: 'quotes is true or false.' });
+      st.quotes = body.quotes;
+      const jp = db.projects[st.jobsProjectId];
+      if (body.quotes && jp && jp.wsId === ws.id && !jp.types.some((x) => x.key === 'price_list')) {
+        try { PJ.addPriceList(jp); } catch (e) { console.error('Adding a price list failed:', e.message); }
+      }
+    }
     if (body.done) Object.assign(st, { pending: false, doneAt: Date.now(), by: auth.member });
     save();
     broadcast(ws.id, { type: 'workspace' });

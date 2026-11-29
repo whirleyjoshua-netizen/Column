@@ -6974,7 +6974,7 @@
   // Just me or a team; what kind of business (switches on the right tools and starts the right project); the AI key;
   // the website (Company HQ reads it); the calendar. Every step can be skipped, and each does its work through the
   // usual routes. Owners and admins of a team that hasn't finished it see it once, when they arrive.
-  const SET = { step: 0, solo: null, kind: null, trades: new Set(), made: false, busy: false, found: null };
+  const SET = { step: 0, solo: null, kind: null, quotes: null, trades: new Set(), made: false, busy: false, found: null };
   const SU_KINDS = {
     trades: ['🛠️', 'Trades & field service', 'Installs, repairs, cleaning, contracting: jobs at customers’ places', { projects: true, map: true, bills: true }],
     services: ['🤝', 'Agency or services', 'Consulting, design, marketing, professional services: clients and projects', { projects: true, bills: true }],
@@ -6994,8 +6994,9 @@
     closeSetup();
     if (!skipped) toast('You’re set up. Your next steps are on Home.');
   }
-  // The steps this person gets: trades pick their kinds of work; the website step needs an AI key.
-  const suSteps = () => ['who', 'kind', ...(SET.kind === 'trades' ? ['trades'] : []), 'ai', 'site', 'calendar'];
+  // The steps this person gets (the team audit, step 4): trades pick their kinds of work and say whether they quote, with
+  // no AI key or website step (both need a key; Company HQ and Settings keep them for later); a team gets an invite step.
+  const suSteps = () => ['who', 'kind', ...(SET.kind === 'trades' ? ['trades', 'quotes'] : []), ...(SET.solo === false ? ['invite'] : []), ...(SET.kind === 'trades' ? [] : ['ai', 'site']), 'calendar'];
   function drawSetup() {
     const card = $('#setupWrap .su-card');
     if (!card) return;
@@ -7033,6 +7034,32 @@
         })))))).catch((e) => grid.replaceChildren(h('p', { class: 'err' }, e.message)));
         go.onclick = async () => { go.disabled = true; go.textContent = 'Setting up…'; await suApply(); next(); };
         return [h('h2', {}, 'What do you do?'), h('p', { class: 'muted' }, 'Pick everything. Each kind of work gets its own job details, checklist and stages.'), grid, h('div', { class: 'su-go' }, go)];
+      },
+      quotes: () => [
+        h('h2', {}, 'Do you send quotes?'),
+        h('p', { class: 'muted' }, 'A price before the work. Each job can go to the customer as its quote, to accept online; accepting moves the job on.'),
+        h('div', { class: 'su-opts' },
+          opt(SET.quotes === true, '📝', 'Yes, I quote first', 'Adds a price list to quote from', async () => { SET.quotes = true; await api('PATCH', '/setup', { quotes: true }).catch((e) => toast(e.message)); next(); }),
+          opt(SET.quotes === false, '🧾', 'No, I just do the work', 'Invoice when it’s done', async () => { SET.quotes = false; api('PATCH', '/setup', { quotes: false }).catch(() => {}); next(); })),
+      ],
+      invite: () => {
+        const box = h('textarea', { class: 'su-invite', rows: 3, placeholder: 'luis@example.com, kayla@example.com', 'aria-label': 'Their email addresses' });
+        const go = h('button', { class: 'btn primary-btn' }, 'Send invites');
+        go.onclick = async () => {
+          if (!box.value.trim()) return box.focus();
+          go.disabled = true;
+          try {
+            const r = await api('POST', '/invites', { emails: box.value });
+            const sent = r.invites.filter((x) => x.sent).length;
+            toast(sent ? `${plural(sent, 'invite')} emailed` : 'Invite links made: copy them in Settings → People and send them.');
+            next();
+          } catch (e) { toast(e.message); go.disabled = false; }
+        };
+        return [
+          h('h2', {}, 'Invite your team'),
+          h('p', { class: 'muted' }, 'Their email addresses, and each gets a link to join. They come in as members: you set what each can use in Settings → Roles.'),
+          box,
+          h('div', { class: 'su-go' }, h('button', { class: 'linkish', onclick: next }, 'I’ll do this later'), go)];
       },
       ai: () => {
         if (S.ai && Object.keys(S.ai.keys || {}).length) return [h('h2', {}, 'Your AI key'), h('p', {}, '✓ Your AI key is already set up. Your agents and Sidekick are ready.'), h('div', { class: 'su-go' }, h('button', { class: 'btn primary-btn', onclick: next }, 'Next'))];
@@ -7102,7 +7129,7 @@
     const tools = SU_KINDS[k]?.[3] || {};
     try {
       if (Object.keys(tools).length) S.workspace = await api('PATCH', '/workspace', { tools });
-      if (k === 'trades' && SET.trades.size) await newJobsProject([...SET.trades]);
+      if (k === 'trades' && SET.trades.size) await newJobsProject([...SET.trades], { setup: true });
       else if (k === 'services') prUpsertProject(await api('POST', '/projects', { template: 'crm', name: 'Sales pipeline' }));
       else if (k === 'software') prUpsertProject(await api('POST', '/projects', { template: 'tech', name: S.workspace?.name || 'Our product' }));
       SET.made = true;
@@ -19295,8 +19322,8 @@
     go.addEventListener('click', () => { closeSheet(); done([...picked]); });
     sheet(title, [h('p', { class: 'day-hint' }, 'Pick everything you do. Each gets its own job details, checklist and stages, and you can change any of it later.'), grid, extra, h('div', { class: 'btns' }, go)]);
   }
-  async function newJobsProject(trades, { bids = false, name = '', private: priv = false } = {}) {
-    const p = await api('POST', '/projects', { template: 'trades', trades, name: name || 'Jobs', ...(bids ? { bids: true } : {}), ...(priv ? { private: true } : {}) }).catch((e) => (toast(e.message), null));
+  async function newJobsProject(trades, { bids = false, name = '', private: priv = false, setup = false } = {}) {
+    const p = await api('POST', '/projects', { template: 'trades', trades, name: name || 'Jobs', ...(bids ? { bids: true } : {}), ...(priv ? { private: true } : {}), ...(setup ? { setup: true } : {}) }).catch((e) => (toast(e.message), null));
     if (!p) return null;
     prUpsertProject(p);
     PR.records.set(p.id, []);

@@ -2995,6 +2995,7 @@ button.hq-entry:hover { background: var(--card-hover); }
 .su-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .su-row input { flex: 1; min-width: 200px; font: inherit; }
 .su-row select { font: inherit; }
+.su-invite { width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); resize: vertical; }
 .su-go { display: flex; align-items: center; justify-content: flex-end; gap: 14px; margin-top: 8px; }
 .su-trades section { margin-bottom: 10px; }
 .su-trades h4 { margin: 4px 0 6px; font-size: 13px; color: var(--muted); }

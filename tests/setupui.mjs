@@ -102,28 +102,32 @@ try {
   ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'What do you do?' && document.querySelectorAll('#setupWrap .pj-trade').length > 5`), 'trades pick what they do');
   await A.ev(`[...document.querySelectorAll('#setupWrap .pj-trade')].slice(0, 2).forEach((b) => b.click())`);
   await pick('Set up my Jobs');
-  ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Switch on your AI team'`, 10000), 'then the AI key');
+  // Trades (the team audit, step 4): Do you send quotes? next, and no AI key or website step.
+  ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Do you send quotes?'`, 10000), 'then Do you send quotes?');
   let st = await api('GET', '/state');
   ok(st.workspace.tools.projects && st.workspace.tools.map && st.workspace.tools.bills, 'trades switched on Jobs, Map and Finance');
   ok(st.projects.some((p) => p.template === 'trades' && p.types.filter((t) => t.trade).length === 2 && !p.types.some((t) => t.key === 'licenses')), 'and started a Jobs project with the two kinds of work (licenses & insurance are in the workspace profile, not beside them)');
   ok(st.workspace.setup.solo === true && st.workspace.setup.kind === 'trades' && st.workspace.setup.pending, 'the answers are kept; setup isn’t finished yet');
-  await A.ev(`(() => { const c = document.querySelector('#setupWrap'); c.querySelector('select').value = 'anthropic'; c.querySelector('input[type=password]').value = 'sk-ant-test-key-1234567890'; return true; })()`);
-  await pick('Save and continue');
-  ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Tell Kloomie about your business'`, 10000), 'then the website');
-  ok(Object.keys((await api('GET', '/ai')).keys).includes('anthropic'), 'the AI key is saved');
-  await A.ev(`(() => { document.querySelector('#setupWrap input[type=url]').value = '${SITE}/'; return true; })()`);
-  await pick('Read my site');
-  ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Here’s what Kloomie found'`, 15000), 'Kloomie reads the site');
-  ok(await A.ev(`document.querySelector('#setupWrap').textContent.includes('found 4 things') && document.querySelector('#setupWrap').textContent.includes('Pricing')`), 'it says what it found, and what the site doesn’t say');
-  await pick('Add 4 to my profile');
-  ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Bring in your calendar'`), 'then the calendar');
-  ok((await api('GET', '/hq')).entries.filter((x) => x.status === 'approved').length >= 4, 'the profile has what was found in it');
+  await pick('Yes, I quote first');
+  ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Bring in your calendar'`), 'then the calendar: no AI key or website step for trades, and no invite step for just me');
+  st = await api('GET', '/state');
+  ok(st.workspace.setup.quotes === true && st.projects.some((p) => p.template === 'trades' && p.types.some((t) => t.key === 'price_list')), 'quoting first gave the Jobs a price list');
+  // Back and Set up my Jobs again: still one Jobs board (it made four in the test).
+  await A.ev(`[...document.querySelectorAll('#setupWrap .linkish')].find((b) => b.textContent.includes('Back')).click(); true`);
+  await A.ev(`[...document.querySelectorAll('#setupWrap .linkish')].find((b) => b.textContent.includes('Back')).click(); true`);
+  await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'What do you do?'`);
+  await sleep(300);
+  await pick('Set up my Jobs');
+  await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Do you send quotes?'`);
+  ok((await api('GET', '/state')).projects.filter((p) => p.template === 'trades').length === 1, 'going back and setting up again keeps one Jobs board');
+  await pick('Yes, I quote first');
+  await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Bring in your calendar'`);
   await pick('Finish');
   ok(await A.until(`!document.querySelector('#setupWrap')`), 'Finish closes it');
   st = await api('GET', '/state');
   ok(st.workspace.setup.pending === false, 'setup is done');
   const keys = st.start.map((x) => x.key + (x.done ? '✓' : ''));
-  ok(!keys.some((k) => k.startsWith('invite')) && keys.includes('hq✓') && keys.includes('ai✓') && keys.some((k) => k.startsWith('job')), 'Get started is made for her: profile and AI done, her first job next, no invite step: ' + keys.join(' '));
+  ok(!keys.some((k) => k.startsWith('invite')) && keys.some((k) => k.startsWith('job')), 'Get started is made for her: her first job next, no invite step: ' + keys.join(' '));
   ok(await A.until(`[...document.querySelectorAll('#home .start-row')].some((r) => r.textContent.includes('Add your first job'))`), 'and Home shows it');
   await A.ev(`location.reload()`).catch(() => {});
   await sleep(2000);
@@ -140,18 +144,35 @@ try {
   await pick('Me and my team');
   await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'What kind of business?'`);
   await pick('Software or tech');
-  ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Switch on your AI team'`, 10000), 'software goes straight to the AI key');
+  // A team gets an invite step (the team audit, step 4).
+  ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Invite your team'`, 10000), 'a team gets Invite your team');
+  await A.ev(`(() => { document.querySelector('#setupWrap .su-invite').value = 'ava${t}@t.test, ben${t}@t.test'; return true; })()`);
+  await pick('Send invites');
+  ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Switch on your AI team'`, 10000), 'then the AI key (not a trades team)');
+  ok((await apiAs(await A.ev(`JSON.parse(localStorage.getItem('column.token'))`))('GET', '/invites')).length === 2, 'two invites were made');
   await pick('I’ll do this later');
   ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Tell Kloomie about your business' && document.querySelector('#setupWrap .primary-btn').disabled`), 'without a key the site can’t be read yet, and it says so');
-  await pick('Skip for now');
-  await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Bring in your calendar'`);
+  await A.ev(`[...document.querySelectorAll('#setupWrap .linkish')].find((b) => b.textContent.includes('Back')).click(); true`);
+  await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Switch on your AI team'`);
+  await A.ev(`(() => { const c = document.querySelector('#setupWrap'); c.querySelector('select').value = 'anthropic'; c.querySelector('input[type=password]').value = 'sk-ant-test-key-1234567890'; return true; })()`);
+  await pick('Save and continue');
+  ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Tell Kloomie about your business'`, 10000), 'then the website');
+  const api3 = apiAs(await A.ev(`JSON.parse(localStorage.getItem('column.token'))`));
+  ok(Object.keys((await api3('GET', '/ai')).keys).includes('anthropic'), 'the AI key is saved');
+  await A.ev(`(() => { document.querySelector('#setupWrap input[type=url]').value = '${SITE}/'; return true; })()`);
+  await pick('Read my site');
+  ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Here’s what Kloomie found'`, 15000), 'Kloomie reads the site');
+  ok(await A.ev(`document.querySelector('#setupWrap').textContent.includes('found 4 things') && document.querySelector('#setupWrap').textContent.includes('Pricing')`), 'it says what it found, and what the site doesn’t say');
+  await pick('Add 4 to my profile');
+  ok(await A.until(`document.querySelector('#setupWrap h2')?.textContent === 'Bring in your calendar'`), 'then the calendar');
+  ok((await api3('GET', '/hq')).entries.filter((x) => x.status === 'approved').length >= 4, 'the profile has what was found in it');
   await pick('Finish');
   await A.until(`!document.querySelector('#setupWrap')`);
   const api2 = apiAs(await A.ev(`JSON.parse(localStorage.getItem('column.token'))`));
   st = await api2('GET', '/state');
   ok(st.projects.some((p) => p.template === 'tech'), 'a development board was started');
   const k2 = st.start.map((x) => x.key);
-  ok(k2.includes('invite') && k2.includes('work') && !k2.includes('job') && st.start.find((x) => x.key === 'ai').done === false, 'their list has inviting the team, the first piece of work, and the AI key still to do: ' + k2.join(' '));
+  ok(k2.includes('invite') && k2.includes('work') && !k2.includes('job') && st.start.find((x) => x.key === 'ai').done === true && st.start.find((x) => x.key === 'hq').done === true, 'their list has inviting the team and the first piece of work, with the AI key and profile done: ' + k2.join(' '));
 
   // ----- Skip setup -----
   await signOut();
@@ -168,7 +189,7 @@ try {
   ok(await A.ev(`!document.querySelector('#setupWrap')`), 'he doesn’t get the owner’s setup');
   ok(await A.until(`document.querySelector('#home .start')?.textContent.includes('Welcome to ' + ${JSON.stringify(team1)})`), 'he gets “Welcome to Desert Shade”');
   const lk = (await apiAs(await A.ev(`JSON.parse(localStorage.getItem('column.token'))`))('GET', '/state')).start.map((x) => x.key);
-  ok(lk.join() === 'calendar,ai,agents', 'with his own steps: calendar, AI key, agents');
+  ok(lk.join() === 'calendar', 'with his own step: the calendar (no AI key or agents step on a trades team): ' + lk.join());
   // Phone width on the setup itself
   await A.cmd('Emulation.setDeviceMetricsOverride', { width: 375, height: 800, deviceScaleFactor: 2, mobile: true });
   await A.ev(`(() => { openSetup && 0; return true; })()`).catch(() => {});
