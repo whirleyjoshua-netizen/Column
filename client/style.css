@@ -5757,8 +5757,8 @@ body:not(.wide) .contacts-bar { flex-wrap: wrap; } body:not(.wide) .contacts-bar
 .fb-wrap { display: grid; gap: 10px; }
 .fb-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .fb-preview { font-size: 13px; white-space: nowrap; }
-.fb-board { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; scroll-snap-type: x proximity; }
-.fb-col { flex: 0 0 250px; min-width: 0; border-radius: 14px; background: var(--soft, rgba(127,127,127,.08)); padding: 10px; display: grid; gap: 8px; align-content: start; scroll-snap-align: start; }
+.fb-board { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; }
+.fb-col { flex: 0 0 250px; min-width: 0; border-radius: 14px; background: var(--soft, rgba(127,127,127,.08)); padding: 10px; display: grid; gap: 8px; align-content: start; }
 .fb-colh { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
 .fb-steps { display: grid; gap: 6px; }
 .fb-step { display: flex; align-items: center; gap: 6px; text-align: left; width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--card, var(--bg)); padding: 6px 8px; font: inherit; font-size: 13px; cursor: pointer; flex-wrap: wrap; }
