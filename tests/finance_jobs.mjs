@@ -80,7 +80,8 @@ try {
   r = await ben('POST', '/money', { kind: 'out', amount: '35', day: today, category: 'Fuel', note: 'Gas to Lee', scope: 'business', jobs: [{ recordId: lee.id }] });
   ok(r.status === 200 && r.body.scope === 'business', 'Ben can put a business expense on a job');
   ok(!(await cy('GET', '/state')).body.money.some((x) => x.scope === 'business'), 'Cy (member) sees none of the business’s money');
-  ok((await cy('POST', '/money', { kind: 'out', amount: '5', day: today, scope: 'business', jobs: [{ recordId: smith.id }] })).status === 400, 'and can’t put money on a job');
+  // A member's company money (on a job or not) waits for an OK (the owner, 2026-11-29; forms step 4).
+  ok((await cy('POST', '/money', { kind: 'out', amount: '5', day: today, scope: 'business', jobs: [{ recordId: smith.id }] })).status === 202 && !(await ben('GET', '/state')).body.money.some((x) => x.amount === 500), 'and can’t put money on a job himself: it waits for an OK');
 } catch (e) {
   ok(false, 'threw: ' + e.stack);
 } finally {

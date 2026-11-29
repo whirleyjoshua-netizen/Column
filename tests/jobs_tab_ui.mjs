@@ -74,7 +74,7 @@ try {
   await A.until(`!!document.querySelector('#workTabs [data-tab=jobs]')`, 15000);
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
   ok(await A.until(`!!document.querySelector('#tool .jb-pipe')`), 'Jobs opens on Overview, with the pipeline');
-  ok(await A.ev(`['overview', 'clients', 'map', 'jobs', 'quotes', 'invoices', 'items', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'an owner’s sub-tabs: Overview, Clients, Map, Jobs, Quotes, Invoices, Items, Job Flows');
+  ok(await A.ev(`['overview', 'map', 'jobs', 'items', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'an owner’s sub-tabs (Quotes and Invoices are Workspace tabs now): Overview, Map, Jobs, Items, Job Flows');
   const tileN = (k) => `document.querySelector('#tool [data-pipe=${k}] .jb-tile-n')?.textContent`;
   ok(await A.until(`${tileN('book')} === '2' && ${tileN('today')} === '1'`), 'To book 2 (one at a Book step, and Old job two: New, not on a flow, nothing booked), Booked today 1');
   await A.tap(TOOL('[data-pipe=book]'));
@@ -82,9 +82,13 @@ try {
   await A.tap(TOOL('.jb-pipe-chip'));
   ok(await A.until(`document.querySelectorAll('#tool .jb-row[data-job]').length >= 4`), 'clearing the chip shows every job');
 
-  // Clients.
-  await A.tap(TOOL('[data-jb=clients]'));
-  ok(await A.until(`/owed/.test(document.querySelector('#tool .jb-row[data-client="${danaId}"]')?.textContent || '')`), 'Clients: Dana, with what she owes');
+  // Clients are in Contacts now (2026-11-29): Contacts → Clients.
+  await A.ev(`document.querySelector('#workTabs [data-tab=contacts]').click(); true`);
+  await A.until(`!!document.querySelector('#tool .ct-kinds [data-kind=clients]')`, 8000);
+  await A.ev(`document.querySelector('#tool .ct-kinds [data-kind=clients]').click(); true`);
+  ok(await A.until(`[...document.querySelectorAll('#tool .contact-row')].some((r) => /Dana/.test(r.textContent) && /owed/.test(r.textContent))`, 8000), 'Contacts → Clients: Dana, with what she owes');
+  await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
+  await A.until(`!!document.querySelector('#tool [data-jb=overview]')`);
 
   // The team's schedule is Calendar → Crew (Jobs' Schedule sub-tab went, 2026-11-29): the day, then the week, then a job dragged onto Sam and a day.
   await A.ev(`document.querySelector('#workTabs [data-tab=day]').click(); true`);

@@ -19,7 +19,7 @@
 const FORMS_MAX = 50, FIELDS_MAX = 30, OPTIONS_MAX = 30, SENDS_A_MINUTE = 60, PHOTOS_MAX = 10;
 const PENDING_MS = Number(process.env.FORM_PENDING_MS) || 24 * 3600_000;
 export const FIELD_TYPES = ['text', 'long', 'number', 'date', 'yesno', 'choice', 'member', 'job', 'equipment', 'place', 'photo', 'signature', 'contact', 'stock'];
-export const ACTIONS = ['save', 'checkout', 'return', 'task', 'use', 'move'];
+export const ACTIONS = ['save', 'checkout', 'return', 'task', 'use', 'move', 'money', 'timeoff', 'stage', 'request'];
 // The app's own slash commands (client/app.js slashCommands) and the words kept for forms themselves. A form can't take
 // one: tests/forms.mjs checks every command the app has is here.
 export const RESERVED = new Set(['task', 'day', 'todo', 'saved', 'preset', 'bundle', 'doc', 'vault', 'sealed', 'secret', 'spent', 'expense', 'income', 'earned', 'bill', 'budget', 'finance', 'money',
@@ -27,7 +27,7 @@ export const RESERVED = new Set(['task', 'day', 'todo', 'saved', 'preset', 'bund
   'sign', 'signature', 'email', 'folders', 'request', 'form', 'forms', 'help']);
 const CMD = /^[a-z][a-z0-9]{1,29}$/;
 
-export function formsModule({ db, save, broadcast, rid, cleanText, readJson, send, isAdmin, isDay, replayAs, addItem, baseItem, validStack, validChannel, chatOff = () => false, canSeeItem, recordAt, recordName, inventoryOk = () => false, automate = () => {}, audience = () => 'team', contactOk = () => false, contactIn = () => null, dropItem = () => {}, publicItem = (x) => x }) {
+export function formsModule({ db, save, broadcast, rid, cleanText, readJson, send, isAdmin, isDay, replayAs, addItem, baseItem, validStack, validChannel, chatOff = () => false, canSeeItem, recordAt, recordName, inventoryOk = () => false, automate = () => {}, audience = () => 'team', contactOk = () => false, contactIn = () => null, dropItem = () => {}, publicItem = (x) => x, today = () => new Date().toISOString().slice(0, 10) }) {
   db.forms ||= {};
   const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
   const formsOf = (wsId) => Object.values(db.forms).filter((x) => x.wsId === wsId).sort((a, b) => a.createdAt - b.createdAt);
@@ -79,8 +79,14 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
     if ((kind === 'use' || kind === 'move') && !has('stock')) throw err('To use or move stock, the form needs a stock field (an item and how many).');
     if (kind === 'use' && !has('place')) throw err('To use stock, the form needs a place field for where it came from.');
     if (kind === 'move' && fields.filter((f) => f.type === 'place').length < 2) throw err('To move stock, the form needs two place fields: where from, then where to.');
+    if (kind === 'money' && !has('number')) throw err('To log money, the form needs a number field for how much.');
+    if (kind === 'timeoff' && !has('date')) throw err('To ask for time off, the form needs a date field (the first day; a second date field is the last).');
+    if (kind === 'stage' && !has('job')) throw err('To move a job, the form needs a job field.');
+    if (kind === 'request' && !has('stock')) throw err('To ask Inventory for something, the form needs a stock field (an item and how many).');
     const out = { kind };
     if (kind === 'task') out.text = cleanText(a.text, 300) || `{${fields[0].label}}`;
+    if (kind === 'money') { const c = cleanText(a.category, 40); if (c) out.category = c; }
+    if (kind === 'stage') { out.to = cleanText(a.to, 60); if (!out.to) throw err('Say which stage the job moves to (like Done).'); }
     return out;
   }
   function apply(ws, x, body, fresh) {
@@ -166,9 +172,10 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
   const fill = (pattern, answers) => String(pattern || '').replace(/\{([^{}]{1,80})\}/g, (m, k) => { const a = answers.find((y) => y.label.toLowerCase() === k.trim().toLowerCase()); return a ? String(a.show) : ''; }).replace(/\s+/g, ' ').trim();
 
   // The action, through the tool's own request as the sender. Throws its refusal; { pending } when it waits for an OK.
+  // auth.formHeld: the approval this request's action waits on (auth is this request's own), read by sendForm.
   async function act(ws, auth, method, path, body) {
     const r = await replayAs(ws, auth.memberId, null, { method, path, body });
-    if (r.status === 202 && r.body?.pending) return { pending: true, body: r.body };
+    if (r.status === 202 && r.body?.pending) { auth.formHeld = r.body.approval?.id || null; return { pending: true, body: r.body }; }
     if (r.status >= 300) throw err(cleanText(r.body?.error, 300) || 'That couldn’t be done.', r.status);
     return { body: r.body };
   }
@@ -180,20 +187,20 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
       if (!eq) throw err('Pick the equipment.');
       if (k === 'checkout') {
         const r = await act(ws, auth, 'POST', `/api/inventory/units/${eq.value}/act`, { act: 'checkout', memberId: who?.value || auth.memberId, jobId: job?.value || undefined, note: note ? String(note.show).slice(0, 300) : '' });
-        if (r.pending) return { kind: k, ok: false, pending: true, text: `Waiting for an OK to check out ${eq.show}.` };
+        if (r.pending) return { kind: k, ok: false, pending: true, text: `Waiting for an OK to check out ${eq.show}.`, then: `${eq.show} is out with ${who?.show || auth.member}${job ? ', for ' + job.show : ''}.` };
         return { kind: k, ok: true, unitId: eq.value, text: `${eq.show} is out with ${who?.show || auth.member}${job ? ', for ' + job.show : ''}.` };
       }
       const pl = first(answers, 'place');
       if (!pl) throw err('Pick where it’s going.');
       const r = await act(ws, auth, 'POST', `/api/inventory/units/${eq.value}/act`, { act: 'return', placeId: pl.value, note: note ? String(note.show).slice(0, 300) : '' });
-      if (r.pending) return { kind: k, ok: false, pending: true, text: `Waiting for an OK to bring back ${eq.show}.` };
+      if (r.pending) return { kind: k, ok: false, pending: true, text: `Waiting for an OK to bring back ${eq.show}.`, then: `${eq.show} is back at ${pl.show}.` };
       return { kind: k, ok: true, unitId: eq.value, text: `${eq.show} is back at ${pl.show}.` };
     }
     if (k === 'task') {
       const text = fill(x.action.text, answers) || x.name;
       const due = first(answers, 'date');
       const r = await act(ws, auth, 'POST', '/api/tasks', { text, assigneeId: who?.value || auth.memberId, due: due?.value || null, ...(job ? { recordId: job.value } : {}) });
-      if (r.pending) return { kind: k, ok: false, pending: true, text: 'Waiting for an OK to make the task.' };
+      if (r.pending) return { kind: k, ok: false, pending: true, text: 'Waiting for an OK to make the task.', then: `Task “${text}” for ${who?.show || auth.member}.` };
       return { kind: k, ok: true, taskId: r.body?.id || null, text: `Task “${text}” for ${who?.show || auth.member}${due ? ', due ' + due.show : ''}.` };
     }
     if (k === 'use' || k === 'move') {
@@ -202,8 +209,44 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
       if (!places[0] || (k === 'move' && !places[1])) throw err(k === 'use' ? 'Pick where it came from.' : 'Pick where it’s moving from and to.');
       const name = String(sk.show).replace(/^[\d.,]+ × /, ''), n = sk.value.qty.toLocaleString('en-US');
       const r = await act(ws, auth, 'POST', '/api/inventory/moves', { kind: k, itemId: sk.value.itemId, qty: sk.value.qty, from: places[0].value, ...(k === 'move' ? { to: places[1].value } : { jobId: job?.value || undefined }), note: note ? String(note.show).slice(0, 300) : '' });
-      if (r.pending) return { kind: k, ok: false, pending: true, text: `Waiting for an OK to ${k === 'use' ? 'take' : 'move'} ${n} ${name}.` };
+      if (r.pending) return { kind: k, ok: false, pending: true, text: `Waiting for an OK to ${k === 'use' ? 'take' : 'move'} ${n} ${name}.`, then: `${n} ${name} ${k === 'use' ? 'used' : 'moved'}.` };
       return { kind: k, ok: true, moveId: r.body?.id || null, text: k === 'use' ? `${n} ${name} used from ${places[0].show}${job ? ', for ' + job.show : ''}.` : `${n} ${name} moved from ${places[0].show} to ${places[1].show}.` };
+    }
+    // Step 4: Finance, time off, a job's stage, an Inventory request.
+    if (k === 'money') {
+      const amt = first(answers, 'number'), day = first(answers, 'date'), cat = x.action.category || '';
+      const usd = '$' + Number(amt?.value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const r = await act(ws, auth, 'POST', '/api/money', { kind: 'out', amount: amt?.value, day: day?.value || today(ws.id), scope: 'business', category: cat, note: note ? String(note.show).slice(0, 200) : '', ...(job ? { jobs: [{ recordId: job.value }] } : {}) });
+      const what = `${usd}${cat ? ' ' + cat : ''}`;
+      if (r.pending) return { kind: k, ok: false, pending: true, text: `Waiting for an OK to log ${what} as company money.`, then: `${what} logged${job ? ' on ' + job.show : ''}.` };
+      return { kind: k, ok: true, moneyId: r.body?.id || null, text: `${what} logged${job ? ' on ' + job.show : ''}.` };
+    }
+    if (k === 'timeoff') {
+      const days = answers.filter((a) => a.type === 'date'), from = days[0], to = days[1] || days[0];
+      if (!from) throw err('Pick the first day off.');
+      const range = from.value === to.value ? from.show : `${from.show} to ${to.show}`;
+      const r = await act(ws, auth, 'POST', '/api/availability/me/off', { from: from.value, to: to.value, note: note ? String(note.show).slice(0, 120) : '' });
+      if (r.pending) return { kind: k, ok: false, pending: true, text: `Waiting for an OK: time off ${range}.`, then: `Time off ${range} is on ${auth.member}’s availability.` };
+      return { kind: k, ok: true, text: `Time off ${range} is on ${auth.member}’s availability.` };
+    }
+    if (k === 'stage') {
+      if (!job) throw err('Pick the job.');
+      const at = recordAt(job.value, ws.id, auth.memberId);
+      if (!at) throw err('That job is gone, or you can’t see it.', 404);
+      const sf = (at.t?.fields || []).find((f) => f.type === 'select' && ['status', 'stage'].includes(f.key));
+      const to = sf?.choices?.find((c) => c.label.toLowerCase() === x.action.to.toLowerCase());
+      if (!to) throw err(`${job.show}’s board has no stage called “${x.action.to}”.`);
+      const r = await act(ws, auth, 'PATCH', `/api/records/${at.rec.id}`, { values: { [sf.id]: to.id } });
+      if (r.pending) return { kind: k, ok: false, pending: true, text: `Waiting for an OK to move ${job.show} to ${to.label}.`, then: `${job.show} is now ${to.label}.` };
+      return { kind: k, ok: true, text: `${job.show} is now ${to.label}.` };
+    }
+    if (k === 'request') {
+      const lines = answers.filter((a) => a.type === 'stock');
+      const by = first(answers, 'date');
+      const r = await act(ws, auth, 'POST', '/api/inventory/requests', { lines: lines.map((a) => ({ itemId: a.value.itemId, qty: a.value.qty })), jobId: job?.value || undefined, needBy: by?.value || undefined, note: note ? String(note.show).slice(0, 500) : '' });
+      const list = lines.map((a) => String(a.show).replace(' × ', ' ')).join(', ');
+      if (r.pending) return { kind: k, ok: false, pending: true, text: `Waiting for an OK to ask for ${list}.`, then: `Asked Inventory for ${list}.` };
+      return { kind: k, ok: true, requestId: r.body?.id || null, text: `Request #${r.body?.number}: ${list}${job ? ', for ' + job.show : ''}${by ? ', by ' + by.show : ''}.` };
     }
     return { kind: 'save', ok: true, text: '' };
   }
@@ -243,7 +286,7 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
     if (new Set(fileIds).size !== fileIds.length) throw err('The same photo is on this form twice.');
     for (const id of fileIds) db.items[id].formOf = 'sending';
     let result;
-    try { result = await runAction(ws, auth, x, answers); }
+    try { auth.formHeld = null; result = await runAction(ws, auth, x, answers); if (result.pending && auth.formHeld) result.approvalId = auth.formHeld; }
     catch (e) { for (const id of fileIds) if (db.items[id]?.formOf === 'sending') db.items[id].formOf = 'pending'; throw e; }
     const item = addItem(baseItem(auth, { type: 'message', text: cardText(x, answers, result), ...where, form: { id: x.id, name: x.name, icon: x.icon, cmd: x.cmd, answers, result } }));
     for (const id of fileIds) {
@@ -363,6 +406,20 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
     }
   }
 
+  // A card waiting for an OK says what happened once it's decided (rules.js decide).
+  function decided(x) {
+    for (const it of Object.values(db.items)) {
+      const r = it.form?.result;
+      if (!r?.pending || r.approvalId !== x.id) continue;
+      r.pending = false;
+      r.ok = x.status === 'approved';
+      r.decided = { status: x.status, by: x.decidedBy, at: x.decidedAt };
+      r.text = x.status === 'approved' ? `${r.then || 'Done.'} OK’d by ${x.decidedBy}.` : x.status === 'declined' ? `${x.decidedBy} said no${x.note ? ': ' + x.note : ''}.` : `OK’d by ${x.decidedBy}, but it couldn’t be done: ${x.error || 'it’s changed since'}.`;
+      it.text = [it.text.split('\n').slice(0, -1).join('\n'), r.text].filter(Boolean).join('\n');
+      broadcast(it.wsId, { type: 'item:update', item: publicItem(it) });
+    }
+    save();
+  }
   // Photos and signatures uploaded for a form that was never sent.
   function sweep() {
     const old = Date.now() - PENDING_MS;
@@ -370,5 +427,5 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
   }
   setInterval(() => { try { sweep(); } catch {} }, Math.min(PENDING_MS, 3600_000)).unref?.();
 
-  return { route, formsOf, publicForm, RESERVED, sweep };
+  return { route, formsOf, publicForm, RESERVED, sweep, decided };
 }
