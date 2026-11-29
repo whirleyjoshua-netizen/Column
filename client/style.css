@@ -5950,3 +5950,42 @@ body.wide #projects .pj-board .pj-col { min-height: calc(100vh - 330px); }
 .qb-sheet .dl-page { box-shadow: 0 2px 14px rgba(0, 0, 0, 0.12); }
 .qb-name { font: inherit; font-weight: 600; font-size: 16px; padding: 6px 10px; border: 1px solid transparent; border-radius: 9px; background: none; min-width: 260px; color: var(--text); }
 .qb-name:hover, .qb-name:focus { border-color: var(--line); background: var(--card); }
+
+/* Jobs as a list, like a spreadsheet (the owner, 2026-11-29): the page's look, quieter. */
+#tool .jb-bar-gap { flex: 1; }
+#tool .jb-view button { min-width: 56px; }
+#tool .jb-table-wrap { overflow-x: auto; border: 1px solid color-mix(in srgb, var(--line) 85%, transparent); border-radius: 16px; background: var(--card, var(--bg)); box-shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 8px 24px -16px rgba(15, 23, 42, .18); }
+#tool .jb-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+#tool .jb-table th { position: sticky; top: 0; z-index: 1; background: color-mix(in srgb, var(--card, var(--bg)) 92%, var(--accent) 3%); text-align: left; font-weight: 600; font-size: 12px; letter-spacing: .02em; color: var(--muted); border-bottom: 1px solid var(--line); padding: 0; white-space: nowrap; }
+#tool .jb-th { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 4px; width: 100%; padding: 10px 12px; cursor: pointer; }
+#tool .jb-th:hover, #tool .jb-table th.on .jb-th { color: var(--text); }
+#tool .jb-th:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+#tool .jb-sort { font-size: 9px; opacity: .8; }
+#tool .jb-table td { padding: 9px 12px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); vertical-align: middle; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+#tool .jb-table tbody tr.jb-tr:last-child td { border-bottom: 0; }
+#tool .jb-table tr.jb-tr:hover td { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+#tool .jb-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+#tool .jb-td-job { min-width: 180px; }
+#tool .jb-table .jb-main { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; max-width: 100%; }
+#tool .jb-table .jb-main b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+#tool .jb-table .jb-main:hover b { color: var(--accent); }
+#tool .jb-table .jb-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+#tool .jb-ic { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 14px; flex: none; }
+#tool .jb-phase { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 7px; border-radius: 999px; font-size: 12px; font-weight: 600; color: color-mix(in srgb, var(--orb) 70%, var(--text)); background: color-mix(in srgb, var(--orb) 13%, transparent); }
+#tool .jb-phase::before, #tool .jb-dot-c { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--orb); display: inline-block; }
+#tool .jb-dot-c { margin-right: 8px; }
+#tool .jb-flowc { display: inline-flex; align-items: center; gap: 10px; }
+#tool .jb-flowl { display: inline-flex; align-items: center; gap: 6px; }
+#tool .jb-flowl .lead-bar { width: 54px; }
+#tool .jb-table .jb-next { padding: 3px 9px; font-size: 12px; }
+#tool .jb-grp td { background: color-mix(in srgb, var(--accent) 3%, var(--card, var(--bg))); font-size: 12.5px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+#tool .jb-links { width: 1%; text-align: right; }
+#tool .jb-linkset { display: inline-flex; gap: 4px; }
+#tool .jb-linkset .btn { padding: 3px 7px; }
+#tool .jb-linkset .btn[disabled] { opacity: .35; }
+.jb-cols-list { display: grid; gap: 2px; margin: 6px 0 12px; }
+.jb-col-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
+.jb-group { margin: 6px 0 10px; }
+/* A list row is a table row, not one of the cards (.jb-row's card look stays for flows and tiles). */
+#tool .jb-table tr.jb-row { display: table-row; border: 0; border-radius: 0; padding: 0; background: none; box-shadow: none; gap: 0; }
+#tool .jb-table th[data-col=value] .jb-th { justify-content: flex-end; }

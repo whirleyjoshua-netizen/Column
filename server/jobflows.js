@@ -664,6 +664,7 @@ export function jobFlowsModule(ctx) {
   // ---------- the Jobs list ----------
   function jobsList(ws, auth, q = {}) {
     const out = [];
+    const reach = isAdmin(auth) || memberMay(ws, auth, 'contacts');
     for (const p of Object.values(db.projects)) {
       if (p.wsId !== ws.id || !PJ.sees(p, auth.memberId)) continue;
       const lists = p.types.filter(isJobList);
@@ -676,13 +677,22 @@ export function jobFlowsModule(ctx) {
         if (q.flow && run?.flowId !== q.flow) continue;
         const cf = fieldBy(t, (f) => f.type === 'contact');
         const contact = cf && db.contacts?.[rec.values[cf.id]];
+        // The list's columns (the owner, 2026-11-29: "like spreadsheet"): the kind of job, its services, who's on it.
+        const kf = fieldBy(t, (f) => f.key === 'kind' && f.type === 'select');
+        const crew = t.fields.filter((f) => f.type === 'person').flatMap((f) => [].concat(rec.values[f.id] || [])).map((id) => ws.members.find((x) => x.id === id)?.name).filter(Boolean);
         const sf = fieldBy(t, (f) => f.type === 'select' && ['status', 'stage'].includes(f.key));
         const df = fieldBy(t, (f) => f.key === 'scheduled');
         const name = PJ.recName(p, rec) || '';
         if (q.q && !name.toLowerCase().includes(String(q.q).toLowerCase())) continue;
         out.push({
           id: rec.id, projectId: p.id, typeId: t.id, list: t.name, name,
-          client: contact && contact.wsId === ws.id ? { name: contact.name || '' } : null,
+          // Members get the client's name only (PHASE4.md): the phone and email come one job at a time (GET /jobs/:id/client,
+          // as the job's card shows them), unless they're owners, admins or may use Contacts.
+          client: contact && contact.wsId === ws.id ? { id: contact.id, name: contact.name || contact.company || '', ...(reach ? { phone: contact.phone || '', email: contact.email || '' } : {}) } : null,
+          kind: kf ? kf.choices.find((c) => c.id === rec.values[kf.id])?.label || '' : '',
+          services: (rec.serviceIds || []).map((id) => db.services?.[id]).filter(Boolean).map((x) => ({ id: x.id, name: x.name, icon: x.icon || '' })),
+          crew: [...new Set(crew)],
+          dirId: ctx.jobDir?.of(ws, rec)?.id || null,
           stage: sf ? sf.choices.find((c) => c.id === rec.values[sf.id])?.label || '' : '',
           scheduled: df ? rec.values[df.id] || null : null,
           run: run ? summary(ws, auth, run) : null,
@@ -1252,6 +1262,20 @@ export function jobFlowsModule(ctx) {
         if (!memberMay(ws, auth, 'chat')) return send(res, 403, { error: 'Chat is off for members.' });
         if (m === 'POST') { const feed = ctx.jobChat.ensure(ws, rec); return feed ? send(res, 200, { feed }) : send(res, 409, { error: 'This job’s chat and files are linked to something else. Ask an owner to look.' }); }
         return send(res, 200, ctx.jobChat.get(ws, auth, rec));
+      }
+      // Getting hold of the job's client (the Jobs list's 📞): their name, phone and email, for whoever sees the job (its
+      // card shows them too). One job at a time; the list itself gives members only the name.
+      if (c === 'client' && m === 'GET' && !d) {
+        const t = typeOfRec(rec), cf = fieldBy(t, (f) => f.type === 'contact');
+        const x = cf && db.contacts?.[rec.values[cf.id]];
+        if (!x || x.wsId !== ws.id) return send(res, 200, { client: null });
+        return send(res, 200, { client: { id: x.id, name: x.name || x.company || '', phone: x.phone || '', email: x.email || '' } });
+      }
+      // The job's folder in Folders & Docs (made if it isn't there yet), for whoever sees the job and may use Folders & Docs.
+      if (c === 'folder' && m === 'POST' && !d) {
+        if (!memberMay(ws, auth, 'docs')) return send(res, 403, { error: 'Folders & Docs is off for members.' });
+        const dir = ctx.jobDir?.ensure(ws, rec);
+        return dir ? send(res, 200, { dirId: dir.id, name: dir.name }) : send(res, 500, { error: 'Couldn’t make the job’s folder.' });
       }
       if (c === 'stack' && m === 'POST' && !d) {
         if (!admin) return send(res, 403, { error: 'Only owners and admins make a job’s files stack.' });
