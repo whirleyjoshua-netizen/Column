@@ -5,6 +5,9 @@ import { spawn } from 'node:child_process';
 const S = process.argv[2];
 const APP = 'http://127.0.0.1:4797/';
 const launch = (port, dir) => spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${S}/dk/${dir}`, '--no-first-run', '--window-size=1300,900', 'about:blank'], { stdio: 'ignore' });
+// A fresh profile each run: the Team page remembers its tab, and a run that ended on Weeks ahead opened there next time.
+try { execSync('pkill -f remote-debugging-port=9357'); } catch {}
+FS.rmSync(`${S}/dk/chrome57`, { recursive: true, force: true });
 const chrome = launch(9357, 'chrome57');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fails = 0;
