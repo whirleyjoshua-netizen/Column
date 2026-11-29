@@ -58,6 +58,15 @@ try {
   ok(row?.dirId === d1.id && row.crew?.includes('Sam') && Array.isArray(row.services), 'its folder, who’s on it, and its services');
   ok(!kindF || row.kind === kindF.choices[0].label, `and its kind of job (${row?.kind})`);
 
+  // ---- a job's services (column-fe's) in its row ----
+  const svc = (await rico('POST', '/services', { name: 'AC tune-up', checklist: ['Check refrigerant'], minutes: 60 })).body?.service;
+  r = await rico('POST', '/jobs', { list: { projectId: p.id, typeId: tp.id }, serviceIds: [svc?.id], values: { job: 'Tune-up job' } });
+  const j3 = r.body?.job;
+  const rows3 = (await rico('GET', '/jobs')).body;
+  const row3 = (rows3.jobs || rows3).find((x) => x.id === j3?.id);
+  ok(row3?.services?.[0]?.name === 'AC tune-up', `a job made with a service shows it (${r.status} ${JSON.stringify(row3?.services)})`);
+  ok((await dirs(rico)).some((d) => d.recordId === j3?.id), 'and it got its folder too');
+
   // ---- the client's phone and email: members get them one job at a time ----
   const sjobs = (await sam('GET', '/jobs')).body;
   const srow = (sjobs.jobs || sjobs).find((x) => x.id === j1.id);
