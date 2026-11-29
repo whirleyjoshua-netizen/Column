@@ -19959,7 +19959,7 @@
   // refuses the rest anyway.
   const jbTabs = () => {
     const admin = amAdmin();
-    return [['overview', 'Overview'], ...(admin || memberMay('contacts') ? [['clients', 'Clients']] : []), ['schedule', 'Schedule'], ['jobs', 'Jobs'],
+    return [['overview', 'Overview'], ...(admin || memberMay('contacts') ? [['clients', 'Clients']] : []), ['jobs', 'Jobs'],
       ...(admin ? [['quotes', 'Quotes'], ['invoices', 'Invoices'], ['items', 'Items'], ['flows', 'Job Flows']] : [])];
   };
   function jobsTool() {
@@ -19967,10 +19967,10 @@
     const admin = amAdmin();
     if (JB.edit && admin) return jbBuilder();
     const list = jbTabs();
-    const tab = JB.tab !== 'schedule' && list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
-    const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { if (k === 'schedule') return jbToCrew(); JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
+    const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
+    const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
     // Quotes and Invoices are Finance's lists, here too (PHASE2.md §5); Items is the business's price list.
-    const body = tab === 'overview' ? jbOverview() : tab === 'clients' ? jbClientsTab() : tab === 'schedule' ? jbScheduleTab() : tab === 'flows' ? jbFlowsList() : tab === 'quotes' ? finQuotesTab() : tab === 'invoices' ? finInvoicesTab() : tab === 'items' ? jbItemsTab() : jbJobsList();
+    const body = tab === 'overview' ? jbOverview() : tab === 'clients' ? jbClientsTab() : tab === 'flows' ? jbFlowsList() : tab === 'quotes' ? finQuotesTab() : tab === 'invoices' ? finInvoicesTab() : tab === 'items' ? jbItemsTab() : jbJobsList();
     return [tabs, ...body].filter(Boolean);
   }
 
@@ -20053,16 +20053,8 @@
   }
 
   // Schedule (PHASE5.md §3): the team's job visits by day (the Team page's Visits, here) and by week.
-  function jbScheduleTab() {
-    const seg = h('div', { class: 'seg jb-sched-seg', role: 'tablist' }, [['day', 'Day'], ['week', 'Week']].map(([k, l]) => h('button', { class: JB.sched === k ? 'on' : null, 'data-sched': k, onclick: () => { JB.sched = k; store.set('jbSched', k); renderTool(true); } }, l)));
-    const step = (n) => { if (JB.sched === 'week') { JB.day = addDaysKey(JB.day, 7 * n); JB.wk = null; } else JB.day = addDaysKey(JB.day, n); TS.data = null; renderTool(true); };
-    const nav = h('div', { class: 'jb-bar' }, seg, h('button', { class: 'btn small', 'aria-label': 'Earlier', onclick: () => step(-1) }, '‹'), h('b', { class: 'jb-when' }, JB.sched === 'week' ? `Week of ${dayName(jbSunday(JB.day))}` : dayName(JB.day)), h('button', { class: 'btn small', 'aria-label': 'Later', onclick: () => step(1) }, '›'), h('button', { class: 'btn small', onclick: () => { JB.day = todayKey(); JB.wk = null; TS.data = null; renderTool(true); } }, 'Today'));
-    const host = h('div', { class: 'jb-sched' });
-    if (JB.sched === 'week') jbWeek(host); else teamVisits(JB.day, host, () => { if (toolOpen === 'jobs' && JB.tab === 'schedule') renderTool(); });
-    return [nav, host];
-  }
-  // Jobs → Schedule is Calendar's Crew now (the owner, 2026-11-28: the schedule part of Jobs "should merge into the calendar tab").
-  function jbToCrew() { D.view = 'crew'; store.set('dayView', 'crew'); D.scrolledFor = null; openBarItem('day'); }
+
+  // The team's schedule is Calendar → Crew (the owner, 2026-11-29: "remove the schedule sub tab from Jobs tab"); its week is this.
   const jbSunday = (k) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d.toISOString().slice(0, 10); };
   function jbWeek(host, redraw = jbRender) {
     const week = jbSunday(JB.day);
