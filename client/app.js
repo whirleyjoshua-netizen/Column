@@ -3778,7 +3778,8 @@
     // Jobs (the owner, 2026-11-24): every job and the job flows they run on, a tab of its own beside Boards.
     jobs: { label: 'Jobs', ok: () => toolOn('projects') && memberMay('projects'), open: () => { if (JB.jobs) jbLoad(true); openTool('jobs'); } }, // shown at once, refreshed behind
     // The money pages (the owner, 2026-11-29): "admin should be able to decide per role what financial tool … a member sees".
-    money: { label: 'Money', ok: () => moneyTabs().length > 0, open: () => openTool('money') },
+    // Tapping Money again goes back to its page from a quote or an invoice (or a saved template) open in its builder.
+    money: { label: 'Money', ok: () => moneyTabs().length > 0, open: () => { FIN.qb = false; FIN.ib = false; if (!DZ.dirty) FIN.design = null; openTool('money'); renderTool(true); } },
     // Automations (the owner, 2026-11-14): something you build and watch, so it's in Workspace, not Settings. Owners and admins.
     automations: { label: 'Automations', ok: () => amAdmin() },
     // Tools (the owner, 2026-11-16): at the far right of the strip; it opens the split on the right, beside the page.
@@ -3855,7 +3856,8 @@
     if (k === 'projects' && splitOpen === 'projects') closeSplit(); // Boards from the tabs takes it back, as the page
     if (WORK_TABS.includes(k)) {
       store.set('workLast', k);
-      if (workOpen() === k) return markTabs();
+      // Again on Money, from a quote or invoice in its builder (or a saved template): back to Money's page.
+      if (workOpen() === k) return k === 'money' && (FIN.qb || FIN.ib || (FIN.design && !DZ.dirty)) ? it.open() : markTabs();
       if (k !== 'projects') closeProjects();
       if (toolOpen && (it.view || k === 'projects')) closeTool();
       if (it.view) return setTab(k);
@@ -4460,6 +4462,9 @@
     upsertEntry({ ...e, ...changes });
     renderDay();
     try {
+      // A job visit moves as the visit (its day and time, for everyone on it), through the visit's own request; the
+      // entries come back over the wire (the owner, 2026-11-29: drag and drop everywhere on the calendar).
+      if (e.visitId) { await api('PATCH', '/visits/' + e.visitId, changes); toast('Visit moved'); return; }
       upsertEntry(await api('PATCH', '/entries/' + e.id, changes));
     } catch (er) {
       upsertEntry(e);
@@ -4636,13 +4641,246 @@
     const redraw = () => { if (S.tab === 'day' && crewOn() && D.scroll) renderDay(); };
     if (crewWeek()) D.title.replaceChildren(h('b', {}, 'Week of'), ' ', h('span', {}, dayName(jbSunday(k))));
     if (!crewWide()) crewDay(k, host, redraw);
-    else if (crewWeek()) { JB.day = k; jbWeek(host, redraw); }
-    else teamVisits(k, host, redraw);
+    else if (crewWeek()) { JB.day = k; jbWeek(host, redraw, { direct: true }); }
+    else crewBoard(k, host, redraw);
     // At full size: the week (people × days) or the day hour by hour, as Jobs → Schedule had (this device remembers).
     const seg = crewWide() ? h('div', { class: 'seg jb-sched-seg crew-seg', role: 'tablist' }, [['week', 'Week'], ['day', 'Day']].map(([v, l]) =>
       h('button', { 'data-sched': v, class: (crewWeek() ? 'week' : 'day') === v ? 'on' : null, onclick: () => { JB.sched = v; store.set('jbSched', v); renderDay(); } }, l))) : null;
     D.scroll.replaceChildren(...[seg, host].filter(Boolean));
   }
+  // ----- Crew → Day at full size: the dispatch board (the owner, 2026-11-29: "allow the dragging and extending the tiles
+  // to represent the time desired … auto fill the information in the card so that the card doesnt pop up when you drag
+  // a job onto the schedule … add the map view … under the schedule (optionally) … correlate to the chart as far as
+  // members and time and time duration"). Laid out as field-service dispatch boards are: a lane a person on a timeline,
+  // the jobs still to schedule beside it, each person in their own colour (the Jobs map's), and the map below in the
+  // same colours, each person's stops numbered in time order and joined in that order.
+  // Drag a tile along its lane to change the time, onto another lane to give it to them; pull its right edge to change
+  // how long it takes (15-minute steps). Drag a job from To schedule onto a lane to book it there and then, for an hour,
+  // with Undo. A tap opens the job. Every change is the visit's own request (PATCH /visits/:id, POST
+  // /records/:id/visits), so the job's rules and history are the same as booking it on the job.
+  // Booking a visit with Undo (the Crew board and week): booking also fills in the job's crew, its day and moves its
+  // stage (syncJob, advanceJob), so Undo takes the visit off and puts those back as they were.
+  async function cbBook(item, body, label, after) {
+    const p = projById(item.projectId);
+    if (p && !PR.records.has(p.id)) PR.records.set(p.id, (await prCall('GET', `/projects/${p.id}/records`)) || []);
+    const r = p && recById(p.id, item.recordId), t = r && prType(p, r.typeId);
+    const keep = t ? Object.fromEntries(t.fields.filter((f) => ['crew', 'status', 'stage', 'scheduled'].includes(f.key)).map((f) => [f.id, r.values[f.id] ?? null])) : null;
+    const v = await api('POST', `/records/${item.recordId}/visits`, body);
+    toast(label, v?.id ? { label: 'Undo', run: async () => {
+      try {
+        await api('DELETE', '/visits/' + v.id);
+        if (keep && Object.keys(keep).length) await api('PATCH', '/records/' + item.recordId, { values: keep }).catch(() => {});
+      } catch (er) { toast(er.message); }
+      after();
+    } } : null);
+    return v;
+  }
+  const CB = { date: null, data: null, loading: null, map: store.get('crewMap', false), mp: null, mpDate: null, mpLoading: null, lmap: null, group: null, box: null, hover: null };
+  const CB_STEP = 15;
+  // The newest load wins: a forced one (after a change) is never skipped for one already on its way.
+  function cbLoad(k, redraw, force) {
+    if (!force && CB.data && CB.date === k) return CB.data;
+    if (!force && CB.loading?.k === k) return null;
+    CB.date = k;
+    const n = (CB.seq = (CB.seq || 0) + 1);
+    const pr = api('GET', '/schedule?date=' + k).then((x) => { if (CB.date === k && n === CB.seq) CB.data = x; }).catch((e) => toast(e.message)).finally(() => { if (n === CB.seq) { CB.loading = null; redraw(); } });
+    CB.loading = { k, pr };
+    if (CB.map) cbMapLoad(k, true);
+    return CB.data && CB.data.date === k ? CB.data : null;
+  }
+  function cbMapLoad(k, force) {
+    if (!force && CB.mpDate === k && CB.mp) return;
+    if (!force && CB.mpLoading === k) return;
+    CB.mpLoading = k;
+    const n = (CB.mpSeq = (CB.mpSeq || 0) + 1);
+    api('GET', `/jobs/map?from=${k}&to=${k}&clients=0`).then((x) => { if (n === CB.mpSeq) { CB.mp = x; CB.mpDate = k; } }).catch(() => { if (n === CB.mpSeq) { CB.mp = { points: [], off: false, error: true }; CB.mpDate = k; } })
+      .finally(() => { if (n === CB.mpSeq) { CB.mpLoading = null; cbMapDraw(); } });
+  }
+  function crewBoard(k, host, redraw) {
+    const data = cbLoad(k, redraw);
+    if (!data) return host.replaceChildren(h('p', { class: 'day-hint' }, 'Loading the team’s day…'));
+    const { visits, waiting, members, kinds } = data;
+    const timed = visits.filter((v) => v.start != null);
+    const H0 = Math.min(7, ...timed.map((v) => Math.floor(v.start / 60))), H1 = Math.max(19, ...timed.map((v) => Math.ceil((v.end ?? v.start + 60) / 60)));
+    const span = (H1 - H0) * 60;
+    const pct = (m) => (Math.max(0, Math.min(span, m - H0 * 60)) / span) * 100;
+    const snap = (m) => Math.round(m / CB_STEP) * CB_STEP;
+    const color = (id) => jmColor(id);
+    const hours = h('div', { class: 'cb-hours' }, Array.from({ length: H1 - H0 + 1 }, (_, i) => h('span', { style: `left:${(i / (H1 - H0)) * 100}%` }, fmtTime((H0 + i) * 60))));
+    const lanes = new Map();
+    const minuteAt = (lane, clientX) => H0 * 60 + ((clientX - lane.getBoundingClientRect().left) / lane.getBoundingClientRect().width) * span;
+    const laneAt = (x, y) => { for (const [id, el] of lanes) { const b = el.getBoundingClientRect(); if (y >= b.top && y <= b.bottom && x >= b.left - 40 && x <= b.right + 40) return { id, el }; } return null; };
+    const kind = (kinds || []).includes('Visit') ? 'Visit' : (kinds || [])[0] || 'Visit';
+    const reload = () => { cbLoad(k, redraw, true); if (CB.map) cbMapLoad(k, true); };
+    // One pointer drag at a time: a tile (move or resize) or a job from To schedule (book). A press that doesn't move is a tap.
+    const drag = (ev, what) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      const x0 = ev.clientX, y0 = ev.clientY;
+      let moved = false, ghost = null, over = null;
+      const v = what.visit, len = v ? (v.end ?? v.start + 60) - v.start : 60;
+      const move = (e) => {
+        if (!moved && Math.hypot(e.clientX - x0, e.clientY - y0) < 5) return;
+        moved = true;
+        document.body.classList.add('cb-dragging');
+        if (what.mode === 'resize') {
+          const m = snap(minuteAt(what.lane, e.clientX));
+          const end = Math.max(v.start + CB_STEP, Math.min(H1 * 60, m));
+          what.el.style.width = `calc(${pct(end)}% - ${pct(v.start)}%)`;
+          what.el.dataset.end = end;
+          what.el.querySelector('.cb-t').textContent = `${fmtTime(v.start)} – ${fmtTime(end)}`;
+          return;
+        }
+        const hit = laneAt(e.clientX, e.clientY);
+        over?.el.classList.remove('over');
+        over = hit;
+        hit?.el.classList.add('over');
+        if (!ghost) {
+          ghost = (what.el || h('div', {})).cloneNode(true);
+          ghost.classList.add('cb-ghost');
+          document.body.append(ghost);
+          ghost.style.width = what.el ? what.el.getBoundingClientRect().width + 'px' : '160px';
+          if (what.el && what.mode === 'move') what.el.classList.add('cb-lifted');
+        }
+        ghost.style.left = e.clientX - (what.grab ?? 20) + 'px';
+        ghost.style.top = e.clientY - 18 + 'px';
+        if (hit) {
+          const start = Math.max(H0 * 60, Math.min(H1 * 60 - CB_STEP, snap(minuteAt(hit.el, e.clientX - (what.grab ?? 20)))));
+          ghost.dataset.at = `${fmtTime(start)} · ${members.find((m) => m.id === hit.id)?.name || ''}`;
+          ghost.style.setProperty('--orb', color(hit.id));
+        }
+      };
+      const up = async (e) => {
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+        document.body.classList.remove('cb-dragging');
+        ghost?.remove();
+        over?.el.classList.remove('over');
+        what.el?.classList.remove('cb-lifted');
+        if (!moved) return what.tap?.();
+        try {
+          if (what.mode === 'resize') {
+            const end = Number(what.el.dataset.end);
+            if (end && end !== v.end) { await api('PATCH', '/visits/' + v.id, { end }); toast(`${v.label}: ${fmtTime(v.start)} – ${fmtTime(end)}`); }
+            return reload();
+          }
+          const hit = laneAt(e.clientX, e.clientY);
+          if (!hit) return redraw();
+          const start = Math.max(H0 * 60, Math.min(H1 * 60 - CB_STEP, snap(minuteAt(hit.el, e.clientX - (what.grab ?? 20)))));
+          if (what.mode === 'move') {
+            const memberIds = hit.id === what.from ? v.memberIds : [...new Set(v.memberIds.map((id) => (id === what.from ? hit.id : id)))];
+            if (start === v.start && memberIds.join() === v.memberIds.join()) return redraw();
+            const before = { start: v.start, end: v.end, memberIds: v.memberIds };
+            await api('PATCH', '/visits/' + v.id, { start, end: start + len, memberIds });
+            toast(`${v.label}: ${fmtTime(start)}${hit.id !== what.from ? ' · ' + (members.find((m) => m.id === hit.id)?.name || '') : ''}`, { label: 'Undo', run: () => api('PATCH', '/visits/' + v.id, before).then(reload, (er) => toast(er.message)) });
+          } else {
+            // Booked there and then: the job's next visit, an hour, for this person. No sheet (the owner).
+            const w = what.job;
+            await cbBook(w, { kind, date: k, start, end: start + 60, memberIds: [hit.id] }, `Booked ${w.label}: ${fmtTime(start)}, ${members.find((m) => m.id === hit.id)?.name || ''}`, reload);
+          }
+          reload();
+        } catch (er) { toast(er.message); reload(); }
+      };
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', up);
+    };
+    const rows = members.map((m) => {
+      const mine = visits.filter((v) => v.memberIds.includes(m.id)).sort((a, b) => (a.start ?? -1) - (b.start ?? -1));
+      const lane = h('div', { class: 'cb-lane', 'data-person': m.id }, Array.from({ length: H1 - H0 }, (_, i) => h('i', { class: 'cb-hr', style: `left:${(i / (H1 - H0)) * 100}%` })));
+      lanes.set(m.id, lane);
+      let n = 0;
+      for (const v of mine) {
+        const end = v.end ?? (v.start != null ? v.start + 60 : null);
+        const no = v.start != null ? ++n : null;
+        const tile = h('div', { class: 'cb-tile kl-tile' + (v.done ? ' done' : '') + (v.start == null ? ' anytime' : '') + (v.start != null && end - v.start <= 75 ? ' short' : ''), 'data-visit': v.id, style: `--orb:${color(m.id)};` + (v.start != null ? `left:${pct(v.start)}%;width:calc(${pct(end)}% - ${pct(v.start)}%)` : 'left:0;width:14%'),
+          title: `${v.kind}: ${v.label}
+${visitWhen(v)}
+Drag to move · pull the right edge to change how long` },
+          no ? h('span', { class: 'cb-n' }, String(no)) : null,
+          h('span', { class: 'cb-body' }, h('b', {}, v.label), h('small', { class: 'cb-t' }, v.start != null ? `${fmtTime(v.start)} – ${fmtTime(end)}` : 'Any time'), h('small', { class: 'cb-k' }, v.kind)),
+          v.start != null && !v.done ? h('span', { class: 'cb-grip', title: 'Drag to change how long', 'aria-hidden': 'true' }) : null);
+        tile.addEventListener('pointerenter', () => cbHover(v.recordId, true));
+        tile.addEventListener('pointerleave', () => cbHover(v.recordId, false));
+        tile.addEventListener('pointerdown', (e) => {
+          const grip = e.target.closest('.cb-grip');
+          const grab = e.clientX - tile.getBoundingClientRect().left;
+          if (v.done || v.start == null) return drag(e, { tap: () => openJob(v.projectId, v.recordId, v.id) });
+          drag(e, { mode: grip ? 'resize' : 'move', visit: v, el: tile, lane, from: m.id, grab, tap: () => openJob(v.projectId, v.recordId, v.id) });
+        });
+        lane.append(tile);
+      }
+      const booked = mine.filter((v) => v.start != null).reduce((t, v) => t + ((v.end ?? v.start + 60) - v.start), 0);
+      return h('div', { class: 'cb-row', 'data-person': m.id },
+        h('div', { class: 'cb-who', style: `--orb:${color(m.id)}` }, avatar(m.id), h('span', { class: 'cb-name' }, h('b', {}, m.name), h('small', {}, mine.length ? `${plural(mine.length, 'visit')} · ${fmtMins(booked)}` : 'Free'))),
+        lane);
+    });
+    // Now, on today's board.
+    const nowM = new Date().getHours() * 60 + new Date().getMinutes();
+    const nowLine = k === todayKey() && nowM >= H0 * 60 && nowM <= H1 * 60 ? h('i', { class: 'cb-now', style: `left:calc(var(--cb-who) + (100% - var(--cb-who)) * ${pct(nowM) / 100})` }) : null;
+    const jobs = waiting.map((w) => {
+      const chip = h('div', { class: 'cb-job kl-tile', 'data-record': w.recordId, title: 'Drag onto someone’s lane, at the time they’ll go' }, h('span', { class: 'cb-job-ic' }, w.icon || '🧰'), h('span', { class: 'cb-body' }, h('b', {}, w.label), w.stage ? h('small', {}, w.stage) : null));
+      chip.addEventListener('pointerdown', (e) => drag(e, { mode: 'book', job: w, el: chip, grab: 16, tap: () => openJob(w.projectId, w.recordId) }));
+      return chip;
+    });
+    const mapBtn = h('button', { type: 'button', class: 'btn small cb-map-btn' + (CB.map ? ' on' : ''), 'aria-pressed': String(CB.map), onclick: () => { CB.map = !CB.map; store.set('crewMap', CB.map); if (CB.map) cbMapLoad(k); redraw(); } }, CB.map ? '🗺 Hide map' : '🗺 Show map');
+    const board = h('div', { class: 'cb' }, h('div', { class: 'cb-row cb-head' }, h('div', { class: 'cb-who' }), hours), ...rows, nowLine);
+    const side = h('aside', { class: 'cb-side' }, h('div', { class: 'any-h' }, `To schedule · ${waiting.length}`),
+      jobs.length ? h('div', { class: 'cb-jobs' }, jobs) : h('p', { class: 'day-hint' }, 'Every open job has a visit booked.'),
+      jobs.length ? h('p', { class: 'day-hint' }, 'Drag a job onto someone’s lane to book it there.') : null);
+    const parts = [h('div', { class: 'cb-bar' }, h('span', { class: 'day-hint' }, 'Drag a tile to move it · pull its edge to change how long'), mapBtn), h('div', { class: 'cb-wrap' }, board, side)];
+    if (CB.map) { cbMapLoad(k); parts.push(cbMapBox()); setTimeout(() => { CB.lmap?.invalidateSize(); cbMapDraw(); }, 0); }
+    host.replaceChildren(...parts);
+  }
+  // The map under the board: each person's stops that day, numbered in time order, in their colour and joined in that
+  // order; hovering a tile lights its stop, tapping a stop opens the job.
+  function cbMapBox() {
+    if (CB.box) return CB.box;
+    CB.box = h('div', { class: 'map-box cb-map' }, h('p', { class: 'day-hint map-loading' }, 'Loading the map…'));
+    loadLeaflet().then(() => {
+      CB.box.replaceChildren();
+      CB.lmap = L.map(CB.box, { zoomControl: true, attributionControl: true }).setView([39.5, -98.35], 4);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(CB.lmap);
+      CB.group = L.layerGroup().addTo(CB.lmap);
+      new ResizeObserver(() => CB.lmap.invalidateSize()).observe(CB.box);
+      CB.fitted = null;
+      cbMapDraw();
+    }).catch((e) => CB.box.replaceChildren(h('p', { class: 'day-hint map-loading' }, e.message)));
+    return CB.box;
+  }
+  const CBP = new Map(); // recordId → its pins' elements, for hovering
+  function cbMapDraw() {
+    if (!CB.map || !CB.group || !CB.data || CB.mpDate !== CB.date) return;
+    CB.group.clearLayers();
+    CBP.clear();
+    const note = CB.box.querySelector('.cb-map-note') || CB.box.appendChild(h('p', { class: 'cb-map-note' }));
+    if (CB.mp?.off) { note.textContent = 'The map isn’t set up on this server yet (MAPBOX_TOKEN).'; return; }
+    const at = new Map((CB.mp?.points || []).filter((x) => x.kind === 'job').map((x) => [x.id, x]));
+    const pts = [];
+    let missing = 0;
+    for (const m of CB.data.members) {
+      const stops = CB.data.visits.filter((v) => v.memberIds.includes(m.id) && v.start != null).sort((a, b) => a.start - b.start);
+      const line = [];
+      stops.forEach((v, i) => {
+        const x = at.get(v.recordId);
+        if (!x) { missing++; return; }
+        const ll = [x.lat, x.lng];
+        line.push(ll); pts.push(ll);
+        const mk = L.marker(ll, { icon: L.divIcon({ className: 'cb-pin', html: `<span style="--orb:${jmColor(m.id)}">${i + 1}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }), title: `${m.name} · ${fmtTime(v.start)} ${v.label}` });
+        mk.bindTooltip(h('div', { class: 'cb-tip' }, h('b', {}, `${i + 1}. ${fmtTime(v.start)}–${fmtTime(v.end ?? v.start + 60)} · ${m.name}`), h('div', {}, v.label)), { direction: 'top', offset: [0, -12] });
+        mk.on('click', () => openJob(v.projectId, v.recordId, v.id));
+        mk.on('add', () => { const el = mk.getElement(); if (el) { el.dataset.record = v.recordId; (CBP.get(v.recordId) || CBP.set(v.recordId, []).get(v.recordId)).push(el); } });
+        mk.addTo(CB.group);
+      });
+      if (line.length > 1) L.polyline(line, { color: jmColor(m.id), weight: 4, opacity: 0.75, dashArray: '2 8', lineCap: 'round' }).addTo(CB.group);
+    }
+    note.textContent = pts.length ? (missing ? `${plural(missing, 'visit')} couldn’t be found on the map (no address).` : '') : CB.data.visits.length ? 'No addresses to show for these visits.' : 'No visits booked on this day.';
+    const key = CB.date + ':' + pts.length;
+    if (pts.length && CB.fitted !== key) { CB.lmap.fitBounds(pts, { maxZoom: 14, padding: [30, 30] }); CB.fitted = key; }
+  }
+  function cbHover(recordId, on) {
+    for (const el of CBP.get(recordId) || []) el.classList.toggle('on', on);
+  }
+
   // A phone: each person's visits that day, one person under another (an hour grid doesn't fit), then who's free and
   // the jobs still to schedule. Tapping a visit or a job opens the job.
   function crewDay(k, host, redraw) {
@@ -4711,7 +4949,7 @@
       const entries = calEntriesOn(d).sort((a, b) => (a.start ?? 9999) - (b.start ?? 9999) || a.createdAt - b.createdAt);
       const due = S.tasks.filter((t) => !t.done && forMe(t) && calTask(t) && t.due === d && !entries.some((e) => e.taskId === t.id));
       const list = [
-        ...entries.map((e) => ({ text: e.text, start: e.start, done: e.done, color: e.start != null && e.end != null ? e.color || 'violet' : null, open: () => openSheet(e), move: !e.repeat && !e.visitId ? { entry: e, from: d } : null })),
+        ...entries.map((e) => ({ text: e.text, start: e.start, done: e.done, color: e.start != null && e.end != null ? e.color || 'violet' : null, open: () => openSheet(e), move: !e.repeat ? { entry: e, from: d } : null })),
         ...due.map((t) => ({ text: t.text, task: true, open: () => openSheet({ text: t.text, taskId: t.id, date: d }), move: { task: t, from: d } })),
         ...calBills(d).map((b) => ({ text: '💵 ' + b.name, open: () => openTool('bills') })),
         ...calExtras(d),
@@ -17075,10 +17313,11 @@
     if (pjKind(p) !== 'job' || !jbIsJobList(t)) return null;
     if (!JB.flows) { jbLoad(); return null; }
     const cur = pjFlowOf(p, t);
-    const label = cur ? `${cur.icon || '⚡'} ${cur.name}` : 'None';
+    const label = cur ? cur.name : 'None';
     // A member sees which flow it is (from the board: members may not have the flow itself), no menu.
-    if (!amAdmin()) return p.flow ? h('span', { class: 'pj-flow is-ro', title: 'New jobs on this board start on this flow' }, 'Flow: ', h('b', {}, `${p.flow.icon || '⚡'} ${p.flow.name}`)) : null;
-    return h('button', { type: 'button', class: 'btn small pj-flow', 'aria-haspopup': 'menu', title: 'The job flow new jobs on this board start on', onclick: (e) => pjFlowMenu(e.currentTarget, p, t) }, '⚡ Flow: ', h('b', {}, label), h('span', { class: 'pj-flow-caret', 'aria-hidden': 'true' }, ' ▾'));
+    // Just ⚡ ▾ to the left of All boards (the owner, 2026-11-29); which flow it is shows on hover and to screen readers.
+    if (!amAdmin()) return p.flow ? h('span', { class: 'pj-flow is-ro is-on', role: 'img', 'aria-label': `Flow: ${p.flow.name}`, title: `Flow: ${p.flow.name}. New jobs on this board start on it` }, '⚡') : null;
+    return h('button', { type: 'button', class: 'pj-flow' + (cur ? ' is-on' : ''), 'aria-haspopup': 'menu', 'aria-label': `Flow: ${label}`, title: `Flow: ${label}. The job flow new jobs on this board start on`, onclick: (e) => pjFlowMenu(e.currentTarget, p, t) }, '⚡', h('span', { class: 'pj-flow-caret', 'aria-hidden': 'true' }, '▾'));
   }
   async function pjSetFlow(p, id, quiet) {
     try { const y = await api('PATCH', '/projects/' + p.id, { flowId: id }); prUpsertProject(y); renderProjects(); if (!quiet) toast(id ? 'New jobs on this board start on that flow' : 'New jobs on this board aren’t on a flow'); } catch (e) { toast(e.message); }
@@ -17121,16 +17360,16 @@
     sheet('New board', [h('div', { class: 'new-list bt-kinds' }, BT_KINDS.map(([k, ic, name, sub]) => h('button', { type: 'button', class: 'more-row bt-kind', 'data-kind': k, onclick: () => { closeSheet(); setTimeout(() => pjNewOpen(null, { kind: k }), 30); } },
       h('span', { class: 'app-ic bt-kind-ic' }, ic), h('span', { class: 'more-l' }, h('b', {}, name), h('small', {}, sub)), h('span', { class: 'more-chev', 'aria-hidden': 'true' }, '›'))))]);
   }
-  function btStrip() {
+  function btStrip(lead) {
     const tab = (id) => {
       const p = projById(id);
       const on = id === (PR.open || (PR.home || PR.newing ? null : btActive()));
       return h('div', { class: 'bt-tab' + (on ? ' on' : ''), role: 'tab', 'aria-selected': String(on), 'data-board': id, title: p.name, onclick: () => { if (PR.open !== id || PR.newing) openProject(id); },
         onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); btClose(id); } } },
-        h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, p.icon || '🗂️'), h('span', { class: 'bt-name' }, p.name),
+        h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, p.icon || '🗂️'), h('span', { class: 'bt-name' }, p.name), p.private ? h('small', { class: 'bt-lock', title: 'Private' }, '🔒') : null,
         h('button', { type: 'button', class: 'bt-x', 'aria-label': 'Close ' + p.name, title: 'Close tab', onclick: (e) => { e.stopPropagation(); btClose(id); } }, '×'));
     };
-    return h('div', { class: 'bt-strip', role: 'tablist', 'aria-label': 'Open boards' },
+    return h('div', { class: 'bt-strip', role: 'tablist', 'aria-label': 'Open boards' }, lead || null,
       h('button', { type: 'button', class: 'bt-all' + (PR.home ? ' on' : ''), 'aria-label': 'All boards', title: 'All boards', html: TAB_IC.projects || '▦', onclick: () => { PR.open = null; PR.newing = null; PR.home = true; renderProjects(); } }),
       ...btTabs().map(tab),
       h('button', { type: 'button', class: 'bt-add', 'aria-label': 'New board', title: 'New board', onclick: newBoardSheet }, '+'));
@@ -17168,7 +17407,9 @@
     // The open record's name being typed keeps its place, its words and the cursor through a redraw (its visits loading, say).
     const tIn = document.activeElement?.matches?.('#projects .pj-panel .pj-title') ? document.activeElement : null;
     const typing = tIn ? [panel?.dataset.id, tIn.value, tIn.selectionStart, tIn.selectionEnd] : null;
-    root.replaceChildren(btStrip(), ...(p ? projectView(p) : PR.newing && pjWide() ? pjNewPage() : projectsHome()).filter(Boolean));
+    // The view first: it settles which list is open, and the board's ⚡ flow menu sits at the start of the tab row.
+    const body = (p ? projectView(p) : PR.newing && pjWide() ? pjNewPage() : projectsHome()).filter(Boolean);
+    root.replaceChildren(btStrip(p ? pjFlowBtn(p, prType(p, PR.type) || p.types[0]) : null), ...body);
     if (!p && PR.newing && pjWide()) pjNewFocus();
     const now = $('#projects .pj-body');
     if (now && at) [now.scrollLeft, now.scrollTop] = at;
@@ -17713,20 +17954,19 @@
       t.views.length > 1 ? { label: 'Delete view', danger: true, run: () => { PR.view = null; prSchema(p, { op: 'removeView', typeId: t.id, viewId: x.id }); } } : null,
     ].filter(Boolean));
     return [
-      h('div', { class: 'pj-top' },
-        h('span', { class: 'pj-ic' }, p.icon), h('b', { class: 'pj-name' }, p.name), p.private ? h('small', { title: 'Private' }, '🔒') : null,
-        pjFlowBtn(p, t),
-        h('div', { class: 'pj-types' }, p.types.map((x) => h('button', { class: x.id === t.id ? 'on' : null, onclick: () => { PR.type = x.id; PR.view = null; PR.panel = null; renderProjects(); } }, `${x.icon || ''} ${x.name}`, h('small', {}, String(prRecs(p.id).filter((r) => r.typeId === x.id).length))))),
-        isTech(p) ? h('div', { class: 'pj-tools' }, h('button', { class: 'btn small', onclick: () => planFeatureSheet(p) }, '✦ Plan a feature'), h('button', { class: 'btn small', onclick: () => standupSheet(p) }, '☀️ Standup'), h('button', { class: 'btn small', onclick: () => techDocsSheet(p) }, '📚 Docs'), h('button', { class: 'btn small', onclick: () => githubSheet(p) }, '🐙 GitHub'),
-          t.key === 'tests' ? h('button', { class: 'btn small', onclick: async () => { try { const o = await api('POST', `/projects/${p.id}/test-run`, {}); PR.records.set(p.id, await api('GET', `/projects/${p.id}/records`)); renderProjects(); toast(`New test run: ${plural(o.reset, 'test')} to run`); } catch (e) { toast(e.message); } } }, '🧪 New test run') : null) : null,
-        h('button', { class: 'icon-btn', 'aria-label': 'Project options', html: I.more, onclick: more }),
-        h('button', { class: 'icon-btn pj-close', 'aria-label': 'Close Boards', html: I.close, onclick: closeProjects })),
+      // One row (the owner, 2026-11-29): the board's own header is gone. Its name is the open tab, its ⚡ flow is at the
+      // start of the tab row, a board with one list doesn't show the list's name, and ⋯ and ✕ end this row.
       h('div', { class: 'pj-bar' },
+        p.types.length > 1 ? h('div', { class: 'pj-types' }, p.types.map((x) => h('button', { class: x.id === t.id ? 'on' : null, onclick: () => { PR.type = x.id; PR.view = null; PR.panel = null; renderProjects(); } }, `${x.icon || ''} ${x.name}`, h('small', {}, String(prRecs(p.id).filter((r) => r.typeId === x.id).length))))) : null,
         h('div', { class: 'pj-views' }, t.views.map((x) => h('button', { class: x.id === v.id ? 'on' : null, onclick: () => { PR.view = x.id; renderProjects(); }, oncontextmenu: (e) => { e.preventDefault(); viewMenu(e, x); } }, { board: '▥ ', timeline: '▤ ', sprint: '🏃 ', calendar: '📅 ' }[x.kind] || '☰ ', x.name)),
           h('button', { class: 'pj-view-more', title: 'This view', 'aria-label': 'View options', onclick: (e) => viewMenu(e, v) }, '⌄'),
           h('button', { class: 'pj-view-add', title: 'Add a view', onclick: (e) => openMenu(e.currentTarget, [{ label: '☰ Table', run: () => prSchema(p, { op: 'addView', typeId: t.id, name: 'Table', kind: 'table' }, true) }, { label: '▥ Board', run: () => prSchema(p, { op: 'addView', typeId: t.id, name: 'Board', kind: 'board' }, true) }, t.fields.some((f) => f.type === 'date') ? { label: '📅 Calendar', run: () => prSchema(p, { op: 'addView', typeId: t.id, name: 'Calendar', kind: 'calendar' }, true) } : null].filter(Boolean)) }, '+')),
         search,
-        h('button', { class: 'btn primary-btn', onclick: () => (pjFlowOf(p, t) ? jbNewJob(pjFlowOf(p, t).id, { p, t }) : prNew(p, t)) }, `+ New ${(t.singular || 'record').toLowerCase()}`)),
+        h('button', { class: 'btn primary-btn', onclick: () => (pjFlowOf(p, t) ? jbNewJob(pjFlowOf(p, t).id, { p, t }) : prNew(p, t)) }, `+ New ${(t.singular || 'record').toLowerCase()}`),
+        isTech(p) ? h('div', { class: 'pj-tools' }, h('button', { class: 'btn small', onclick: () => planFeatureSheet(p) }, '✦ Plan a feature'), h('button', { class: 'btn small', onclick: () => standupSheet(p) }, '☀️ Standup'), h('button', { class: 'btn small', onclick: () => techDocsSheet(p) }, '📚 Docs'), h('button', { class: 'btn small', onclick: () => githubSheet(p) }, '🐙 GitHub'),
+          t.key === 'tests' ? h('button', { class: 'btn small', onclick: async () => { try { const o = await api('POST', `/projects/${p.id}/test-run`, {}); PR.records.set(p.id, await api('GET', `/projects/${p.id}/records`)); renderProjects(); toast(`New test run: ${plural(o.reset, 'test')} to run`); } catch (e) { toast(e.message); } } }, '🧪 New test run') : null) : null,
+        h('button', { class: 'icon-btn', 'aria-label': 'Project options', html: I.more, onclick: more }),
+        h('button', { class: 'icon-btn pj-close', 'aria-label': 'Close Boards', html: I.close, onclick: closeProjects })),
       p.template === 'board' && !p.archived && PR.records.has(p.id) && !prRecs(p.id).length && v.kind === 'board' ? h('div', { class: 'pj-blank-hint' },
         h('span', {}, h('b', {}, 'A blank board. '), 'Click a column’s name to rename it, ', h('b', {}, '+ Add column'), ' for more, ', h('b', {}, '+ New'), ' for a job. Open a job for its customer, tasks, campaigns and ', h('b', {}, '+ Add a detail'), '.'),
         h('button', { class: 'btn small pj-blank-tpl', onclick: () => newProjectSheet(null, { replace: p.id }) }, 'Use a template instead')) : null,
@@ -20491,6 +20731,8 @@
     if (!JB.jobs || !JB.flows) { jbLoad(); return [h('p', { class: 'day-hint' }, 'Loading…')]; }
     const admin = amAdmin();
     if (JB.edit && admin) return jbBuilder();
+    if (JB.tpl && admin) return jbTplPage();
+    if (JB.gal && admin) return jbGallery();
     const list = jbTabs();
     const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'jobs';
     const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
@@ -20557,7 +20799,10 @@
 
   // The team's schedule is Calendar → Crew (the owner, 2026-11-29: "remove the schedule sub tab from Jobs tab"); its week is this.
   const jbSunday = (k) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d.toISOString().slice(0, 10); };
-  function jbWeek(host, redraw = jbRender) {
+  // opts.direct (Calendar → Crew, the owner 2026-11-29: "the card doesnt pop up when you drag a job onto the schedule"):
+  // a job dropped on a person and day is booked there and then, after their last visit that day (else 9am), an hour,
+  // with Undo. Otherwise it opens the visit sheet on that day.
+  function jbWeek(host, redraw = jbRender, opts = {}) {
     const week = jbSunday(JB.day);
     if (!JB.wk || JB.wk.week !== week) {
       if (!JB.wkBusy) { JB.wkBusy = true; api('GET', '/schedule?week=' + week).then((y) => { JB.wk = y; }).catch((e) => toast(e.message)).finally(() => { JB.wkBusy = false; redraw(); }); }
@@ -20568,6 +20813,16 @@
     const book = (memberId, day, item) => {
       const p = projById(item.projectId);
       if (!p) return;
+      if (opts.direct) {
+        const i = JB.wk.days.indexOf(day);
+        const cells = JB.wk.people.find((x) => x.id === memberId)?.cells?.[i] || [];
+        const after = Math.max(0, ...cells.map((v) => v.end ?? (v.start != null ? v.start + 60 : 0)));
+        const start = Math.min(after ? Math.ceil(after / 15) * 15 : 540, 23 * 60 - 60);
+        const who = JB.wk.people.find((x) => x.id === memberId)?.name || '';
+        const again = () => { JB.wk = null; TS.data = null; redraw(); };
+        cbBook(item, { kind: 'Visit', date: day, start, end: start + 60, memberIds: [memberId] }, `Booked ${item.label}: ${dayName(day).split(',')[0]} ${fmtTime(start)}, ${who}`, again).then(again, (er) => toast(er.message));
+        return;
+      }
       (async () => { if (!PR.records.has(p.id)) PR.records.set(p.id, (await prCall('GET', `/projects/${p.id}/records`)) || []); const r = recById(p.id, item.recordId); if (r) visitSheet(p, prType(p, r.typeId), r, null, { date: day, start: 540, end: 600, memberIds: [memberId] }); })();
     };
     const head = h('div', { class: 'jw-row jw-head' }, h('div', { class: 'jw-name' }), ...JB.wk.days.map((d) => h('div', { class: 'jw-day' + (d === todayKey() ? ' today' : '') }, dayName(d).split(',')[0])));
@@ -21601,6 +21856,36 @@
       h('p', { class: 'jf-trade-about' }, 'A job flow is the steps one kind of job goes through: add the client, book it, do the work, get paid. Jobs on a flow show the step they’re at and tick steps off as they happen.'));
     return [banner, h('div', { class: 'jb-split jf-split' }, h('div', { class: 'jb-split-main' }, table), side)];
   }
+  // A library of icons to pick from (the owner, 2026-11-29: "give us a cool library of icons or emojis to choose
+  // from"): by kind of work, with a search by name, or type your own.
+  const ICON_LIB = [
+    ['Trades', [['🛠️', 'tools'], ['🔧', 'wrench'], ['🔨', 'hammer'], ['🪚', 'saw'], ['🪛', 'screwdriver'], ['🧰', 'toolbox'], ['⚡', 'electric'], ['🔌', 'plug'], ['💡', 'light'], ['🚿', 'shower plumbing'], ['🚰', 'water tap'], ['🪠', 'plunger drain'], ['❄️', 'cooling hvac'], ['🔥', 'heating fire'], ['🌡️', 'thermostat'], ['🪜', 'ladder'], ['🧱', 'brick masonry'], ['🏗️', 'construction'], ['🪟', 'window'], ['🚪', 'door'], ['🎨', 'paint'], ['🖌️', 'brush'], ['🧹', 'cleaning broom'], ['🧽', 'sponge'], ['🪣', 'bucket'], ['🗑️', 'trash bin'], ['♻️', 'recycle'], ['🐜', 'pest'], ['🔒', 'lock security'], ['📹', 'camera security']]],
+    ['Home & outdoors', [['🏠', 'house'], ['🏡', 'home garden'], ['🏢', 'office building'], ['🏬', 'store'], ['🌳', 'tree'], ['🌱', 'plant lawn'], ['🌿', 'landscape'], ['🌻', 'garden'], ['💧', 'water irrigation'], ['🏊', 'pool'], ['☀️', 'solar sun'], ['🪴', 'potted plant'], ['🛋️', 'furniture'], ['🛏️', 'bed'], ['🧺', 'laundry'], ['❄️', 'snow']]],
+    ['Vehicles & moving', [['🚚', 'truck delivery'], ['🚛', 'big truck'], ['🚐', 'van'], ['🚗', 'car'], ['🛻', 'pickup'], ['🚜', 'tractor'], ['🚧', 'roadwork'], ['📦', 'box package'], ['🏍️', 'motorbike'], ['🚲', 'bike courier'], ['🛞', 'tire'], ['⛽', 'fuel']]],
+    ['Creative & media', [['🎨', 'design'], ['🎬', 'video'], ['📸', 'photo'], ['🎥', 'film'], ['🎙️', 'podcast mic'], ['🎵', 'music'], ['✏️', 'pencil'], ['🖋️', 'pen writing'], ['📝', 'notes'], ['📰', 'press'], ['📣', 'marketing'], ['💄', 'beauty'], ['👗', 'fashion'], ['✨', 'sparkle']]],
+    ['Business', [['💼', 'business'], ['🤝', 'deal handshake'], ['📈', 'growth'], ['📊', 'report'], ['💵', 'money'], ['🧾', 'invoice receipt'], ['📋', 'clipboard'], ['📅', 'calendar'], ['📞', 'phone call'], ['✉️', 'email'], ['🎯', 'target goal'], ['🏆', 'win'], ['📐', 'estimate measure'], ['🗂️', 'files'], ['🧑‍💼', 'person'], ['👥', 'team']]],
+    ['Tech', [['💻', 'laptop software'], ['🖥️', 'computer'], ['📱', 'mobile app'], ['⚙️', 'settings gear'], ['🤖', 'robot automation'], ['🧪', 'test'], ['🐞', 'bug'], ['🚀', 'launch'], ['☁️', 'cloud'], ['🔗', 'link'], ['🛰️', 'satellite'], ['🔋', 'battery']]],
+    ['Care & food', [['🩺', 'health'], ['💊', 'pharmacy'], ['🐾', 'pets'], ['🐕', 'dog'], ['👶', 'childcare'], ['🍽️', 'catering'], ['☕', 'coffee'], ['🍰', 'bakery'], ['🧘', 'wellness'], ['💇', 'hair'], ['🏋️', 'fitness'], ['🎓', 'school']]],
+    ['Symbols', [['⭐', 'star'], ['✅', 'done check'], ['🔔', 'bell'], ['❤️', 'heart'], ['💎', 'premium'], ['🔶', 'diamond'], ['🟢', 'green'], ['🔵', 'blue'], ['🟣', 'purple'], ['🟠', 'orange'], ['🏁', 'finish'], ['📍', 'pin']]],
+  ];
+  function iconLibrary(cur, done) {
+    const q = h('input', { type: 'search', placeholder: 'Search icons: truck, pool, paint…', 'aria-label': 'Search icons', 'data-field': 'icon-q' });
+    const own = h('input', { maxlength: 8, value: cur || '', 'aria-label': 'Or type your own', class: 'icon-own', 'data-field': 'icon-own' });
+    const grid = h('div', { class: 'icon-lib' });
+    const pick = (ic) => { closeSheet(); done(ic); };
+    const draw = () => {
+      const w = q.value.trim().toLowerCase();
+      grid.replaceChildren(...ICON_LIB.map(([cat, xs]) => {
+        const hit = xs.filter(([ic, n]) => !w || n.includes(w) || cat.toLowerCase().includes(w));
+        return hit.length ? h('div', { class: 'icon-cat' }, h('small', { class: 'icon-cat-h' }, cat), h('div', { class: 'icon-grid' }, hit.map(([ic, n]) => h('button', { type: 'button', class: 'icon-tile' + (ic === cur ? ' on' : ''), title: n, 'aria-label': n, 'data-icon': ic, onclick: () => pick(ic) }, ic)))) : null;
+      }).filter(Boolean));
+      if (!grid.children.length) grid.append(h('p', { class: 'day-hint' }, 'No icon by that name. Type your own below.'));
+    };
+    q.addEventListener('input', draw);
+    draw();
+    sheet('Pick an icon', [q, grid, h('label', { class: 'icon-own-row' }, 'Or type your own (any emoji)', own)], async () => { if (own.value.trim()) done(own.value.trim()); }, 'Use it');
+    setTimeout(() => q.focus(), 50);
+  }
   // A flow onto another board's job list (FLOW-TEMPLATES.md): its steps keep the phases that board has.
   function jbCopyTo(f) {
     const here = f.draft?.list || f.version?.body?.list || {};
@@ -21613,45 +21898,74 @@
       jbEdit(y);
     }, 'Copy it');
   }
-  // Board templates in the flow editor (FLOW-TEMPLATES.md): pick a kind of job board, see its board laid out with a
-  // start's steps before anything is made, then make the board and the flow on it, and edit the flow there.
-  function jbTemplateFlow() {
-    const pick = h('select', { 'aria-label': 'Template', 'data-field': 'tpl', disabled: true }, h('option', { value: '' }, 'Loading…'));
-    const start = h('select', { 'aria-label': 'Start from', 'data-field': 'tpl-start', disabled: true });
-    const name = h('input', { placeholder: 'Install', maxlength: 80, 'data-field': 'tpl-name' });
-    const view = h('div', { class: 'fb-tpl' }, h('small', { class: 'muted' }, 'Pick a template to see its board.'));
-    let pv = null, ask = 0;
-    const load = async () => {
-      const n = ++ask;
-      pv = null;
-      if (!pick.value) return;
-      view.replaceChildren(h('small', { class: 'muted' }, 'Loading…'));
-      const y = await api('GET', `/job-flows/templates/${encodeURIComponent(pick.value)}${start.value ? '?start=' + encodeURIComponent(start.value) : ''}`).catch((e) => ({ error: e.message }));
-      if (n !== ask) return;
-      if (!y?.stages) { view.replaceChildren(h('p', { class: 'err' }, y?.error || 'Couldn’t load that template.')); return; }
-      pv = y;
-      if (!start.options.length) { start.replaceChildren(...y.starts.map((x) => h('option', { value: x.key }, x.label))); start.disabled = false; }
-      start.value = y.start;
-      view.replaceChildren(jbTplBoard(y));
+  // Board templates live in Job Flows (FLOW-TEMPLATES.md; the owner, 2026-11-29: "this is where the templates should
+  // live and open into this format so admin/users can see the flow and edit it accordingly before publishing"). + New
+  // flow opens the gallery: every template (the trades, creative, operations, software, blank), each a card with its
+  // phases. One opens in the builder's look: its board with a start's steps. Use it makes the board and the flow as a
+  // draft and opens the builder, where everything is changed before publishing.
+  function jbTemplateFlow() { JB.gal = true; JB.tpl = null; if (toolOpen !== 'jobs') openTool('jobs'); else renderTool(true); }
+  function jbGallery() {
+    if (!JB.tplList) { api('GET', '/job-flows/templates').then((y) => { JB.tplList = y.families; renderTool(true); }, (e) => { JB.tplList = []; toast(e.message); renderTool(true); }); }
+    const q = h('input', { type: 'search', class: 'tg-q', placeholder: 'Find a template: HVAC, roofing, agency…', value: JB.tgq || '', 'aria-label': 'Find a template', 'data-field': 'tpl-q' });
+    const grid = h('div', { class: 'tg-fams' });
+    const draw = () => {
+      const w = (JB.tgq || '').trim().toLowerCase();
+      const fams = (JB.tplList || []).map((fm) => ({ ...fm, trades: fm.trades.filter((x) => !w || x.name.toLowerCase().includes(w) || fm.name.toLowerCase().includes(w)) })).filter((fm) => fm.trades.length);
+      grid.replaceChildren(...(JB.tplList ? fams.map((fm) => h('section', { class: 'tg-fam', 'data-family': fm.key },
+        h('div', { class: 'tg-fam-h' }, h('h4', {}, fm.name), fm.about ? h('small', { class: 'muted' }, fm.about) : null),
+        h('div', { class: 'tg-grid' }, fm.trades.map((x) => h('button', { type: 'button', class: 'tg-card kl-tile', 'data-tpl': x.key, onclick: () => { JB.tpl = { key: x.key, start: '', name: '' }; JB.tplPv = null; renderTool(true); } },
+          h('span', { class: 'kl-orb tg-orb', 'aria-hidden': 'true' }, x.icon || '🗂️'),
+          h('b', { class: 'tg-name' }, x.name),
+          h('span', { class: 'tg-phases' }, (x.stages || []).slice(0, 4).map((l) => h('i', {}, l)), (x.stages || []).length > 4 ? h('i', { class: 'more' }, `+${x.stages.length - 4}`) : null)))))) : [h('p', { class: 'day-hint' }, 'Loading the templates…')]));
+      if (JB.tplList && !fams.length) grid.append(h('p', { class: 'day-hint' }, 'No template by that name.'));
     };
-    pick.addEventListener('change', () => { start.replaceChildren(); load(); });
-    start.addEventListener('change', load);
-    api('GET', '/job-flows/templates').then((y) => {
-      pick.replaceChildren(h('option', { value: '' }, 'Pick one…'), ...y.families.map((fm) => h('optgroup', { label: fm.name }, fm.trades.map((x) => h('option', { value: x.key }, `${x.icon || ''} ${x.name}`)))));
-      pick.disabled = false;
-    }, (e) => { pick.replaceChildren(h('option', { value: '' }, 'Couldn’t load the templates')); toast(e.message); });
-    sheet('New flow from a board template', [h('label', {}, 'Kind of work', pick), h('label', {}, 'Start from', start), view, h('label', {}, 'Flow name', name),
-      h('small', { class: 'muted' }, 'This makes a new board with these phases, and the flow on it as a draft. You can change every phase, step and field before you publish it.')], async () => {
-      if (!pv) throw new Error('Pick a template first.');
-      if (!name.value.trim()) throw new Error('Give the flow a name.');
-      const p = await newJobsProject([pv.key], { name: `${pv.name} jobs`.slice(0, 80) });
-      if (!p) throw new Error('Couldn’t make the board.');
-      const t = p.types.find((x) => x.key === 'trade_' + pv.key) || p.types.find(jbIsJobList);
-      const y = await api('POST', '/job-flows', { name: name.value.trim(), list: { projectId: p.id, typeId: t.id }, steps: pv.steps });
-      JB.flows.push(y);
-      jbEdit(y);
-      toast(`Made the board ${p.name} and the flow on it`);
-    }, 'Make the board and flow');
+    q.addEventListener('input', () => { JB.tgq = q.value; draw(); });
+    draw();
+    const have = jbLists();
+    return [
+      h('div', { class: 'jb-titlebar' }, h('button', { class: 'icon-btn jb-back', 'data-act': 'back', 'aria-label': 'Back to Job Flows', onclick: () => { JB.gal = false; renderTool(true); } }, '←'), h('h3', { class: 'tg-title' }, 'Start a flow'), h('span', { style: 'flex:1' }), q),
+      have.length ? h('button', { type: 'button', class: 'tg-have kl-tile', 'data-act': 'on-my-board', onclick: () => jbNewFlow() }, h('span', { class: 'kl-orb tg-orb', 'aria-hidden': 'true' }, '🗂️'), h('span', {}, h('b', {}, 'On a board you already have'), h('small', { class: 'muted' }, have.map(({ p, t }) => `${p.name} · ${t.name}`).slice(0, 3).join(', ') + (have.length > 3 ? '…' : ''))), h('span', { class: 'more-chev', 'aria-hidden': 'true' }, '›')) : null,
+      grid,
+    ].filter(Boolean);
+  }
+  // One template, before anything is made: its phases as the board's columns, the start's steps in them, each phase's
+  // worker card. Name it, pick a start, and Use it.
+  function jbTplPage() {
+    const T = JB.tpl;
+    if (!JB.tplPv || JB.tplPv.key !== T.key || (T.start && JB.tplPv.start !== T.start)) {
+      if (!T.loading) { T.loading = true; api('GET', `/job-flows/templates/${encodeURIComponent(T.key)}${T.start ? '?start=' + encodeURIComponent(T.start) : ''}`).then((y) => { JB.tplPv = y; T.start = y.start; T.loading = false; renderTool(true); }, (e) => { T.loading = false; toast(e.message); JB.tpl = null; renderTool(true); }); }
+      return [h('div', { class: 'jb-titlebar' }, h('button', { class: 'icon-btn jb-back', 'aria-label': 'Back to the templates', onclick: () => { JB.tpl = null; renderTool(true); } }, '←'), h('h3', { class: 'tg-title' }, 'Loading…'))];
+    }
+    const pv = JB.tplPv;
+    T.icon ||= pv.icon || '🧰';
+    const name = h('input', { class: 'jb-name', value: T.name || pv.name, maxlength: 80, 'aria-label': 'Flow name', 'data-field': 'tpl-name' });
+    name.addEventListener('input', () => { T.name = name.value; });
+    const icon = h('button', { type: 'button', class: 'jb-icon-btn', 'data-act': 'pick-icon', 'aria-label': `Icon: ${T.icon}. Pick another`, onclick: () => iconLibrary(T.icon, (ic) => { T.icon = ic; renderTool(true); }) }, T.icon);
+    const start = h('select', { 'aria-label': 'Start from', 'data-field': 'tpl-start', class: 'tg-start' }, pv.starts.map((x) => h('option', { value: x.key, selected: x.key === pv.start }, x.label)));
+    start.addEventListener('change', () => { T.start = start.value; renderTool(true); });
+    const use = async (btn) => {
+      btn.disabled = true;
+      try {
+        const nm = (name.value || pv.name).trim();
+        const p = await api('POST', '/projects', { ...pv.make, name: `${pv.name}${pv.make.template === 'trades' ? ' jobs' : ''}`.slice(0, 80) });
+        prUpsertProject(p);
+        PR.records.set(p.id, []);
+        const t = p.types.find((x) => x.key === 'trade_' + pv.key) || p.types.find(jbIsJobList);
+        const y = await api('POST', '/job-flows', { name: nm, icon: T.icon, list: { projectId: p.id, typeId: t.id }, steps: pv.steps, billing: 'steps' });
+        JB.flows.push(y);
+        JB.gal = false; JB.tpl = null;
+        jbEdit(y);
+        toast(`Made the board ${p.name} and the flow on it. Change anything, then publish.`);
+      } catch (e) { btn.disabled = false; toast(e.message); }
+    };
+    return [
+      h('div', { class: 'jb-titlebar' }, h('button', { class: 'icon-btn jb-back', 'data-act': 'back', 'aria-label': 'Back to the templates', onclick: () => { JB.tpl = null; renderTool(true); } }, '←'), icon, name, start,
+        h('span', { class: 'jb-state' }, 'Template')),
+      h('div', { class: 'fb-head' }, h('h4', {}, 'Phases & steps'), h('small', { class: 'muted' }, 'A preview: nothing is made until you use it.')),
+      h('div', { class: 'fb-wrap' }, jbTplBoard(pv)),
+      h('div', { class: 'jb-save' }, h('small', { class: 'muted' }, `Makes the board “${pv.name}${pv.make.template === 'trades' ? ' jobs' : ''}” with these phases, and this flow on it as a draft. Rename phases, change steps and pick what workers fill in before you publish.`), h('span', { style: 'flex:1' }),
+        h('button', { class: 'btn primary-btn', 'data-act': 'use-template', onclick: (e) => use(e.currentTarget) }, 'Use this template')),
+    ];
   }
   // A template's board, read only: its phases as columns, the start's steps where their work is done (as the builder
   // lays them out), and the card a worker sees in each.
@@ -21705,7 +22019,7 @@
       const { p, t } = lists[Number(list.value)];
       const chosen = forList === list.value && starts?.find((x) => x.key === start.value);
       if (!chosen) throw new Error('The ready-made starts for that list haven’t loaded yet. Try again in a moment.');
-      const y = await api('POST', '/job-flows', { name: name.value.trim(), list: { projectId: p.id, typeId: t.id }, steps: chosen.steps });
+      const y = await api('POST', '/job-flows', { name: name.value.trim(), list: { projectId: p.id, typeId: t.id }, steps: chosen.steps, billing: 'steps' });
       JB.flows.push(y);
       jbEdit(y);
     }, 'Make it');
@@ -21715,6 +22029,7 @@
     const d = f.draft || f.version?.body;
     JB.edit = { id: f.id, name: f.name, icon: f.icon || '🧰', list: { ...d.list }, whoCreates: d.whoCreates || 'admins', stack: !!d.stack, billing: d.billing || 'hand', items: JSON.parse(JSON.stringify(d.items || [])), dueDays: d.dueDays ?? null, steps: JSON.parse(JSON.stringify(d.steps || [])), phases: JSON.parse(JSON.stringify(d.phases || {})), err: '' };
     JB.tab = 'flows';
+    JB.gal = false; JB.tpl = null; // the gallery's done once a flow is open
     // What step settings pick from (saved bundles; Inventory's places and gear), loaded fresh as the builder opens.
     JB.presets = null; JB.places = null; JB.invItems = null;
     jbPresetsLoad();
@@ -21862,6 +22177,24 @@
             h('span', { class: 'pj-fic' }, PF_IC[f.type] || ''), h('span', {}, f.name), h('span', { class: 'fb-empty' }, 'Empty')))) : h('small', { class: 'muted' }, 'Nothing to fill in here.'))
           : kit.phase(c));
     };
+    // A phase's title, changed right here (the owner, 2026-11-29): it's the board's column, so the board shows the new
+    // name too, and the steps and phase fields that used the old one follow it (here, and on the server for every flow).
+    const phaseName = (c) => {
+      const inp = h('input', { class: 'fb-colname', value: c.label, maxlength: 60, 'aria-label': `Phase name: ${c.label}`, 'data-phase-name': c.label, title: 'Rename this phase' });
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.value = c.label; inp.blur(); } });
+      inp.addEventListener('change', async () => {
+        const label = inp.value.trim(), old = c.label;
+        if (!label || label === old) { inp.value = old; return; }
+        if (cols.some((x) => x !== c && x.label.toLowerCase() === label.toLowerCase())) { inp.value = old; return toast(`${t.name} already has ${label}.`); }
+        const y = await prSchema(p, { op: 'updateField', typeId: t.id, fieldId: kit.sf.id, choices: cols.map((x) => ({ id: x.id, label: x === c ? label : x.label, color: x.color })) });
+        if (!y) { inp.value = old; return; }
+        for (const st of E.steps) { if (st.stage && st.stage.toLowerCase() === old.toLowerCase()) st.stage = label; if (st.name === old) st.name = label; }
+        if (E.phases?.[old]) { E.phases[label] = E.phases[old]; delete E.phases[old]; }
+        toast(`Renamed to ${label}, on the board too`);
+        redraw();
+      });
+      return inp;
+    };
     const addPhase = () => {
       const nm = h('input', { placeholder: 'Measured', maxlength: 60, 'data-field': 'phase-name' });
       const after = h('select', { 'aria-label': 'After', 'data-field': 'phase-after' }, cols.map((c, i) => h('option', { value: c.id, selected: i === cols.length - 1 }, `After ${c.label}`)));
@@ -21879,7 +22212,7 @@
     };
     const board = h('div', { class: 'fb-board' + (E.preview ? ' is-preview' : ''), 'data-view': 'board' },
       cols.map((c, k) => h('div', { class: 'fb-col', 'data-phase': c.label },
-        h('div', { class: 'fb-colh' }, h('b', {}, c.label), h('small', { class: 'muted' }, plural(inCol(k).length, 'step'))),
+        h('div', { class: 'fb-colh' }, E.preview ? h('b', {}, c.label) : phaseName(c), h('small', { class: 'muted' }, plural(inCol(k).length, 'step'))),
         E.preview ? null : h('div', { class: 'fb-steps' }, inCol(k).map(chip), h('button', { type: 'button', class: 'linkish fb-add', 'data-act': 'col-add-step', onclick: (e) => addTo(e.currentTarget, k) }, '+ Step')),
         sample(c, k))),
       E.preview ? null : h('button', { type: 'button', class: 'fb-col fb-newcol', 'data-act': 'add-phase', onclick: addPhase }, '+ Phase'));
@@ -21903,19 +22236,12 @@
     const redraw = () => renderTool(true);
     const name = h('input', { class: 'jb-name', value: E.name, maxlength: 80, 'aria-label': 'Flow name' });
     name.addEventListener('input', () => { E.name = name.value; });
-    const icon = h('input', { class: 'jb-icon', value: E.icon, maxlength: 8, 'aria-label': 'Icon' });
-    icon.addEventListener('input', () => { E.icon = icon.value; });
-    const list = h('select', { 'aria-label': 'Job list' }, lists.map(({ p, t: x }, i) => h('option', { value: i, selected: p.id === E.list.projectId && x.id === E.list.typeId }, `${p.name} · ${x.name}`)));
-    list.addEventListener('change', () => {
-      const n = lists[Number(list.value)];
-      E.list = { projectId: n.p.id, typeId: n.t.id };
-      const ok = jbStages(n.t), keys = new Set(n.t.fields.map((x) => x.key));
-      for (const s of E.steps) { if (s.stage && !ok.includes(s.stage)) s.stage = null; if (s.kind === 'details') s.settings = { fields: (s.settings?.fields || []).filter((k) => keys.has(k)) }; }
-      redraw();
-    });
+    const icon = h('button', { type: 'button', class: 'jb-icon-btn', 'data-act': 'pick-icon', title: 'Pick an icon', 'aria-label': `Icon: ${E.icon}. Pick another`, onclick: () => iconLibrary(E.icon, (ic) => { E.icon = ic; redraw(); }) }, E.icon || '🧰');
     const who = h('select', { 'aria-label': 'Who starts jobs' }, h('option', { value: 'admins', selected: E.whoCreates !== 'everyone' }, 'Owners and admins'), h('option', { value: 'everyone', selected: E.whoCreates === 'everyone' }, 'Everyone on the team'));
     who.addEventListener('change', () => { E.whoCreates = who.value; });
     const roles = S.workspace?.roles || [], members = S.workspace?.members || [];
+    // Billing comes from the steps (a Send the quote step: quote first) and the team's Money setting (automatic or by hand).
+    const autoBill = () => !!S.workspace?.jobBilling?.auto && !E.steps.some((x) => x.kind === 'quote');
     const move = (i, by) => { const j = i + by; if (j < 0 || j >= E.steps.length) return; [E.steps[i], E.steps[j]] = [E.steps[j], E.steps[i]]; if (E.open === i) E.open = j; redraw(); };
     const stepCard = (s, i) => {
       const nm = h('input', { value: s.name || '', maxlength: 80, 'aria-label': 'Step name', 'data-field': 'name' });
@@ -21960,7 +22286,7 @@
         const fu = h('input', { type: 'number', min: 0, max: 30, step: 1, value: s.settings.followUpDays || 0, 'data-field': 'followUpDays' });
         fu.addEventListener('input', () => { s.settings.followUpDays = Number(fu.value) || 0; });
         extra = h('div', {}, h('label', { class: 'pick' }, em, 'Email the quote to the customer when it’s sent'), h('label', {}, 'Follow up after (days without an answer; 0 = never)', fu));
-      } else if (s.kind === 'invoice' && E.billing === 'auto') {
+      } else if (s.kind === 'invoice' && autoBill()) {
         const em = h('input', { type: 'checkbox', checked: s.settings.email !== false, 'data-field': 'email' });
         em.addEventListener('change', () => { s.settings.email = em.checked; });
         extra = h('label', { class: 'pick' }, em, 'Email it to the customer, with the pay link');
@@ -22023,12 +22349,12 @@
           h('button', { class: 'icon-btn', html: I.close, 'aria-label': 'Remove step', onclick: () => { E.steps.splice(i, 1); E.open = null; redraw(); } })),
         h('small', { class: 'muted' }, JB_HOW[s.kind]),
         nm, h('div', { class: 'row2' }, whoEl, st), extra,
-        s.kind === 'invoice' && E.billing === 'auto' ? h('small', { class: 'jb-auto' }, 'Automatic: made from the job’s lines when the step before it is done, and its link is ready. Whether its email goes by itself or asks you first is set below.') : null,
-        ['remind', 'review', 'quote', 'payment'].includes(s.kind) || (s.kind === 'invoice' && E.billing === 'auto') ? jbSendPick(s) : null,
+        s.kind === 'invoice' && autoBill() ? h('small', { class: 'jb-auto' }, 'Automatic: made from the job’s lines when the step before it is done, and its link is ready. Whether its email goes by itself or asks you first is set below.') : null,
+        ['remind', 'review', 'quote', 'payment'].includes(s.kind) || (s.kind === 'invoice' && autoBill()) ? jbSendPick(s) : null,
         h('label', { class: 'pick' }, skip, 'Whoever does it may skip it (with a reason)'));
     };
     // The kinds of step to add, at a place in the flow (the end unless the board's + Step says where).
-    const addMenu = (anchor, at = E.steps.length, then = null) => openMenu(anchor, Object.entries(JB_KIND).filter(([k]) => (k !== 'quote' || (E.billing === 'quote' && !E.steps.some((x) => x.kind === 'quote'))) && (!['gearOut', 'gearIn'].includes(k) || toolOn('inventory'))).map(([k, [ic, l]]) => ({ label: `${ic} ${l}`, run: () => {
+    const addMenu = (anchor, at = E.steps.length, then = null) => openMenu(anchor, Object.entries(JB_KIND).filter(([k]) => (k !== 'quote' || !E.steps.some((x) => x.kind === 'quote')) && (!['gearOut', 'gearIn'].includes(k) || toolOn('inventory'))).map(([k, [ic, l]]) => ({ label: `${ic} ${l}`, run: () => {
       const s = { kind: k, name: l, stage: null, who: { type: JB_MONEY.includes(k) || JB_AUTO.includes(k) || k === 'campaign' ? 'admins' : 'anyone' }, canSkip: false, settings: k === 'tasks' ? { tasks: [] } : k === 'review' ? { delayHours: 1 } : k === 'gearOut' ? { items: [] } : {} };
       E.steps.splice(at, 0, s);
       then?.(s);
@@ -22038,37 +22364,7 @@
     // Board (the flow laid out on its board, the default) or List (every step's settings in a row).
     E.view ||= store.get('jbView') === 'list' ? 'list' : 'board';
     const viewSeg = h('div', { class: 'seg fb-views', role: 'tablist' }, [['board', 'Board'], ['list', 'List']].map(([k, l]) => h('button', { type: 'button', class: E.view === k ? 'on' : null, 'data-view': k, 'aria-selected': String(E.view === k), onclick: () => { E.view = k; store.set('jbView', k); redraw(); } }, l)));
-    const stackBox = h('input', { type: 'checkbox', checked: !!E.stack, 'data-field': 'stack' });
-    stackBox.addEventListener('change', () => { E.stack = stackBox.checked; });
-    // Billing: by hand, quote first (puts a Send the quote step before the invoice), or automatic.
-    const bill = h('select', { 'aria-label': 'Billing', 'data-field': 'billing' }, [['hand', 'By hand: an owner or admin sends the invoice'], ['quote', 'Quote first: the customer accepts a quote, then the invoice'], ['auto', 'Automatic: the invoice sends itself after the work']].map(([k, l]) => h('option', { value: k, selected: E.billing === k }, l)));
-    bill.addEventListener('change', () => {
-      E.billing = bill.value;
-      if (E.billing !== 'quote') E.steps = E.steps.filter((x) => x.kind !== 'quote');
-      if (E.billing === 'quote' && !E.steps.some((x) => x.kind === 'quote')) {
-        const at = E.steps.findIndex((x) => x.kind === 'invoice');
-        const q = { kind: 'quote', name: JB_KIND.quote[1], stage: null, who: { type: 'admins' }, canSkip: false, settings: {} };
-        if (at >= 0) E.steps.splice(at, 0, q);
-        else E.steps.push(q, { kind: 'invoice', name: JB_KIND.invoice[1], stage: null, who: { type: 'admins' }, canSkip: false, settings: {} });
-      }
-      if (E.billing === 'auto' && !E.steps.some((x) => x.kind === 'invoice')) E.steps.push({ kind: 'invoice', name: JB_KIND.invoice[1], stage: null, who: { type: 'admins' }, canSkip: false, settings: {} });
-      redraw();
-    });
-    const due = h('input', { type: 'number', min: 0, max: 120, step: 1, value: E.dueDays ?? '', placeholder: '14', 'aria-label': 'Invoices due in days', 'data-field': 'dueDays' });
-    due.addEventListener('input', () => { E.dueDays = due.value === '' ? null : Number(due.value); });
-    // Default items: what a new job's lines start with (from Items).
-    jbItemsLoad();
-    const live = (JB.items || []).filter((x) => !x.archived);
-    const itemRows = h('div', { class: 'jb-defaults' }, E.items.map((x, i) => {
-      const it = (JB.items || []).find((y) => y.id === x.itemId);
-      const qty = h('input', { type: 'number', min: 0, step: 'any', value: x.qty, 'aria-label': 'Quantity', class: 'jb-qty' });
-      qty.addEventListener('input', () => { x.qty = Number(qty.value); });
-      return h('div', { class: 'jb-defrow', 'data-default': x.itemId }, qty, h('span', {}, it ? `${it.name} · ${money2(it.price)}${it.archived ? ' (archived)' : ''}` : 'An item that was deleted'), h('button', { class: 'icon-btn', html: I.close, 'aria-label': 'Remove item', onclick: () => { E.items.splice(i, 1); redraw(); } }));
-    }));
-    const addItem = live.filter((x) => !E.items.some((y) => y.itemId === x.id));
-    const itemPick = h('select', { 'aria-label': 'Add a default item', 'data-field': 'add-item' }, h('option', { value: '' }, addItem.length ? '+ Add a default item…' : JB.items?.length ? 'Every item is in' : 'No items yet (Jobs → Items)'), addItem.map((x) => h('option', { value: x.id }, `${x.name} · ${money2(x.price)}`)));
-    itemPick.addEventListener('change', () => { if (itemPick.value) { E.items.push({ itemId: itemPick.value, qty: 1 }); redraw(); } });
-    const body = () => ({ name: E.name.trim(), icon: E.icon.trim() || '🧰', list: E.list, whoCreates: E.whoCreates, stack: !!E.stack, billing: E.billing, items: E.items, dueDays: E.dueDays, phases: E.phases || {}, steps: E.steps.map((s) => ({ ...(s.id ? { id: s.id } : {}), kind: s.kind, name: s.name, stage: s.stage || null, who: s.who || { type: 'anyone' }, canSkip: !!s.canSkip, settings: s.settings || {} })) });
+    const body = () => ({ name: E.name.trim(), icon: E.icon.trim() || '🧰', list: E.list, whoCreates: E.whoCreates, stack: !!E.stack, billing: 'steps', items: E.items, dueDays: E.dueDays, phases: E.phases || {}, steps: E.steps.map((s) => ({ ...(s.id ? { id: s.id } : {}), kind: s.kind, name: s.name, stage: s.stage || null, who: s.who || { type: 'anyone' }, canSkip: !!s.canSkip, settings: s.settings || {} })) });
     const keep = (y) => { const i = JB.flows.findIndex((x) => x.id === y.id); if (i >= 0) JB.flows[i] = y; else JB.flows.push(y); };
     const save = async (publish) => {
       try {
@@ -22080,21 +22376,25 @@
         renderTool(true);
       } catch (e) { E.err = e.message; redraw(); }
     };
+    const onP = at ? at.p : null;
     return [
-      h('div', { class: 'jb-bh' }, h('button', { class: 'btn small', 'data-act': 'back', onclick: () => { JB.edit = null; renderTool(true); } }, '← Job Flows'), h('span', { style: 'flex:1' }),
-        f?.version ? h('small', { class: 'muted' }, `Version ${f.version.n} is live`) : h('small', { class: 'muted' }, 'Not published yet')),
-      h('div', { class: 'jb-nameline' }, icon, name),
-      h('div', { class: 'row2' }, h('label', {}, 'For the jobs on', list), h('label', {}, 'Who starts jobs on it', who)),
-      h('label', { class: 'pick' }, stackBox, 'Give each job a 📁 Files stack (photos, plans, notes), seen by whoever sees the job'),
-      h('div', { class: 'jb-money' }, h('label', {}, 'Billing', bill), h('div', { class: 'row2' }, h('div', {}, h('small', { class: 'muted' }, 'Default items on a new job'), itemRows, itemPick), h('label', {}, 'Invoices due in (days)', due))),
-      h('div', { class: 'fb-head' }, h('h4', {}, 'Steps'), viewSeg),
+      // The title row: small and simple (the owner, 2026-11-29). The board it's on is a chip; its phases are the columns.
+      h('div', { class: 'jb-titlebar' },
+        h('button', { class: 'icon-btn jb-back', 'data-act': 'back', 'aria-label': 'Back to Job Flows', title: 'Job Flows', onclick: () => { JB.edit = null; renderTool(true); } }, '←'),
+        icon, name,
+        onP ? h('button', { type: 'button', class: 'jb-board-chip', title: `Open ${onP.name}`, onclick: () => openProject(onP.id) }, h('span', { 'aria-hidden': 'true' }, onP.icon || '🗂️'), onP.name) : h('span', { class: 'jb-board-chip off' }, 'Its board is gone'),
+        h('span', { class: 'jb-state' + (f?.version ? ' live' : '') }, f?.version ? `v${f.version.n} live` : 'Draft')),
+      h('div', { class: 'fb-head' }, h('h4', {}, 'Phases & steps'), viewSeg),
       ...(E.view === 'board' && at ? [jbFlowBoard(at.p, t, E, redraw, { stepCard, addMenu })] : [
         h('div', { class: 'jb-scards' }, E.steps.map(stepCard)),
         add,
         at ? jbPhaseFields(at.p, t, E, redraw) : null]),
       E.err ? h('p', { class: 'err' }, E.err) : null,
-      h('div', { class: 'jb-save' }, h('button', { class: 'btn', 'data-act': 'save', onclick: () => save(false) }, 'Save draft'), h('button', { class: 'btn primary-btn', 'data-act': 'publish', onclick: () => save(true) }, f?.version ? 'Publish changes' : 'Publish')),
-      h('small', { class: 'muted' }, 'Publishing makes a new version. Jobs already on this flow keep the version they started on.'),
+      h('div', { class: 'jb-save' },
+        h('label', { class: 'jb-who-start' }, 'Who starts jobs on it', who),
+        h('span', { style: 'flex:1' }),
+        h('button', { class: 'btn', 'data-act': 'save', onclick: () => save(false) }, 'Save draft'), h('button', { class: 'btn primary-btn', 'data-act': 'publish', onclick: () => save(true) }, f?.version ? 'Publish changes' : 'Publish')),
+      h('small', { class: 'muted jb-foot' }, 'Publishing makes a new version: jobs already on it keep theirs. Billing follows the steps (a Send the quote step means quote first); sending invoices by themselves and when they’re due are in ', amAdmin() ? h('button', { type: 'button', class: 'linkish', onclick: () => moneyAt('look') }, 'Money → Brand & look') : 'Money', '.'),
     ].filter(Boolean);
   }
   // The visit you came from, at the top of the job: when, who, directions, done.
@@ -28338,9 +28638,10 @@
       : [scopeSeg(), ...(wide ? [h('div', { class: 'fin-dash' }, h('section', { class: 'fin-col' }, ...overviewTab().filter(Boolean)), h('section', { class: 'fin-col' }, h('h3', {}, 'Bills'), ...billsTab().filter(Boolean)))] : overviewTab()),
         ...(amAdmin() ? [h('section', { class: 'fin-reports' }, h('h3', {}, 'Reports'), ...finReportsTab().filter(Boolean))] : [])];
     // A template open in the designer takes the whole page.
-    if (FIN.design && FIN.tab === 'look' && DZ.tpl) return designerPage();
+    if (FIN.design && FIN.tab === 'look' && DZ.tpl && !inSplitRender) return designerPage();
     // A quote open in its builder takes the whole page too.
-    if (FIN.qb && FIN.tab === 'quotes' && QB.pid) return quoteBuilderPage();
+    if (FIN.qb && FIN.tab === 'quotes' && QB.pid && !inSplitRender) return quoteBuilderPage();
+    if (FIN.ib && FIN.tab === 'invoices' && IB.inv && !inSplitRender) return invoiceBuilderPage();
     // Full size (not in the split): a sidebar of Money's pages beside the page (the owner, 2026-11-29); else tabs on top.
     if (wide && !inSplitRender) return [h('div', { class: 'mn-layout' }, moneySide(allowed, tab), h('div', { class: 'mn-page' }, ...body.filter(Boolean)))];
     return [moneyTabsBar(allowed, tab), ...body];
@@ -28374,8 +28675,31 @@
   }
   // Brand & look (owners and admins): the logo and colours, and everything quotes and invoices show and ask, moved here
   // from Settings (the owner, 2026-11-29). Kept as one element while it's open, so typing isn't lost to a redraw.
+  // How jobs are billed (moved out of each Job Flow, the owner, 2026-11-29: "billing needs to be written way simpler and
+  // put somewhere else like in money settings … where the invoice flow is"). One setting for the team: the invoice goes
+  // by itself when the work's done, or an owner or admin sends it; and when it's due. A flow with a Send the quote step
+  // is quote first. Saved with its own button: this page stays one element while it's open.
+  function jobBillingSection() {
+    if (!amAdmin()) return null;
+    const jb = S.workspace?.jobBilling || { auto: false, dueDays: null };
+    let auto = !!jb.auto;
+    const seg = h('div', { class: 'seg jbb-mode', role: 'radiogroup', 'aria-label': 'Who sends a job’s invoice' }, [[false, 'I send it'], [true, 'It sends itself']].map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(auto === v), 'data-auto': String(v), class: auto === v ? 'on' : null, onclick: () => { auto = v; seg.querySelectorAll('button').forEach((b) => { const on = b.dataset.auto === String(v); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }); hint.textContent = say(); } }, l)));
+    const due = h('input', { type: 'number', min: 0, max: 120, step: 1, value: jb.dueDays ?? '', placeholder: '14', 'aria-label': 'Invoices due in days', 'data-field': 'jbb-due', class: 'jbb-due' });
+    const say = () => (auto ? 'When a job’s work is done, its invoice is made from the job’s lines and sent with the pay link.' : 'When a job’s work is done, an owner or admin makes and sends the invoice.');
+    const hint = h('small', { class: 'muted' }, say());
+    const save = h('button', { type: 'button', class: 'btn primary-btn', 'data-act': 'jbb-save', onclick: async () => {
+      const dd = due.value === '' ? null : Number(due.value);
+      try { S.workspace = await api('PATCH', '/workspace', { jobBilling: { auto, dueDays: dd } }); toast('Saved: new and running jobs bill this way'); } catch (e) { toast(e.message); }
+    } }, 'Save');
+    return h('section', { class: 'mn-sec jbb-sec', 'data-sec': 'job-billing' },
+      h('h3', {}, 'How jobs are billed'),
+      h('div', { class: 'jbb-row' }, h('span', { class: 'jbb-l' }, 'The invoice'), seg), hint,
+      h('div', { class: 'jbb-row' }, h('label', { class: 'jbb-l', for: 'jbb-due' }, 'Due'), h('span', { class: 'jbb-due-w' }, (due.id = 'jbb-due', due), ' days after it’s made')),
+      h('small', { class: 'muted' }, 'A job flow with a Send the quote step asks for the customer’s OK on a quote first, then bills.'),
+      h('div', { class: 'btns' }, save));
+  }
   function moneyLookPage() {
-    FIN.lookEl ||= h('div', { class: 'mn-look' }, templatesSection(), brandLookSection(), docsLookSection());
+    FIN.lookEl ||= h('div', { class: 'mn-look' }, templatesSection(), brandLookSection(), docsLookSection(), jobBillingSection());
     return [FIN.lookEl];
   }
   const moneyTabsBar = (allowed, go) => h('div', { class: 'seg fin-tabs' }, allowed.map(([k, t]) => h('button', { class: FIN.tab === k ? 'on' : null, 'data-fin': k, onclick: () => go(k) }, t)));
@@ -28758,6 +29082,168 @@
     QB.drawn = true;
   }
 
+  // ----- The invoice builder (step 4 of the owner's quote & invoice builder, 2026-11-29). An invoice opens from Money →
+  // Invoices as a page of its own: who it's to, when it's due, its lines, a note, a payment schedule, payments, sending
+  // (its link, email it or a reminder, and reminders by themselves), with the invoice as the customer sees it beside. -----
+  const IB = { el: null, inv: null, timer: null };
+  async function openInvoice(inv) {
+    try { IB.inv = await api('GET', `/invoices/${inv.id || inv}`); } catch (e) { return toast(e.message); }
+    IB.el = null;
+    FIN.tab = 'invoices';
+    FIN.ib = true;
+    if (!['money', 'bills'].includes(toolOpen)) openTool('money');
+    else renderTool(true);
+  }
+  function closeInvoice() {
+    FIN.ib = false;
+    IB.el = null;
+    FIN.invoices = null;
+    renderTool(true);
+  }
+  function invoiceBuilderPage() {
+    if (!IB.inv) { FIN.ib = false; return invoicesPage(); }
+    if (!IB.el) { IB.el = h('div', { class: 'qb ib' }); ibDraw(); }
+    return [IB.el];
+  }
+  // Saves a change to the invoice, then redraws the page (unless told not to, while typing) and its preview.
+  async function ibPatch(body, redraw = true) {
+    try {
+      IB.inv = await api('PATCH', `/invoices/${IB.inv.id}`, body);
+      if (redraw) ibDraw(); else { ibTotals?.(); ibPreview(); }
+      return true;
+    } catch (e) { toast(e.message); return false; }
+  }
+  let ibTotals = null;
+  async function ibPreview() {
+    const box = IB.el?.querySelector('.qb-sheet');
+    if (!box) return;
+    try { box.innerHTML = (await api('GET', `/money-templates/invoice-sheet/${IB.inv.id}`)).html; } catch (e) { box.replaceChildren(h('p', { class: 'day-hint' }, e.message)); }
+  }
+  function ibDraw() {
+    const inv = IB.inv;
+    if (!IB.el || !inv) return;
+    const locked = inv.status === 'void';
+    const paidSome = (inv.payments || []).length > 0;
+    const card = (title, ...kids) => h('section', { class: 'qb-card' }, h('div', { class: 'mn-h' }, title), ...kids.filter(Boolean));
+    const field = (label, el) => h('label', { class: 'dz-f' }, h('small', {}, label), el);
+    const inp = (val, attrs, on) => { const i = h('input', { value: val ?? '', ...attrs, disabled: locked || null }); i.addEventListener('change', () => on(i.value)); return i; };
+    // Top: its number and title, its state, PDF, and void or delete.
+    const title = inp(inv.title, { class: 'qb-name', maxlength: 200, 'data-ib': 'title', 'aria-label': 'Invoice title' }, (v) => ibPatch({ title: v }, false));
+    const top = h('div', { class: 'qb-top' },
+      h('button', { class: 'btn small', 'data-act': 'ib-back', onclick: closeInvoice }, '‹ Invoices'),
+      h('div', { class: 'qb-title' }, h('b', {}, inv.number), title, h('span', { class: 'pj-inv-st s-' + inv.status + (inv.overdue ? ' late' : ''), 'data-ib': 'status' }, inv.overdue ? 'Overdue' : INV_LABEL[inv.status])),
+      h('span', { class: 'dz-gap' }),
+      h('button', { class: 'btn small', 'data-act': 'ib-pdf', onclick: () => pdfBlob(`/invoices/${inv.id}/pdf`, null, inv.number).catch((e) => toast(e.message)) }, 'PDF'),
+      inv.recordId && inv.projectId ? h('button', { class: 'btn small', onclick: () => { closeTool(); openJob(inv.projectId, inv.recordId); } }, 'Open job') : null,
+      inv.status === 'draft' ? h('button', { class: 'btn small danger', 'data-act': 'ib-delete', onclick: (e) => confirmClick(e.currentTarget, async () => { try { await api('DELETE', `/invoices/${inv.id}`); toast(`${inv.number} deleted`); closeInvoice(); } catch (er) { toast(er.message); } }) }, 'Delete draft')
+        : !paidSome && !locked ? h('button', { class: 'btn small danger', 'data-act': 'ib-void', onclick: (e) => confirmClick(e.currentTarget, async () => { try { IB.inv = await api('POST', `/invoices/${inv.id}/void`); ibDraw(); } catch (er) { toast(er.message); } }) }, 'Void') : null);
+    // Who it's to, and when it's due.
+    const to = inv.to || {};
+    const who = card('Bill to', h('div', { class: 'docs-grid' },
+      ...[['name', 'Name'], ['email', 'Email'], ['phone', 'Phone'], ['address', 'Address']].map(([k, l]) => inp(to[k], { placeholder: l, 'data-ib': 'to-' + k, 'aria-label': l }, (v) => ibPatch({ to: { [k]: v } }, false)))),
+      h('div', { class: 'row2' }, field('Due', inp(inv.due, { type: 'date', 'data-ib': 'due' }, (v) => ibPatch({ due: v || null }))), inv.issued ? field('Issued', h('span', {}, dueLabel(inv.issued))) : h('span')));
+    // The lines: typed, or from the price list; a discount and tax. Saved a moment after each change.
+    const v = JSON.parse(JSON.stringify(inv.lines || { rows: [] }));
+    v.rows ||= [];
+    let tm = null;
+    const saveLines = () => { clearTimeout(tm); tm = setTimeout(() => ibPatch({ lines: { rows: v.rows.map((x) => ({ id: x.id, desc: x.desc, qty: x.qty, unit: x.unit, price_cents: x.price || 0, ...(x.taxable === false ? { taxable: false } : {}) })), taxRate: v.taxRate || 0, discount: v.discount ? { ...v.discount, cents: v.discount.type === 'amount' } : null } }, false), 600); };
+    const tbody = h('tbody');
+    const sums = h('div', { class: 'pj-it-sums' });
+    const lineIn = (x, k, ph, num) => { const i = h('input', { class: 'pj-it-in ' + k, value: num ? (k === 'price' ? dollars(x.price) : x[k] ?? '') : x[k] ?? '', placeholder: ph, inputmode: num ? 'decimal' : null, disabled: locked || paidSome || null }); i.addEventListener('input', () => { if (k === 'price') x.price = toCents(i.value) || 0; else if (k === 'qty') x.qty = Number(i.value) || 0; else x[k] = i.value; ibTotals(); saveLines(); }); return i; };
+    const drawRows = () => tbody.replaceChildren(...v.rows.map((x, i) => h('tr', {},
+      h('td', {}, lineIn(x, 'desc', 'What it is')), h('td', {}, lineIn(x, 'qty', '1', true)), h('td', {}, lineIn(x, 'unit', 'unit')), h('td', {}, lineIn(x, 'price', '0.00', true)),
+      h('td', { class: 'pj-num' }, money2(Math.round((x.qty || 0) * (x.price || 0)))),
+      h('td', {}, locked || paidSome ? null : h('button', { class: 'pj-it-x', 'aria-label': 'Remove line', onclick: () => { v.rows.splice(i, 1); drawRows(); ibTotals(); saveLines(); } }, '×')))));
+    ibTotals = () => {
+      const s2 = itemsTotals(v);
+      [...tbody.children].forEach((tr, i) => { const c = tr.children[4]; if (c && v.rows[i]) c.textContent = money2(Math.round((v.rows[i].qty || 0) * (v.rows[i].price || 0))); });
+      sums.querySelector('.ib-sub')?.replaceChildren(money2(s2.subtotal));
+      sums.querySelector('.ib-tot')?.replaceChildren(money2(s2.total));
+      const bal = IB.inv; sums.querySelector('.ib-bal')?.replaceChildren(bal.payments?.length ? money2(Math.max(0, s2.total - bal.paid)) : '');
+    };
+    drawRows();
+    const disc = h('input', { class: 'pj-it-in small', value: v.discount ? (v.discount.type === 'percent' ? v.discount.value : dollars(v.discount.value)) : '', placeholder: '0', disabled: locked || paidSome || null, 'aria-label': 'Discount' });
+    const discT = h('select', { class: 'pj-it-sel', disabled: locked || paidSome || null }, h('option', { value: 'amount' }, '$'), h('option', { value: 'percent' }, '%'));
+    discT.value = v.discount?.type || 'amount';
+    const setDisc = () => { const n = Number(String(disc.value).replace(/[$,%\s]/g, '')); v.discount = !disc.value || !(n > 0) ? null : discT.value === 'percent' ? { type: 'percent', value: Math.min(100, n) } : { type: 'amount', value: Math.round(n * 100) }; ibTotals(); saveLines(); };
+    disc.addEventListener('input', setDisc); discT.addEventListener('change', setDisc);
+    const tax = h('input', { class: 'pj-it-in small', value: v.taxRate || '', placeholder: '0', disabled: locked || paidSome || null, 'aria-label': 'Tax %' });
+    tax.addEventListener('input', () => { v.taxRate = Math.max(0, Math.min(100, Number(tax.value) || 0)); ibTotals(); saveLines(); });
+    sums.append(...[h('div', {}, h('span', {}, 'Subtotal'), h('b', { class: 'pj-num ib-sub' })), h('div', {}, h('span', {}, 'Discount ', discT, disc)), h('div', {}, h('span', {}, 'Tax % ', tax)),
+      h('div', { class: 'pj-it-total' }, h('span', {}, 'Total'), h('b', { class: 'pj-num ib-tot' })), inv.payments?.length ? h('div', {}, h('span', {}, 'Left to pay'), h('b', { class: 'pj-num ib-bal' })) : null].filter(Boolean));
+    ibTotals();
+    const fromList = async (e) => {
+      const anchor = e.currentTarget;
+      const items = await loadPrices();
+      if (!items.length) return toast('Your price list is empty. Add items in Money → Items.');
+      openMenu(anchor, items.slice(0, 120).map((x) => ({ label: h('span', { class: 'mfile' }, h('span', { class: 'mfile-name' }, x.name), h('small', { class: 'mfile-when' }, x.price != null ? money2(x.price) + (x.unit ? ' / ' + x.unit : '') : '')), run: () => { v.rows.push({ id: Math.random().toString(36).slice(2, 8), desc: x.name, qty: 1, unit: x.unit || '', price: x.price || 0 }); drawRows(); ibTotals(); saveLines(); } })));
+    };
+    const lines = card('Lines',
+      h('div', { class: 'pj-it-wrap' }, h('table', { class: 'pj-it' }, h('thead', {}, h('tr', {}, h('th', {}, 'Description'), h('th', {}, 'Qty'), h('th', {}, 'Unit'), h('th', {}, 'Price'), h('th', { class: 'pj-num' }, 'Amount'), h('th'))), tbody)),
+      locked || paidSome ? h('p', { class: 'day-hint' }, paidSome ? 'It has payments, so its lines stay as they are. Void it and make a new one to change them.' : 'This invoice was voided.')
+        : h('div', { class: 'pj-it-add' }, h('button', { class: 'pj-newrow', 'data-act': 'ib-add-line', onclick: () => { v.rows.push({ id: Math.random().toString(36).slice(2, 8), desc: '', qty: 1, unit: '', price: 0 }); drawRows(); setTimeout(() => tbody.querySelector('tr:last-child .desc')?.focus()); } }, '+ Add a line'), h('button', { class: 'pj-newrow', onclick: fromList }, '+ From the price list')),
+      sums);
+    const note = h('textarea', { rows: 2, maxlength: 2000, placeholder: 'Thanks for your business!', 'data-ib': 'note', disabled: locked || null }, inv.note || '');
+    note.addEventListener('change', () => ibPatch({ note: note.value }, false));
+    // A payment schedule: installments, each an amount or a percent, with its due day.
+    const sch = (inv.schedule || []).map((r) => ({ ...r, amount: r.amount != null ? dollars(r.amount) : '', pct: r.pct ?? '' }));
+    const schNow = inv.scheduleNow || [];
+    const schBox = h('div', { class: 'ib-sched' });
+    const drawSch = () => schBox.replaceChildren(...[
+      ...sch.map((r, i) => {
+        const now = schNow.find((x) => x.id === r.id);
+        const set = (k) => (e) => { r[k] = e.target.value; if (k === 'pct' && r.pct) r.amount = ''; if (k === 'amount' && r.amount) r.pct = ''; };
+        return h('div', { class: 'ib-sch-row', 'data-sch': i },
+          h('input', { value: r.label || '', placeholder: `Payment ${i + 1}`, onchange: set('label'), 'aria-label': 'Label' }),
+          h('input', { type: 'date', value: r.due || '', onchange: set('due'), 'aria-label': 'Due' }),
+          h('input', { value: r.amount, placeholder: '$', inputmode: 'decimal', class: 'ib-sch-amt', onchange: set('amount'), 'aria-label': 'Amount ($)' }),
+          h('input', { value: r.pct, placeholder: '%', inputmode: 'decimal', class: 'ib-sch-pct', onchange: set('pct'), 'aria-label': 'Percent' }),
+          h('small', { class: 'muted' }, now ? (now.done ? '✓ paid' : `${money2(now.amount)}${now.paid ? ' · ' + money2(now.paid) + ' paid' : ''}`) : ''),
+          h('button', { class: 'pj-it-x', 'aria-label': 'Remove payment', onclick: () => { sch.splice(i, 1); drawSch(); } }, '×'));
+      }),
+      h('div', { class: 'btns' },
+        h('button', { class: 'btn small', 'data-act': 'ib-sch-add', onclick: () => { sch.push({ label: '', due: '', amount: '', pct: sch.length ? '' : 50 }); if (sch.length === 1) sch.push({ label: '', due: '', amount: '', pct: 50 }); drawSch(); } }, sch.length ? '+ Add a payment' : 'Split into payments'),
+        sch.length ? h('button', { class: 'btn small primary-btn', 'data-act': 'ib-sch-save', onclick: () => ibPatch({ schedule: sch.map((r) => ({ id: r.id, label: r.label, due: r.due || null, ...(r.pct !== '' && r.pct != null ? { pct: r.pct } : { amount: r.amount }) })) }) }, 'Save schedule') : null,
+        inv.schedule?.length ? h('button', { class: 'btn small', onclick: () => ibPatch({ schedule: null }) }, 'No schedule') : null),
+      inv.payNow != null && inv.status !== 'paid' ? h('p', { class: 'day-hint' }, `Their Pay button takes ${money2(inv.payNow)} now.`) : null].filter(Boolean));
+    drawSch();
+    // Payments: recorded by hand, or paid by card on their page.
+    const pAmt = h('input', { inputmode: 'decimal', placeholder: dollars(inv.payNow ?? inv.balance), 'aria-label': 'Amount ($)', 'data-ib': 'pay-amount' });
+    const pHow = h('select', { 'aria-label': 'How' }, PAY_METHODS.map(([k, l]) => h('option', { value: k }, l)));
+    const pays = card('Payments',
+      (inv.payments || []).length ? h('div', { class: 'fin-list' }, inv.payments.map((p) => h('div', { class: 'fin-row' },
+        h('span', { class: 'fin-row-t' }, h('b', {}, money2(p.amount)), h('small', {}, [(PAY_METHODS.find(([k]) => k === p.method) || [, p.method])[1], p.day && dueLabel(p.day), p.note].filter(Boolean).join(' · '))),
+        !p.session && !p.ref ? h('button', { class: 'btn small', onclick: async () => { try { IB.inv = await api('DELETE', `/invoices/${inv.id}/payments/${p.id}`); ibDraw(); } catch (e) { toast(e.message); } } }, 'Remove') : null))) : h('p', { class: 'day-hint' }, 'None yet.'),
+      !locked && inv.balance > 0 ? h('div', { class: 'ib-pay' }, pAmt, pHow, h('button', { class: 'btn small', 'data-act': 'ib-pay', onclick: async () => {
+        try { IB.inv = await api('POST', `/invoices/${inv.id}/payments`, { amount: pAmt.value || dollars(inv.payNow ?? inv.balance), method: pHow.value }); ibDraw(); toast(IB.inv.status === 'paid' ? `${inv.number} is paid in full` : `${money2(IB.inv.balance)} left`); } catch (e) { toast(e.message); }
+      } }, 'Record a payment')) : null);
+    // Sending: its link, email it or a reminder (shown before it goes), and reminders by themselves.
+    const email = async (kind) => {
+      try {
+        const out = await sendOk('POST', `/invoices/${inv.id}/email`, { kind });
+        if (!out) return;
+        IB.inv = await api('GET', `/invoices/${inv.id}`);
+        ibDraw();
+        toast(out.emailed || out.texted ? (kind === 'reminder' ? 'Reminder sent' : 'Invoice sent') : out.blocked || out.failed || 'Nothing was sent');
+      } catch (e) { toast(e.message); }
+    };
+    const RDAYS = [[0, 'On the due day'], [3, '3 days late'], [7, '7 days late'], [14, '14 days late'], [30, '30 days late']];
+    const remind = new Set(inv.remind || []);
+    const send = card('Send',
+      h('div', { class: 'btns' },
+        locked ? null : inv.token ? [h('button', { class: 'btn small primary-btn', 'data-act': 'ib-email', onclick: () => email('invoice') }, '✉️ Email it'), h('button', { class: 'btn small', onclick: () => { copyText(invUrl(inv)); toast('Link copied'); } }, '🔗 Copy link'), h('button', { class: 'btn small', onclick: () => open(invUrl(inv), '_blank', 'noopener') }, 'Open as the customer sees it'),
+          inv.balance > 0 ? h('button', { class: 'btn small', 'data-act': 'ib-remind', onclick: () => email('reminder') }, 'Email a reminder') : null]
+          : [h('button', { class: 'btn small primary-btn', 'data-act': 'ib-email', onclick: () => email('invoice') }, '✉️ Email it'), h('button', { class: 'btn small', 'data-act': 'ib-link', onclick: async () => { try { IB.inv = await api('POST', `/invoices/${inv.id}/send`); copyText(invUrl(IB.inv)); toast('Link copied. Send it to your customer.'); ibDraw(); } catch (e) { toast(e.message); } } }, '🔗 Get its link')]),
+      locked ? null : h('div', { class: 'ib-remind' }, h('small', { class: 'muted' }, 'Remind them by themselves while it’s owed:'),
+        ...RDAYS.map(([d, l]) => h('label', { class: 'pick small' }, h('input', { type: 'checkbox', checked: remind.has(d), 'data-remind': d, onchange: (e) => { if (e.target.checked) remind.add(d); else remind.delete(d); ibPatch({ remind: [...remind] }); } }), l)),
+        !inv.due ? h('small', { class: 'day-hint' }, 'Give it a due day for these.') : null),
+      (inv.emails || []).length ? h('ul', { class: 'ib-log' }, inv.emails.slice(-6).reverse().map((x) => h('li', {}, `${x.kind === 'reminder' ? 'Reminder' : 'Invoice'} ${x.ok ? 'sent' : 'not sent'}${x.to ? ' to ' + x.to : ''} · ${x.auto ? 'by itself' : x.by || ''} · ${ago(x.at)}`))) : null);
+    const editor = h('div', { class: 'qb-edit' }, who, lines, card('Note', note), card('Payment schedule', schBox), pays, send);
+    const preview = h('div', { class: 'qb-preview' }, h('div', { class: 'mn-h' }, 'What your customer sees'), h('div', { class: 'qb-sheet', style: 'container-type:inline-size' }, h('p', { class: 'day-hint' }, 'Drawing…')));
+    IB.el.replaceChildren(top, h('div', { class: 'qb-body' }, editor, preview));
+    ibPreview();
+  }
+
   function quotesPage() {
     return [h('div', { class: 'btns fin-new' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-quote', onclick: (e) => newQuote(e.currentTarget) }, '+ New quote')), ...finQuotesTab()];
   }
@@ -28784,22 +29270,11 @@
     });
   }
   // A new invoice for a customer, with no job: its lines, saved as a draft to check and send.
-  function newInvoiceSheet() { pickContact((c) => newInvoiceFor(c)); }
-  function newInvoiceFor(who) {
-    const whoBtn = h('b', { class: 'ni-who' }, who.name || who.company || who.email || 'Customer');
-    const title = h('input', { class: 'ni-title', placeholder: 'Service call', maxlength: 200, 'aria-label': 'What it’s for' });
-    const rows = h('div', { class: 'ni-rows' });
-    const addRow = () => rows.append(h('div', { class: 'row2 ni-row' }, h('input', { class: 'ni-desc', placeholder: 'What', 'aria-label': 'Line' }), h('input', { class: 'ni-qty', value: '1', inputmode: 'decimal', 'aria-label': 'Qty', style: 'max-width:70px' }), h('input', { class: 'ni-price', placeholder: '0.00', inputmode: 'decimal', 'aria-label': 'Price ($)', style: 'max-width:110px' })));
-    addRow();
-    sheet('New invoice', [h('label', {}, 'For', whoBtn), h('label', {}, 'What it’s for', title), h('small', { class: 'muted' }, 'Lines'), rows, h('button', { type: 'button', class: 'linkish', onclick: addRow }, '+ Add a line')], async () => {
-      const lines = { rows: [...rows.querySelectorAll('.ni-row')].map((x) => ({ desc: x.querySelector('.ni-desc').value.trim(), qty: Number(x.querySelector('.ni-qty').value) || 1, price: x.querySelector('.ni-price').value.replace(/[$,\s]/g, '') })).filter((x) => x.desc || Number(x.price)) };
-      if (!lines.rows.length) throw new Error('Add what you’re billing for.');
-      const inv = await api('POST', '/invoices', { contactId: who.id, title: title.value.trim(), lines });
-      FIN.invoices = null;
-      renderTool();
-      toast(`${inv.number} saved as a draft. Check it, then send it.`);
-      setTimeout(() => invoiceSheet(inv), 50);
-    }, 'Save draft');
+  // + New invoice: pick the customer, and its draft opens in the invoice builder (step 4, 2026-11-29).
+  function newInvoiceSheet() {
+    pickContact(async (c) => {
+      try { const inv = await api('POST', '/invoices', { contactId: c.id }); FIN.invoices = null; await openInvoice(inv); toast(`${inv.number} for ${inv.to?.name || 'them'}: add its lines, then send it.`); } catch (e) { toast(e.message); }
+    });
   }
   function budgetsPage() {
     const ym = FIN.month;
@@ -28834,7 +29309,7 @@
     const sum = (xs, f) => xs.reduce((n, x) => n + (f(x) || 0), 0);
     const f = FIN.invFilter || 'open';
     const shown = f === 'open' ? open : f === 'late' ? late : f === 'draft' ? list.filter((x) => x.status === 'draft') : f === 'paid' ? list.filter((x) => x.status === 'paid') : FIN.invoices;
-    const row = (x) => h('button', { class: 'fin-row fin-inv', 'data-inv': x.id, onclick: () => invoiceSheet(x) },
+    const row = (x) => h('button', { class: 'fin-row fin-inv', 'data-inv': x.id, onclick: () => openInvoice(x) },
       h('span', { class: 'fin-row-t' }, h('b', {}, x.number), h('small', {}, [...new Set([x.to?.name, ...String(x.title || '').split(' · ')].map((y) => (y || '').trim()).filter(Boolean))].join(' · '))), // a job's title can end with the client's name: once
       h('span', { class: 'pj-inv-st s-' + x.status + (x.overdue ? ' late' : '') }, x.overdue ? 'Overdue' : INV_LABEL[x.status]),
       h('span', { class: 'fin-row-n' }, h('b', { class: 'pj-num' }, money2(x.total)), x.balance && x.status !== 'draft' && x.status !== 'void' ? h('small', {}, `${money2(x.balance)} left${x.due ? ' · due ' + dueLabel(x.due).toLowerCase() : ''}`) : null));
