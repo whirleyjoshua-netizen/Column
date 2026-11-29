@@ -5769,9 +5769,11 @@ body:not(.wide) .contacts-bar { flex-wrap: wrap; } body:not(.wide) .contacts-bar
 .bt-kind-ic { font-size: 20px; }
 body:not(.wide) .bt-tab { min-height: 44px; }
 /* Columns: muted, with depth and a glossy edge. */
-#projects .pj-col { width: 290px; padding: 10px; border: 1px solid rgba(255, 255, 255, .75); border-radius: 20px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 10%, #f5f4f9) 0%, color-mix(in srgb, var(--c) 4%, #ecebf2) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 -18px 30px -24px rgba(40, 20, 120, .28), 0 14px 30px -22px rgba(40, 20, 120, .45); }
+#projects .pj-col { width: 290px; padding: 10px; border: 1px solid rgba(124, 92, 240, .22); border-radius: 20px;
+  /* Every column the same: glossy, almost see-through Kloomie purple (the owner, 2026-11-29). */
+  background: linear-gradient(180deg, rgba(255, 255, 255, .6) 0, rgba(255, 255, 255, 0) 110px), linear-gradient(180deg, rgba(124, 92, 240, .17) 0%, rgba(107, 76, 240, .08) 100%);
+  -webkit-backdrop-filter: blur(8px) saturate(1.2); backdrop-filter: blur(8px) saturate(1.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 0 0 1px rgba(255, 255, 255, .28), inset 0 -16px 28px -22px rgba(80, 50, 200, .35), 0 14px 30px -22px rgba(80, 50, 200, .45); }
 #projects .pj-col-h { padding: 4px 6px 8px; }
 #projects .pj-col-h b { font-size: 14.5px; }
 #projects .pj-col-h small { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: rgba(255, 255, 255, .8); box-shadow: inset 0 -1px 0 rgba(40, 20, 120, .08); font-weight: 600; }
