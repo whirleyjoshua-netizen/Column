@@ -5950,3 +5950,8 @@ body.wide #projects .pj-board .pj-col { min-height: calc(100vh - 330px); }
 .qb-sheet .dl-page { box-shadow: 0 2px 14px rgba(0, 0, 0, 0.12); }
 .qb-name { font: inherit; font-weight: 600; font-size: 16px; padding: 6px 10px; border: 1px solid transparent; border-radius: 9px; background: none; min-width: 260px; color: var(--text); }
 .qb-name:hover, .qb-name:focus { border-color: var(--line); background: var(--card); }
+/* A Job board's Flow menu (Boards step 2). */
+#projects .pj-flow { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; border-radius: 999px; }
+#projects .pj-flow b { font-weight: 700; color: var(--accent); }
+#projects .pj-flow.is-ro { padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); background: color-mix(in srgb, var(--accent) 7%, #fff); font-size: 12.5px; }
+#projects .pj-flow-caret { color: var(--muted); font-size: 11px; }

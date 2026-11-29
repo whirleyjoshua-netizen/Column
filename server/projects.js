@@ -463,7 +463,9 @@ export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile =
   // Three kinds of board (2026-11-29): job, task, project. A board from before is a job board when it holds a job list.
   const BOARD_KINDS = ['job', 'task', 'project'];
   const kindOf = (p) => (BOARD_KINDS.includes(p.kind) ? p.kind : p.types?.some((t) => t.key === 'jobs' || String(t.key || '').startsWith('trade_')) ? 'job' : p.types?.some((t) => t.key === 'tasks') ? 'task' : 'project');
-  const publicProject = ({ wsId, github, ...p }) => ({ ...p, kind: kindOf(p), ...(github ? { github: { connected: true, repo: github.repo || null } } : {}) });
+  // A job board's flow goes out with its name and icon, so members (who may not see the flow) see which one it is.
+  const flowBrief = (id) => { const f = id && db.jobFlows?.[id]; return f && !f.archived && f.activeVersionId ? { id: f.id, name: f.name, icon: f.icon || null } : null; };
+  const publicProject = ({ wsId, github, ...p }) => ({ ...p, kind: kindOf(p), flow: flowBrief(p.flowId), ...(github ? { github: { connected: true, repo: github.repo || null } } : {}) });
   // A record goes out with the contacts it points at (name and how to reach them), so whoever does the job can
   // call the customer and find the place, even if they can't open Contacts.
   // What's in a locked field (rec.secrets) never goes out with a record: only that one is set ({ set, at } in values).
