@@ -1782,7 +1782,8 @@ function removeItemFiles(it) {
 function deleteItem(id, withParent) {
   const it = db.items[id];
   if (!it) return;
-  if (it.type === 'message') for (const r of Object.values(db.items)) if (r.parentId === id) deleteItem(r.id);
+  // A sent form's photos and signature (forms.js) go with its card.
+  if (it.type === 'message') for (const r of Object.values(db.items)) if (r.parentId === id || (r.formOf === id && r.type === 'file')) deleteItem(r.id);
   // A doc goes with the pages inside it, so none is left without the page that decides who sees it.
   if (it.type === 'text') for (const r of Object.values(db.items)) if (r.underId === id) deleteItem(r.id, true);
   if (it.underId && !withParent) docPageBlock(db.items[it.underId], id, {});
@@ -13030,11 +13031,17 @@ async function api(req, res, url) {
     const id = rid();
     const full = noRoom(ws.id, declaredSize(req) || 0);
     if (full) { req.resume(); return send(res, 413, { error: full }); }
+    // A photo or signature for a form (forms.js): an image that waits, out of the feed, until the form is sent.
+    const forForm = url.searchParams.get('form') === '1';
+    const mime = mimeFor(name, url.searchParams.get('type'));
+    if (forForm && !/^image\//.test(mime)) { req.resume(); return send(res, 400, { error: 'A form takes photos (images) here.' }); }
     const { size } = await receiveUpload(req, path.join(FILES_DIR, id));
+    const where = uploadPlace(ws, auth, Object.fromEntries(url.searchParams));
+    if (forForm) FORMS.sweep();
     const item = addItem({
-      ...baseItem(auth, { type: 'file', name, size, mime: mimeFor(name, url.searchParams.get('type')) }),
+      ...baseItem(auth, { type: 'file', name, size, mime }),
       id,
-      ...uploadPlace(ws, auth, Object.fromEntries(url.searchParams)),
+      ...(forForm ? { stackId: where.stackId, channelId: where.channelId, formOf: 'pending' } : where),
     });
     return send(res, 200, publicItem(item));
   }
@@ -13626,7 +13633,9 @@ const INV = invoicesModule({ clockMinutes: (recId) => TC.jobMinutes(recId), docs
 // does goes through the tool's own request as whoever sends it.
 const FORMS = formsModule({ db, save, broadcast, rid, cleanText, readJson, send, isAdmin, isDay, replayAs: (...a) => replayAs(...a), addItem, baseItem, validStack, validChannel, chatOff: chatOffFor,
   canSeeItem: (auth, it) => canSee(auth, 'item', it), recordAt: (id, wsId, memberId) => PJ.recordAt(id, wsId, memberId), recordName: (at) => PJ.recName(at.p, at.rec),
-  inventoryOk: (ws, auth) => !!toolsOf(ws).inventory && memberMay(ws, auth, 'inventory'), automate: (...a) => automate(...a), audience: (ws, it) => placeAudience(ws, topItem(it)) });
+  inventoryOk: (ws, auth) => !!toolsOf(ws).inventory && memberMay(ws, auth, 'inventory'), automate: (...a) => automate(...a), audience: (ws, it) => placeAudience(ws, topItem(it)),
+  contactOk: (ws, auth) => !!toolsOf(ws).contacts && memberMay(ws, auth, 'contacts'), contactIn: (ws, id) => { const c = db.contacts[id]; return c && c.wsId === ws.id ? c : null; },
+  dropItem: (id) => deleteItem(id), publicItem });
 const ANALYTICS = analyticsModule({ db, save, rid, readJson, cleanText, notifyAdmins: (...a) => notifyAdmins(...a), automate: (...a) => automate(...a), offline, send, isAdmin, isDay, addDays, teamDay, memberMay, memberOff, taskDoers, canSee, INV, PJ });
 // Goals and alerts are checked every 15 minutes (and whenever one is set).
 setInterval(() => { try { ANALYTICS.checkAll(); } catch (e) { alarm('Checking goals and alerts failed', e); } }, Number(process.env.KPI_WATCH_MS) || 15 * 60_000).unref?.();

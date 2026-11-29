@@ -1468,12 +1468,13 @@
     const th = viewThread(view);
     if (th) return S.items.filter((x) => x.id === th || x.parentId === th).sort((a, b) => a.createdAt - b.createdAt);
     const ch = viewChannel(view);
-    let list = S.items.filter((x) => (x.channelId || null) === ch && !x.parentId && !x.dirId && !x.underId);
+    // A form's photos (x.formOf) show on its card, not in the feed.
+    let list = S.items.filter((x) => (x.channelId || null) === ch && !x.parentId && !x.dirId && !x.underId && !x.formOf);
     if (tab === 'files' || tab === 'all') {
       // A feed's Files: its own things that aren't messages, then its stack's; All adds the chat. Each once.
       const chatPart = tab === 'all' ? (ch ? list : list.filter((x) => x.type === 'message')) : [];
       const st = ch && feedStackOf(view);
-      const fromStack = st ? S.items.filter((x) => x.stackId === st.id && !x.channelId && !x.parentId && !x.dirId && !x.underId) : [];
+      const fromStack = st ? S.items.filter((x) => x.stackId === st.id && !x.channelId && !x.parentId && !x.dirId && !x.underId && !x.formOf) : [];
       const seen = new Set();
       list = [...chatPart, ...list.filter((x) => x.type !== 'message'), ...fromStack].filter((x) => !seen.has(x.id) && seen.add(x.id));
     } else if (view === 'files') list = list.filter((x) => x.type !== 'message');
@@ -2056,13 +2057,17 @@
   // posted there as a card with its answers. What it does (check out, bring back, a task) is the tool's own request,
   // run by the server as whoever sends it.
   const FM = { list: null };
-  const FORM_TYPES = [['text', 'Short answer'], ['long', 'Long answer'], ['number', 'Number'], ['date', 'Date'], ['yesno', 'Yes or no'], ['choice', 'Pick one'], ['member', 'Teammate'], ['job', 'Job'], ['equipment', 'Equipment'], ['place', 'Inventory place']];
-  const FORM_DOES = [['save', 'Just save the answers'], ['checkout', 'Check out equipment'], ['return', 'Bring equipment back'], ['task', 'Make a task']];
+  const FORM_TYPES = [['text', 'Short answer'], ['long', 'Long answer'], ['number', 'Number'], ['date', 'Date'], ['yesno', 'Yes or no'], ['choice', 'Pick one'], ['member', 'Teammate'], ['job', 'Job'], ['equipment', 'Equipment'], ['place', 'Inventory place'], ['stock', 'Stock item + how many'], ['photo', 'Photos'], ['signature', 'Signature'], ['contact', 'Contact']];
+  const FORM_DOES = [['save', 'Just save the answers'], ['checkout', 'Check out equipment'], ['return', 'Bring equipment back'], ['use', 'Use stock (on a job)'], ['move', 'Move stock'], ['task', 'Make a task']];
   // Ready-made starts for a new form; everything in them can be changed.
   const FORM_STARTS = [
     { name: 'Equipment checkout', cmd: 'checkout', icon: '🧰', action: { kind: 'checkout' }, fields: [{ label: 'Equipment', type: 'equipment', required: true }, { label: 'Who’s taking it', type: 'member', hint: 'Leave it empty for yourself' }, { label: 'Job', type: 'job' }, { label: 'Back by', type: 'date' }, { label: 'Condition', type: 'choice', options: ['Good', 'Worn', 'Damaged'] }, { label: 'Note', type: 'long' }] },
     { name: 'Equipment return', cmd: 'checkin', icon: '📦', action: { kind: 'return' }, fields: [{ label: 'Equipment', type: 'equipment', required: true }, { label: 'Where it’s going', type: 'place', required: true }, { label: 'Condition', type: 'choice', options: ['Good', 'Needs cleaning', 'Damaged'], required: true }, { label: 'Note', type: 'long' }] },
     { name: 'Daily job report', cmd: 'dailyreport', icon: '📝', action: { kind: 'save' }, fields: [{ label: 'Job', type: 'job', required: true }, { label: 'Crew on site', type: 'number' }, { label: 'What got done', type: 'long', required: true }, { label: 'Problems', type: 'long' }, { label: 'Done for good', type: 'yesno' }] },
+    { name: 'Materials used', cmd: 'used', icon: '🧻', action: { kind: 'use' }, fields: [{ label: 'Item', type: 'stock', required: true }, { label: 'Taken from', type: 'place', required: true }, { label: 'Job', type: 'job' }, { label: 'Note', type: 'text' }] },
+    { name: 'Restock the truck', cmd: 'restock', icon: '🚚', action: { kind: 'move' }, fields: [{ label: 'Item', type: 'stock', required: true }, { label: 'From', type: 'place', required: true }, { label: 'To', type: 'place', required: true }] },
+    { name: 'Job photos', cmd: 'photos', icon: '📷', action: { kind: 'save' }, fields: [{ label: 'Job', type: 'job', required: true }, { label: 'Photos', type: 'photo', required: true }, { label: 'What they show', type: 'text' }] },
+    { name: 'Customer sign-off', cmd: 'signoff', icon: '✍️', action: { kind: 'save' }, fields: [{ label: 'Job', type: 'job', required: true }, { label: 'Customer', type: 'contact' }, { label: 'Work done', type: 'long', required: true }, { label: 'Customer’s signature', type: 'signature', required: true }] },
     { name: 'Fix request', cmd: 'fixit', icon: '🔧', action: { kind: 'task', text: 'Fix {What needs fixing}' }, fields: [{ label: 'What needs fixing', type: 'text', required: true }, { label: 'Who should fix it', type: 'member' }, { label: 'By', type: 'date' }, { label: 'Job', type: 'job' }] },
   ];
   const formDoes = (f) => (FORM_DOES.find((x) => x[0] === f.action?.kind) || FORM_DOES[0])[1];
@@ -2074,7 +2079,7 @@
   }
   // A search box and the matches from the server (jobs the person can see, the team's equipment or places).
   function formPicker(kind, pre = '') {
-    const q = h('input', { type: 'search', class: 'fm-q', value: pre, placeholder: { job: 'Search jobs', equipment: 'Search equipment', place: 'Search places' }[kind], 'aria-label': 'Search' });
+    const q = h('input', { type: 'search', class: 'fm-q', value: pre, placeholder: { job: 'Search jobs', equipment: 'Search equipment', place: 'Search places', stock: 'Search stock', contact: 'Search contacts' }[kind], 'aria-label': 'Search' });
     const sel = h('select', { class: 'fm-sel' }, h('option', { value: '' }, 'Loading…'));
     let n = 0, t = null;
     const load = async () => {
@@ -2083,13 +2088,64 @@
         const x = await api('GET', `/forms/pick?kind=${kind}&q=${encodeURIComponent(q.value.trim())}`);
         if (my !== n) return;
         const st = (o) => (o.status && o.status !== 'available' ? ` (${o.status === 'repair' ? 'in repair' : o.status})` : '');
-        sel.replaceChildren(h('option', { value: '' }, x.options.length ? 'Pick one' : 'Nothing matches'), ...x.options.map((o) => h('option', { value: o.id }, o.label + (o.sub ? ' · ' + o.sub : '') + st(o))));
+        // Stock says how many are where.
+        const where = (o) => (o.places ? ' · ' + (o.places.length ? o.places.map((y) => `${(+y.n).toLocaleString()} at ${y.name}`).join(', ') : 'none in stock') : '');
+        sel.replaceChildren(h('option', { value: '' }, x.options.length ? 'Pick one' : 'Nothing matches'), ...x.options.map((o) => h('option', { value: o.id }, o.label + (o.sub ? ' · ' + o.sub : '') + st(o) + where(o))));
         if (x.options.length && q.value.trim()) sel.value = x.options[0].id; // only what they searched for is picked for them
       } catch (e) { if (my === n) sel.replaceChildren(h('option', { value: '' }, e.message)); }
     };
     q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
     load();
     return { el: h('div', { class: 'fm-pick' }, q, sel), value: () => sel.value };
+  }
+  // Where a form's photos are uploaded: the chat or stack its card goes to (a thread's, for a reply).
+  const formFilesDest = (view) => {
+    const d = destOf(view);
+    if (!d.parentId) return d;
+    const par = S.items.find((x) => x.id === d.parentId);
+    return { stackId: par?.stackId || null, channelId: par?.channelId || null };
+  };
+  // An image put up for a form: it waits, out of the feed, until the form is sent (forms.js).
+  async function formUpload(blob, name, view) {
+    const d = formFilesDest(view);
+    const qs = new URLSearchParams({ name, type: blob.type || 'image/png', form: '1', ...(d.stackId ? { stackId: d.stackId } : {}), ...(d.channelId ? { channelId: d.channelId } : {}) });
+    const it = await put('/api/upload?' + qs, blob, () => {});
+    upsert(it);
+    return it;
+  }
+  // Photos: taken or picked, uploaded as they're added, shown small, each can be taken off.
+  function formPhotos(view) {
+    const ids = [], wrap = h('div', { class: 'fm-photos' });
+    const input = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden' });
+    const add = h('button', { type: 'button', class: 'btn small fm-addph', onclick: () => input.click() }, '📷 Add photos');
+    const draw = () => wrap.replaceChildren(...ids.map((x) => h('span', { class: 'fm-th' }, h('img', { src: x.url, alt: x.name }),
+      h('button', { type: 'button', class: 'fm-th-x', 'aria-label': 'Take off ' + x.name, onclick: () => { ids.splice(ids.indexOf(x), 1); draw(); } }, '×'))), ids.length < 10 ? add : null, input);
+    input.addEventListener('change', async () => {
+      const files = [...input.files].filter((y) => /^image\//.test(y.type)).slice(0, 10 - ids.length);
+      input.value = '';
+      add.disabled = true; add.textContent = 'Uploading…';
+      try { for (const file of files) { const it = await formUpload(file, file.name || 'Photo.jpg', view); ids.push({ id: it.id, name: it.name, url: URL.createObjectURL(file) }); } }
+      catch (e) { toast(e.message); }
+      add.disabled = false; add.textContent = '📷 Add photos';
+      draw();
+    });
+    draw();
+    return { el: wrap, value: () => ids.map((x) => x.id) };
+  }
+  // A signature, drawn here. Uploaded when the form is sent (again if it's redrawn).
+  function formSignature(view) {
+    const sp = signPad();
+    let up = null, dirty = true;
+    sp.pad.addEventListener('pointerdown', () => (dirty = true));
+    const clear = h('button', { type: 'button', class: 'btn small', onclick: () => { sp.clear(); up = null; dirty = true; } }, 'Clear');
+    return { el: h('div', { class: 'fm-sigwrap' }, sp.pad, h('div', { class: 'fm-sigbar' }, h('small', { class: 'hint' }, 'Sign with a finger, pen or mouse.'), clear)),
+      value: async () => {
+        if (!sp.inked()) return '';
+        if (up && !dirty) return up;
+        const blob = await new Promise((r) => sp.pad.toBlob(r, 'image/png'));
+        up = (await formUpload(blob, 'Signature.png', view)).id; dirty = false;
+        return up;
+      } };
   }
   // Filling one in. The words typed after the command go in its first field.
   function formSendSheet(f, view, typed = '') {
@@ -2108,21 +2164,39 @@
       } else if (fd.type === 'member') {
         el = h('select', {}, h('option', { value: '' }, fd.required ? 'Pick someone' : 'Me'), S.workspace.members.map((m) => h('option', { value: m.id }, m.name)));
         val = () => el.value;
-      } else if (['job', 'equipment', 'place'].includes(fd.type)) { const p = formPicker(fd.type, pre); el = p.el; val = p.value; }
+      } else if (['job', 'equipment', 'place', 'contact'].includes(fd.type)) { const p = formPicker(fd.type, pre); el = p.el; val = p.value; }
+      else if (fd.type === 'stock') {
+        const p = formPicker('stock', pre), n = h('input', { inputmode: 'decimal', class: 'fm-qty', placeholder: 'How many', 'aria-label': 'How many' });
+        el = h('div', { class: 'fm-stock' }, p.el, n);
+        val = () => (p.value() ? { itemId: p.value(), qty: n.value.trim() } : '');
+      } else if (fd.type === 'photo') { const p = formPhotos(view); el = p.el; val = p.value; }
+      else if (fd.type === 'signature') { const p = formSignature(view); el = p.el; val = p.value; }
       else { el = h('input', { value: pre }); val = () => el.value; }
       get[fd.id] = val;
-      return h('label', { class: 'fm-field', 'data-type': fd.type }, fd.label + (fd.required ? ' *' : ''), el, fd.hint ? h('small', { class: 'hint' }, fd.hint) : null);
+      // Fields with buttons in them aren't labels: a click anywhere in a label would press its first button.
+      return h(['photo', 'signature', 'stock'].includes(fd.type) ? 'div' : 'label', { class: 'fm-field', 'data-type': fd.type }, fd.label + (fd.required ? ' *' : ''), el, fd.hint ? h('small', { class: 'hint' }, fd.hint) : null);
     });
     const does = f.action?.kind && f.action.kind !== 'save' ? h('p', { class: 'day-hint fm-does' }, `Sending it will: ${formDoes(f).toLowerCase()}.`) : null;
     sheet(`${f.icon} ${f.name}`, [h('div', { class: 'fm-send' }, does, ...rows)], async () => {
-      const answers = Object.fromEntries(Object.entries(get).map(([k, v]) => [k, v()]));
+      const answers = {};
+      for (const [k, v] of Object.entries(get)) answers[k] = await v();
       await api('POST', `/forms/${f.id}/send`, { answers, ...destOf(view) });
     }, 'Send');
   }
   // The card a sent form is, in the chat.
   function formCardEl(it) {
     const f = it.form, r = f.result || {};
-    const show = (a) => (a.type === 'job' ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); openRecord(a.value); } }, a.show) : String(a.show));
+    const pics = (ids) => h('span', { class: 'fm-pics' }, ids.map((id) => {
+      const x = S.items.find((y) => y.id === id && y.type === 'file');
+      return x ? h('button', { class: 'fm-pic', title: x.name, onclick: () => openPreview(x) }, h('img', { src: fileUrl(x), alt: x.name, loading: 'lazy' })) : h('small', { class: 'hint' }, 'Photo removed');
+    }));
+    const show = (a) => {
+      if (a.type === 'job') return h('a', { href: '#', onclick: (e) => { e.preventDefault(); openRecord(a.value); } }, a.show);
+      if (a.type === 'contact' && toolOn('contacts')) return h('a', { href: '#', onclick: (e) => { e.preventDefault(); const c = (S.contacts || []).find((y) => y.id === a.value); c ? contactSheet(c) : openTool('contacts'); } }, a.show);
+      if (a.type === 'photo') return pics(a.value);
+      if (a.type === 'signature') return h('span', { class: 'fm-signed' }, pics([a.value]), h('small', {}, a.show));
+      return String(a.show);
+    };
     return h('div', { class: 'fm-card' },
       h('div', { class: 'fm-h' }, h('span', { class: 'fm-ic' }, f.icon || '📋'), h('b', {}, f.name), h('small', {}, ' /' + f.cmd)),
       h('dl', { class: 'fm-ans' }, f.answers.flatMap((a) => [h('dt', {}, a.label), h('dd', {}, show(a))])),
@@ -2170,7 +2244,7 @@
     const list = h('div', { class: 'fm-fields' });
     const syncDoes = () => {
       tlab.classList.toggle('hidden', does.value !== 'task');
-      doesHint.textContent = { checkout: 'Needs an Equipment field. A Teammate field says who’s taking it (else whoever sends it), a Job field what it’s for.', return: 'Needs an Equipment field and a Place field for where it goes.', task: '', save: 'The answers are kept on the card in the chat, and in Answers.' }[does.value];
+      doesHint.textContent = { use: 'Needs a Stock field and a Place field for where it came from. A Job field says which job it was used on.', move: 'Needs a Stock field and two Place fields: where from, then where to.', checkout: 'Needs an Equipment field. A Teammate field says who’s taking it (else whoever sends it), a Job field what it’s for.', return: 'Needs an Equipment field and a Place field for where it goes.', task: '', save: 'The answers are kept on the card in the chat, and in Answers.' }[does.value];
     };
     does.addEventListener('change', syncDoes);
     const draw = () => {
@@ -2303,7 +2377,7 @@
   const linksIn = (text) => [...text.matchAll(LINK_RE)].map(([, type, id]) => ({ type, id }));
   const stripLinks = (text) => text.replace(LINK_RE, '').trim();
   const linkedFile = (id) => S.items.find((x) => x.id === id && (x.type === 'file' || x.type === 'folder'));
-  const stackCount = (id) => S.items.filter((x) => x.stackId === id && !x.channelId && !x.underId).length;
+  const stackCount = (id) => S.items.filter((x) => x.stackId === id && !x.channelId && !x.underId && !x.formOf).length;
 
   function linkName({ type, id }) {
     if (type === 'file') return linkedFile(id)?.name || 'Removed file';
