@@ -1111,8 +1111,10 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
   // ---------- values ----------
   // What line items add up to, in cents: subtotal, discount, tax (on taxable lines, after the discount), total,
   // and when costs are given, our cost and the margin.
+  // Optional lines count once the customer takes them (on), and are left out until then.
   function itemsTotals(v) {
-    const rows = v?.rows || [];
+    const all = v?.rows || [];
+    const rows = all.filter((r) => !r.optional || r.on);
     const line = (r) => Math.round((r.qty || 0) * (r.price || 0));
     const subtotal = rows.reduce((n, r) => n + line(r), 0);
     const discount = !v?.discount ? 0 : v.discount.type === 'percent' ? Math.round((subtotal * v.discount.value) / 100) : Math.min(subtotal, v.discount.value);
@@ -1122,7 +1124,8 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
     const total = subtotal - discount + tax;
     const costed = rows.some((r) => r.cost != null);
     const cost = rows.reduce((n, r) => n + Math.round((r.qty || 0) * (r.cost || 0)), 0);
-    return { subtotal, discount, tax, total, ...(costed ? { cost, margin: subtotal - discount - cost, marginPct: subtotal - discount ? Math.round(((subtotal - discount - cost) / (subtotal - discount)) * 1000) / 10 : 0 } : {}) };
+    const options = all.filter((r) => r.optional && !r.on).reduce((n, r) => n + Math.round((r.qty || 0) * (r.price || 0)), 0);
+    return { subtotal, discount, tax, total, ...(options ? { options } : {}), ...(costed ? { cost, margin: subtotal - discount - cost, marginPct: subtotal - discount ? Math.round(((subtotal - discount - cost) / (subtotal - discount)) * 1000) / 10 : 0 } : {}) };
   }
   // The biggest discount on a record's price lines, as a percent of what they add up to; and the rules check
   // (rules.js) for a change that raises it.
@@ -1205,6 +1208,9 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
             price: Number.isFinite(price) ? Math.max(-1e10, Math.min(1e10, price)) : 0,
             ...(Number.isFinite(cost) ? { cost: Math.max(0, Math.min(1e10, cost)) } : {}),
             ...(r?.taxable === false ? { taxable: false } : {}),
+            // An add-on the customer can take on the quote (the team audit: options). Whether they took it (`on`) is
+            // set only by their answer, never sent in.
+            ...(r?.optional === true ? { optional: true } : {}),
             // Where its price came from (Finance step 3): a price list item on any of the team's boards, or an
             // Inventory item ('inv:<id>'), or one of the business's Items ('item:<id>', Job Flows). The line keeps the
             // price it was given; the source can change later.
@@ -2219,6 +2225,8 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
       if (act === 'accept' && look.accept === 'draw' && !drawn) return quoteHtml(res, 400, db.workspaces[rec.wsId], `<h1>Please sign in the box</h1><p class="muted">Draw your signature to accept the quote.</p><p><a href="/q/${token}">Go back</a></p>`);
       if (act === 'accept' && look.accept !== 'draw' && !name) return quoteHtml(res, 400, db.workspaces[rec.wsId], `<h1>Please type your name</h1><p class="muted">Type your full name to accept the quote.</p><p><a href="/q/${token}">Go back</a></p>`);
       if (!['accepted', 'declined'].includes(status) && !(rec.answer && onRecord(t, rec)) && !expired) {
+        // The add-ons the customer ticked are taken; the rest aren't (only on accepting).
+        if (act === 'accept') { const itf = t.fields.find((x) => x.type === 'items'); for (const row of (itf && rec.values[itf.id]?.rows) || []) if (row.optional) row.on = form['opt_' + row.id] === '1' || undefined; }
         if (!onRecord(t, rec)) setStatus(p, t, rec, act === 'accept' ? 'Accepted' : 'Declined');
         else if (act === 'accept') quoteMove(t, rec, 'Approved');
         const by = fieldOf(t, 'accepted_by');
@@ -2251,7 +2259,8 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
       rec.updatedAt = Date.now();
       recordNews(rec, 'record.updated', 'Customer');
     }
-    const nonce = look.accept === 'draw' && !['accepted', 'declined'].includes(status) && !expired && !rec.answer ? crypto.randomBytes(16).toString('base64') : null;
+    const hasOpts = (() => { const f = t.fields.find((x) => x.type === 'items'); return !!(f && rec.values[f.id]?.rows?.some((x) => x.optional)); })();
+    const nonce = (look.accept === 'draw' || hasOpts) && !['accepted', 'declined'].includes(status) && !expired && !rec.answer ? crypto.randomBytes(16).toString('base64') : null;
     return quoteHtml(res, 200, ws, quoteBody(q, token, expired, nonce), nonce);
   }
   // A fingerprint of a quote's lines: the customer accepts exactly what they saw, or not at all.
@@ -2287,19 +2296,26 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
     const status = quoteStatus(t, rec);
     const brand = brandOf(ws);
     const prices = look.showPrices !== false;
-    const lines = data.rows.map((r) => `<tr><td>${escHtml(r.desc)}</td><td class="n">${escHtml(String(r.qty))}${r.unit ? ' ' + escHtml(r.unit) : ''}</td>${prices ? `<td class="n">${money(r.price)}</td><td class="n">${money(Math.round(r.qty * r.price))}</td>` : ''}</tr>`).join('');
+    // Add-ons (optional lines): a box each while it's open, and only the ones taken once it's answered.
+    const open = !rec.answer && !['accepted', 'declined'].includes(status) && !expired;
+    const plain = data.rows.filter((r) => !r.optional || r.on);
+    const addOns = open ? data.rows.filter((r) => r.optional) : [];
+    const lines = plain.filter((r) => !(open && r.optional)).map((r) => `<tr><td>${escHtml(r.desc)}</td><td class="n">${escHtml(String(r.qty))}${r.unit ? ' ' + escHtml(r.unit) : ''}</td>${prices ? `<td class="n">${money(r.price)}</td><td class="n">${money(Math.round(r.qty * r.price))}</td>` : ''}</tr>`).join('');
+    const addOnRows = addOns.length ? `<tr class="opt-h"><td colspan="${prices ? 4 : 2}"><b>Add if you like</b></td></tr>` + addOns.map((r) => `<tr class="opt"><td><label><input type="checkbox" name="opt_${escHtml(r.id)}" value="1" form="acc" data-add="${Math.round(r.qty * r.price)}"> ${escHtml(r.desc)}</label></td><td class="n">${escHtml(String(r.qty))}${r.unit ? ' ' + escHtml(r.unit) : ''}</td>${prices ? `<td class="n">${money(r.price)}</td><td class="n">+ ${money(Math.round(r.qty * r.price))}</td>` : ''}</tr>`).join('') : '';
+    // The button's total follows the boxes (the page's own script; without it the total is the one before add-ons).
+    const optScript = addOns.length && nonce ? `<script nonce="${nonce}">(()=>{const b=document.querySelector('form#acc button[type=submit]');if(!b)return;const base=${tot.total};const f=(c)=>'$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:c%100?2:0,maximumFractionDigits:2});const go=()=>{let n=base;document.querySelectorAll('input[form=acc][data-add]').forEach((x)=>{if(x.checked)n+=Number(x.dataset.add)||0;});b.textContent='Accept quote · '+f(n);};document.querySelectorAll('input[form=acc][data-add]').forEach((x)=>x.addEventListener('change',go));})();</script>` : '';
     const a = rec.answer;
     const acceptedBy = a?.act === 'accept'
       ? `<div class="done ok">✓ Accepted by ${escHtml(a.name || (a.method === 'drawn' ? 'signature' : 'the customer'))} (${a.method === 'drawn' ? 'signed by drawing' : 'typed name'}) on ${new Date(a.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}. Thank you!${a.method === 'drawn' ? `<div class="sig"><small>Accepted by</small><img src="/q/${token}/signature" alt="Signature"></div>` : ''}</div>`
       : `<div class="done ok">✓ Accepted${v('accepted_by') ? ' by ' + escHtml(v('accepted_by')) : ''}${v('accepted_on') ? ' on ' + day(v('accepted_on')) : ''}. Thank you!</div>`;
     const draw = look.accept === 'draw';
     const form = draw
-      ? `<form class="accept" method="post" action="/q/${token}/accept"><input type="hidden" name="v" value="${linesKey(data)}"><input type="hidden" name="sig" value="">
+      ? `<form class="accept" id="acc" method="post" action="/q/${token}/accept"><input type="hidden" name="v" value="${linesKey(data)}"><input type="hidden" name="sig" value="">
           <label>Sign here to accept this quote</label><canvas class="pad" width="600" height="180"></canvas>
           <label>Your name (optional)<input name="name" maxlength="120" autocomplete="name"></label>
           <button type="submit">Accept quote · ${money(tot.total)}</button><button type="button" class="ghost" data-clear>Clear the signature</button></form>
           <script nonce="${nonce}">(()=>{const c=document.querySelector('canvas.pad'),x=c.getContext('2d'),f=c.closest('form');let on=false,inked=false;x.lineWidth=2.5;x.lineCap='round';x.strokeStyle='#111';const at=(e)=>{const r=c.getBoundingClientRect();return[(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]};c.addEventListener('pointerdown',(e)=>{on=true;const[p,q]=at(e);x.beginPath();x.moveTo(p,q)});c.addEventListener('pointermove',(e)=>{if(!on)return;const[p,q]=at(e);x.lineTo(p,q);x.stroke();inked=true});addEventListener('pointerup',()=>{on=false});f.querySelector('[data-clear]').addEventListener('click',()=>{x.clearRect(0,0,c.width,c.height);inked=false});f.addEventListener('submit',(e)=>{if(!inked){e.preventDefault();alert('Please sign in the box.');return}f.sig.value=c.toDataURL('image/png')})})();</script>`
-      : `<form class="accept" method="post" action="/q/${token}/accept"><input type="hidden" name="v" value="${linesKey(data)}"><label>Type your full name to accept this quote<input name="name" required maxlength="120" autocomplete="name"></label><button>Accept quote · ${money(tot.total)}</button></form>`;
+      : `<form class="accept" id="acc" method="post" action="/q/${token}/accept"><input type="hidden" name="v" value="${linesKey(data)}"><label>Type your full name to accept this quote<input name="name" required maxlength="120" autocomplete="name"></label><button>Accept quote · ${money(tot.total)}</button></form>`;
     const answer = status === 'accepted' ? acceptedBy
       : status === 'declined' ? '<div class="done">This quote was declined. Thanks for letting us know.</div>'
       : expired ? `<div class="done">This quote expired on ${day(rec.quoteLook ? rec.quoteLook.validUntil : v('valid_until'))}. Contact us for an updated one.</div>`
@@ -2314,11 +2330,11 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
       <h1>${escHtml([look.number, quoteTitle(t, rec)].filter(Boolean).join(' · '))}</h1>
       <div class="meta">${issued ? `<span>Issued ${day(issued)}</span>` : ''}${validUntil ? `<span>Valid until ${day(validUntil)}</span>` : ''}</div>
       ${to ? `<div class="to"><small>Prepared for</small><b>${escHtml(to.name)}</b>${to.lines.map((x) => `<div>${escHtml(x)}</div>`).join('')}</div>` : ''}
-      <table><thead><tr><th>Description</th><th class="n">Qty</th>${prices ? '<th class="n">Price</th><th class="n">Amount</th>' : ''}</tr></thead><tbody>${lines || `<tr><td colspan="${prices ? 4 : 2}" class="muted">No items yet.</td></tr>`}</tbody></table>
+      <table><thead><tr><th>Description</th><th class="n">Qty</th>${prices ? '<th class="n">Price</th><th class="n">Amount</th>' : ''}</tr></thead><tbody>${lines || `<tr><td colspan="${prices ? 4 : 2}" class="muted">No items yet.</td></tr>`}${addOnRows}</tbody></table>
       <div class="sums">${prices ? `<div><span>Subtotal</span><span>${money(tot.subtotal)}</span></div>${tot.discount ? `<div><span>Discount${data.discount?.type === 'percent' ? ` (${data.discount.value}%)` : ''}</span><span>−${money(tot.discount)}</span></div>` : ''}${data.taxRate ? `<div><span>Tax (${data.taxRate}%)</span><span>${money(tot.tax)}</span></div>` : ''}` : ''}<div class="total"><span>Total</span><span>${money(tot.total)}</span></div></div>
       ${terms ? `<div class="terms"><small>Terms</small><p>${escHtml(terms).replace(/\n/g, '<br>')}</p></div>` : ''}
       ${sig ? `<div class="sig"><small>Prepared by</small><img src="/brand/${escHtml(sig.id)}" alt=""><div><b>${escHtml(sig.name)}</b>${sig.title ? `, ${escHtml(sig.title)}` : ''}</div></div>` : ''}
-      ${answer}${look.footer ? `<p class="foot">${escHtml(look.footer)}</p>` : ''}${proofLine(ws)}`;
+      ${answer}${optScript}${look.footer ? `<p class="foot">${escHtml(look.footer)}</p>` : ''}${proofLine(ws)}`;
   }
   // Our licenses & insurance, when the team shows them on its quotes (the workspace profile, step 3).
   const proofLine = (ws) => { const u = proofUrl(ws); return u ? `<p class="proof" style="text-align:center;margin-top:22px;font-size:14px"><a href="${escHtml(u)}" rel="noopener">🪪 Our licenses &amp; insurance</a></p>` : ''; };

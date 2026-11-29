@@ -84,6 +84,14 @@ try {
   for (let i = 0; i < 40 && !(c?.rates?.people?.[benId]); i++) { await sleep(200); c = await api('GET', `/records/${job.id}/costing`); }
   ok(c?.rates?.team === 4000 && c.rates.people[benId] === 2500 && c.overheadPct === 12, 'saved: team $40, Ben $25, overhead 12%');
   ok(await A.until(`!!document.querySelector('.pj-panel .pj-cost-oh') && document.querySelector('.pj-panel .pj-cost-oh').textContent.includes('12%')`), 'and the job shows its overhead line');
+  // An add-on (the team audit: options): a line marked optional leaves the total until the customer takes it.
+  await A.ev(`document.querySelector('.pj-panel .pj-subtab[data-fin=quote]').click(); true`);
+  await A.until(`!!document.querySelector('.pj-panel .pj-it-opt')`);
+  await A.ev(`document.querySelector('.pj-panel .pj-it-opt').click(); true`);
+  ok(await A.until(`document.querySelector('.pj-panel .pj-it-opt')?.getAttribute('aria-pressed') === 'true' && /Add-ons the customer can take/.test(document.querySelector('.pj-panel .pj-it-opts')?.textContent || '')`), 'a line made an add-on: the total says what add-ons come to');
+  let rowsNow = null;
+  for (let i = 0; i < 30 && !rowsNow?.[0]?.optional; i++) { await sleep(200); const rr = await api('GET', `/projects/${tr.id}/records`); rowsNow = (rr.records || rr).find((x) => x.id === job.id)?.values[itemsF.id]?.rows; }
+  ok(rowsNow?.[0]?.optional === true, 'and it’s saved as optional');
   ok(A.errors.length === 0, 'no script errors' + (A.errors.length ? ': ' + A.errors.join(' | ') : ''));
 } catch (e) { ok(false, 'threw: ' + e.stack); }
 chrome.kill('SIGKILL');

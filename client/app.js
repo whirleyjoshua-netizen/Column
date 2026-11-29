@@ -18788,8 +18788,10 @@
 
   // ----- line items, and quotes sent to customers -----
   // The same sums as the server (projects.js itemsTotals), in cents.
+  // As the server counts them: an optional line (an add-on) counts once the customer takes it.
   function itemsTotals(v) {
-    const rows = v?.rows || [];
+    const all = v?.rows || [];
+    const rows = all.filter((r) => !r.optional || r.on);
     const line = (r) => Math.round((r.qty || 0) * (r.price || 0));
     const subtotal = rows.reduce((n, r) => n + line(r), 0);
     const discount = !v?.discount ? 0 : v.discount.type === 'percent' ? Math.round((subtotal * v.discount.value) / 100) : Math.min(subtotal, v.discount.value);
@@ -18798,7 +18800,8 @@
     const tax = Math.round(taxable * share * ((v?.taxRate || 0) / 100));
     const costed = rows.some((r) => r.cost != null);
     const cost = rows.reduce((n, r) => n + Math.round((r.qty || 0) * (r.cost || 0)), 0);
-    return { subtotal, discount, tax, total: subtotal - discount + tax, ...(costed ? { cost, margin: subtotal - discount - cost, marginPct: subtotal - discount ? Math.round(((subtotal - discount - cost) / (subtotal - discount)) * 1000) / 10 : 0 } : {}) };
+    const options = all.filter((r) => r.optional && !r.on).reduce((n, r) => n + line(r), 0);
+    return { subtotal, discount, tax, total: subtotal - discount + tax, ...(options ? { options } : {}), ...(costed ? { cost, margin: subtotal - discount - cost, marginPct: subtotal - discount ? Math.round(((subtotal - discount - cost) / (subtotal - discount)) * 1000) / 10 : 0 } : {}) };
   }
   // Line items always show cents, like an invoice.
   const money2 = (c) => (c / 100).toLocaleString(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2 });
@@ -18834,7 +18837,7 @@
     // Anything about to read the lines (a quote from a bid, a job, sending, a PDF) saves them first.
     (PR.flush ||= new Map()).set(r.id, async () => { if (timer) { clearTimeout(timer); timer = null; saving = write(); } await saving; });
     const write = async () => {
-        const body = { rows: v.rows.map((x) => ({ id: x.id, desc: x.desc, qty: x.qty, unit: x.unit, price_cents: x.price || 0, ...(x.cost != null ? { cost_cents: x.cost } : {}), ...(x.taxable === false ? { taxable: false } : {}), ...(x.from ? { from: x.from } : {}) })),
+        const body = { rows: v.rows.map((x) => ({ id: x.id, desc: x.desc, qty: x.qty, unit: x.unit, price_cents: x.price || 0, ...(x.cost != null ? { cost_cents: x.cost } : {}), ...(x.taxable === false ? { taxable: false } : {}), ...(x.optional ? { optional: true } : {}), ...(x.from ? { from: x.from } : {}) })),
           taxRate: v.taxRate || 0, discount: v.discount ? { type: v.discount.type, value: v.discount.value, cents: v.discount.type === 'amount' } : null };
         // Saved without redrawing, so typing isn't interrupted.
         const y = await prCall('PATCH', '/records/' + r.id, { values: { [f.id]: body } });
@@ -18896,6 +18899,7 @@
         showCost ? h('td', {}, inp(dollars(x.cost), 'cost', (s) => { const c = toCents(s); if (c == null) delete x.cost; else x.cost = c; }, '—')) : null,
         amount(x),
         h('td', {}, h('button', { class: 'pj-it-x', title: x.taxable === false ? 'Not taxed · click to tax it' : 'Taxed · click to not tax it', onclick: () => { if (x.taxable === false) delete x.taxable; else x.taxable = false; draw(); save(); } }, x.taxable === false ? 'no tax' : ''),
+          h('button', { class: 'pj-it-x pj-it-opt' + (x.optional ? ' on' : ''), title: x.optional ? 'An add-on the customer can take · click to make it part of the quote' : 'Part of the quote · click to make it an add-on the customer can take', 'aria-pressed': String(!!x.optional), onclick: () => { if (x.optional) delete x.optional; else x.optional = true; draw(); save(); } }, x.optional ? (x.on ? '✓ add-on' : 'add-on') : '+opt'),
           h('button', { class: 'pj-it-x', 'aria-label': 'Remove line', onclick: () => { v.rows.splice(i, 1); draw(); save(); } }, '×'))));
       const tbody = h('tbody', {}, rows);
       const amtCell = (i) => { const tr = tbody.children[i]; tr?.querySelector('.pj-it-amt')?.replaceWith(amount(v.rows[i])); };
@@ -18920,6 +18924,7 @@
           h('div', {}, h('span', {}, 'Discount ', discType, disc), h('span', { class: 'pj-num' }, s2.discount ? '−' + money2(s2.discount) : '')),
           h('div', {}, h('span', {}, 'Tax % ', tax), h('span', { class: 'pj-num' }, s2.tax ? money2(s2.tax) : '')),
           h('div', { class: 'pj-it-total' }, h('span', {}, 'Total'), h('b', { class: 'pj-num' }, money2(s2.total))),
+          s2.options ? h('div', { class: 'pj-it-opts' }, h('span', {}, 'Add-ons the customer can take'), h('span', { class: 'pj-num' }, '+ ' + money2(s2.options))) : '',
           s2.cost != null ? h('div', { class: 'pj-it-margin' + (s2.margin < 0 ? ' neg' : '') }, h('span', {}, `Our cost ${money2(s2.cost)}`), h('b', { class: 'pj-num' }, `Margin ${money2(s2.margin)} · ${s2.marginPct}%`)) : '');
       };
       // The inputs in the footer are made once; foot() only redraws numbers around them.

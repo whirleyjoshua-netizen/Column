@@ -74,7 +74,7 @@ export function invoicesModule({ clockMinutes = () => null, docsOf = null, bizHt
   function newInvoice(ws, auth, rec, t, dueDays = null) {
     const items = t.fields.find((f) => f.type === 'items' && rec.values[f.id]?.rows?.length);
     const value = t.fields.find((f) => f.key === 'value' && f.type === 'money');
-    const lines = items ? { rows: rec.values[items.id].rows.map(({ cost, from, ...r }) => ({ ...r, id: rid(6) })), taxRate: rec.values[items.id].taxRate || 0, ...(rec.values[items.id].discount ? { discount: rec.values[items.id].discount } : {}) }
+    const lines = items ? { rows: rec.values[items.id].rows.filter((r) => !r.optional || r.on).map(({ cost, from, optional, on, ...r }) => ({ ...r, id: rid(6) })), taxRate: rec.values[items.id].taxRate || 0, ...(rec.values[items.id].discount ? { discount: rec.values[items.id].discount } : {}) }
       : { rows: [{ id: rid(6), desc: String(rec.values[t.primary] || t.singular || 'Job'), qty: 1, unit: '', price: (value && rec.values[value.id]) || 0 }], taxRate: 0 };
     ws.invoiceNext ||= 1001;
     const today = teamDay(ws.id);
