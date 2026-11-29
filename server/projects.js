@@ -463,7 +463,9 @@ export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile =
   // Three kinds of board (2026-11-29): job, task, project. A board from before is a job board when it holds a job list.
   const BOARD_KINDS = ['job', 'task', 'project'];
   const kindOf = (p) => (BOARD_KINDS.includes(p.kind) ? p.kind : p.types?.some((t) => t.key === 'jobs' || String(t.key || '').startsWith('trade_')) ? 'job' : p.types?.some((t) => t.key === 'tasks') ? 'task' : 'project');
-  const publicProject = ({ wsId, github, ...p }) => ({ ...p, kind: kindOf(p), ...(github ? { github: { connected: true, repo: github.repo || null } } : {}) });
+  // A job board's flow goes out with its name and icon, so members (who may not see the flow) see which one it is.
+  const flowBrief = (id) => { const f = id && db.jobFlows?.[id]; return f && !f.archived && f.activeVersionId ? { id: f.id, name: f.name, icon: f.icon || null } : null; };
+  const publicProject = ({ wsId, github, ...p }) => ({ ...p, kind: kindOf(p), flow: flowBrief(p.flowId), ...(github ? { github: { connected: true, repo: github.repo || null } } : {}) });
   // A record goes out with the contacts it points at (name and how to reach them), so whoever does the job can
   // call the customer and find the place, even if they can't open Contacts.
   // What's in a locked field (rec.secrets) never goes out with a record: only that one is set ({ set, at } in values).
@@ -1890,6 +1892,14 @@ export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile =
       if (m === 'PATCH' && !c) {
         const body = await readJson(req, 50_000);
         if (isProfile(p) && (body.private || body.archived)) return send(res, 400, { error: 'The workspace profile is the whole team’s: it can’t be made private or archived.' });
+        // A job board's flow (Boards step 2, 2026-11-29): the one new jobs added on it start on. Owners and admins.
+        if (body.flowId !== undefined) {
+          const mb = ws.members.find((x) => x.id === auth.memberId);
+          if (!mb || !['owner', 'admin'].includes(mb.role)) return send(res, 403, { error: 'Only owners and admins pick a board’s flow.' });
+          if (body.flowId === null || body.flowId === '') delete p.flowId;
+          else if (typeof body.flowId === 'string' && db.jobFlows?.[body.flowId]?.wsId === ws.id) p.flowId = body.flowId;
+          else return send(res, 400, { error: 'That isn’t one of the team’s job flows.' });
+        }
         if (body.name !== undefined) p.name = cleanText(body.name, 80) || p.name;
         if (body.icon !== undefined) p.icon = cleanText(body.icon, 8) || p.icon;
         if (body.private !== undefined || body.memberIds !== undefined) {
