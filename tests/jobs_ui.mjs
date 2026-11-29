@@ -120,7 +120,7 @@ try {
   ok(await A.until(`${TOOL('.jb-scard[data-i="5"] input[data-field=name]')}?.value === 'Text the customer'`), 'and moves up');
   await shot('2-builder');
   await A.tap(TOOL('[data-act=publish]'));
-  ok(await A.until(`!!${TOOL('[data-act=new-flow]')} && [...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Bins, monthly') && r.textContent.includes('Version 1 · 7 steps'))`), 'Publish makes version 1 with 7 steps, back on the list');
+  ok(await A.until(`!!${TOOL('[data-act=new-flow]')} && [...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Bins, monthly') && r.textContent.includes('Live · v1') && r.querySelector('[data-col=steps]')?.textContent === '7')`), 'Publish makes version 1 with 7 steps, back on the list');
 
   // Phase 2 (docs/jobflows/PHASE2.md §5): Items, the builder's billing, the Quote step, the automatic invoice, and
   // Quotes and Invoices in Jobs.
@@ -159,7 +159,7 @@ try {
   ok(await A.until(`(() => { const ks = [...document.querySelectorAll('#tool .jb-scard')].map((c) => c.dataset.kind); return ks.indexOf('quote') >= 0 && ks.indexOf('quote') < ks.indexOf('invoice'); })()`), 'a Send the quote step goes in before the invoice');
   await shot('6-billing');
   await A.tap(TOOL('[data-act=publish]'));
-  ok(await A.until(`[...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Quoted cleans') && r.textContent.includes('Version 1'))`), 'the quote-first flow publishes: ' + await A.ev(`document.querySelector('#tool .err')?.textContent || ''`));
+  ok(await A.until(`[...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Quoted cleans') && r.textContent.includes('Live · v1'))`), 'the quote-first flow publishes: ' + await A.ev(`document.querySelector('#tool .err')?.textContent || ''`));
   const qf = (await api('GET', '/job-flows')).flows.find((f) => f.name === 'Quoted cleans');
   ok(qf?.version?.body?.billing === 'steps' && qf.version.body.steps.some((x) => x.kind === 'quote'), 'its billing follows its steps (it has a quote step: quote first)');
   // Default items and due days still work for flows that have them (the API), with the team's due days otherwise.
@@ -223,7 +223,7 @@ try {
   ok(await A.ev(`['Visit reminder', 'On my way'].every((l) => [...document.querySelectorAll('#menu button')].some((b) => b.textContent.includes(l)))`), 'the step menu offers Visit reminder and On my way');
   await A.ev(`document.body.click(); true`);
   await A.tap(TOOL('[data-act=publish]'));
-  ok(await A.until(`[...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Quoted cleans') && r.textContent.includes('Version 3'))`), 'it publishes as version 3 (2 was the API’s): ' + await A.ev(`document.querySelector('#tool .err')?.textContent || ''`));
+  ok(await A.until(`[...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Quoted cleans') && r.textContent.includes('Live · v3'))`), 'it publishes as version 3 (2 was the API’s): ' + await A.ev(`document.querySelector('#tool .err')?.textContent || ''`));
   const v2 = (await api('GET', '/job-flows')).flows.find((f) => f.name === 'Quoted cleans')?.version?.body;
   ok(v2?.steps?.find((x) => x.kind === 'review')?.settings?.url === 'https://g.page/r/ours' && v2?.steps?.find((x) => x.kind === 'quote')?.settings?.followUpDays === 3, 'the version keeps the review link and the follow-up');
   const rf = await api('POST', '/job-flows', { name: 'Thanks', list: { projectId: p.id, typeId: tp.id }, steps: [{ kind: 'client', name: 'Client' }, { kind: 'review', name: 'Ask for a review', settings: { delayHours: 0, url: 'https://g.page/r/ours' } }] });

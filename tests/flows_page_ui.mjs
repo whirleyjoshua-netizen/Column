@@ -69,6 +69,14 @@ try {
   ok(await A.ev(`!!document.querySelector('#tool .jf-side [data-act=new-flow]')`), 'with + New flow');
   ok(await A.ev(`[...document.querySelectorAll('#tool .jf-side [data-tpl]')].some((b) => b.dataset.tpl === 'hvac' && /HVAC/.test(b.textContent))`), 'the templates for your trade (HVAC first)');
   ok(await A.ev(`[...document.querySelectorAll('#tool .jf-side .jf-saved [data-flow]')].some((b) => b.dataset.flow === ${JSON.stringify(draft.id)})`), 'and your saved drafts, to finish and publish');
+  await A.tap(`document.querySelector('#tool .jf-side [data-tpl=hvac]')`);
+  ok(await A.until(`!!document.querySelector('#tool [data-act=use-template]')`, 8000), 'a trade template opens its preview, with Use this template');
+  await A.tap(`document.querySelector('#tool .jb-back')`);
+  ok(await A.until(`!!document.querySelector('#tool .jf-side')`, 5000), 'and back goes to Job Flows');
+  await A.tap(`document.querySelector('#tool .jf-side [data-act=new-flow]')`);
+  ok(await A.until(`!document.querySelector('#tool .jf-side')`, 5000), '+ New flow opens the template gallery');
+  await A.tap(`document.querySelector('#tool .jb-back')`);
+  await A.until(`!!document.querySelector('#tool .jf-side')`, 5000);
   await A.tap(`document.querySelector('#tool tr[data-flow="${live.id}"] .jb-main')`);
   ok(await A.until(`!document.querySelector('#tool tr[data-flow]')`, 5000), 'a row opens the flow');
   ok(!A.errors.length, 'no page errors' + (A.errors.length ? ': ' + A.errors.join(' / ') : ''));
