@@ -133,7 +133,8 @@ try {
     ok(q?.values[qF('T10').id] == null && (q?.hiddenFields || []).includes(qF('T10').id), `${who}: the ninth level, past calc’s limit, is treated as a price too (empty and listed)`);
     ok(q?.values[qF('Plain').id] === 5 && !(q?.hiddenFields || []).includes(qF('Plain').id), `${who}: a formula that reads no price is still there`);
     ok(f?.values[F('price_list', 'price').id] == null && f?.values[F('price_list', 'cost').id] == null && (f?.hiddenFields || []).includes(F('price_list', 'price').id) && (f?.hiddenFields || []).includes(F('price_list', 'cost').id), `${who}: the Price list’s price and cost are empty and listed`);
-    ok(j?.values[F('jobs', 'value').id] != null, `${who} still gets the job’s Value (not a price)`);
+    // A job's Value is a price too (the team audit, step 6).
+    ok(j?.values[F('jobs', 'value').id] == null && (j?.hiddenFields || []).includes(F('jobs', 'value').id), `${who} doesn’t get the job’s Value (a price), and it’s listed in hiddenFields`);
     ok(!leaks([q, j, f]), `${who}: no price or cost anywhere in the records`);
   }
 
@@ -294,7 +295,8 @@ try {
   const ownerJob = ((await rico('GET', `/projects/${jp.id}/records`)).body || []).find((x) => x.id === samJob?.id);
   ok(ownerJob?.values[jfid('price')]?.rows?.[0]?.price === 432177, 'the job got the default line with its price (the owner sees it)');
   ok(!leaks(r.body) && !leaks(((await sam('GET', `/projects/${jp.id}/records`)).body || []).find((x) => x.id === samJob?.id)), 'and the member who started it sees no price');
-  // A sign-off form on that job: a member's leaves the line prices and their total out, but keeps the Value (not a price).
+  // A sign-off form on that job: a member's leaves the line prices, their total and the Value out (a job's Value is a
+  // price too, the team audit, step 6).
   await rico('POST', `/projects/${jp.id}/schema`, { typeId: jtp.id, op: 'addField', name: 'Sign-off', type: 'signature' });
   await rico('POST', `/projects/${jp.id}/schema`, { typeId: jtp.id, op: 'addField', name: 'Value', type: 'money' });
   const jtp2 = ((await rico('GET', '/projects')).body.find((x) => x.id === jp.id)).types.find((x) => x.id === jtp.id);
@@ -304,7 +306,7 @@ try {
   const ownerForm = (await rico('GET', `/signoff/${samJob?.id}/${sigF?.id}/preview`)).body;
   ok(leaks(ownerForm), 'the owner’s sign-off form has the line prices');
   const samForm = (await sam('GET', `/signoff/${samJob?.id}/${sigF?.id}/preview`)).body;
-  ok(samForm && !leaks(samForm) && JSON.stringify(samForm.rows || []).includes('9,000'), 'a member’s has no line prices or their total, and keeps the Value: ' + JSON.stringify(samForm?.rows || null).slice(0, 200));
+  ok(samForm && !leaks(samForm) && !JSON.stringify(samForm.rows || []).includes('9,000'), 'a member’s has no line prices, their total or the Value: ' + JSON.stringify(samForm?.rows || null).slice(0, 200));
 
   // 7. The export: a member's own export has no prices; the owner's team export does.
   await sam('PATCH', `/records/${samPlain.id}`, { values: { terms: 'mine' } });
