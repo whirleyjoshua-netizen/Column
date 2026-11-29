@@ -41,7 +41,9 @@ try {
   ok(!st.money.some((x) => x.scope === 'business') && !st.bills.some((x) => x.scope === 'business'), 'Cy (member) sees none of the business’s');
   let r = await ben('POST', '/money', { kind: 'in', amount: '500', day: today, category: 'Sales', note: 'Walk-in', scope: 'business' });
   ok(r.body?.scope === 'business', 'Ben can add the business’s money');
-  ok((await cy('POST', '/money', { kind: 'in', amount: '5', day: today, scope: 'business' })).body?.scope === 'personal', 'Cy can’t: his stays personal');
+  // Cy can't log the business's money himself: it waits for an owner's OK (the owner, 2026-11-29; forms step 4).
+  r = await cy('POST', '/money', { kind: 'in', amount: '5', day: today, scope: 'business' });
+  ok(r.status === 202 && r.body?.pending && !(await ben('GET', '/state')).body.money.some((x) => x.amount === 500), 'Cy can’t: his waits for an OK, and nothing is logged');
   r = await ben('PUT', '/budgets', { scope: 'business', category: 'Fuel', limit: '400' });
   ok(r.status === 200 && (r.body?.scope || r.body?.budget?.scope) === 'business', 'Ben can set a business budget');
   const rent = (await ben('GET', '/state')).body.money.find((x) => x.note === 'Shop rent');

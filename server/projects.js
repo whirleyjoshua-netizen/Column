@@ -458,7 +458,8 @@ export function projectsModule({ quoteFile = null, depositMake = null, depositOf
   // Prices (docs/jobflows/PRICES.md): owners and admins see them, by their role now; members never do, on any path.
   // A price is a price line (items), a Price list's money, or a formula or rollup that reads one (past calc's 8
   // levels it counts as one too). Redaction happens only on what goes out: stored values and calc are untouched.
-  const seesPrices = (wsId, memberId) => ['owner', 'admin'].includes(db.workspaces[wsId]?.members.find((m) => m.id === memberId)?.role) || mayDo(wsId, memberId, 'prices');
+  // Quotes and Invoices need the prices they're made of (a role giving them gives these too).
+  const seesPrices = (wsId, memberId) => ['owner', 'admin'].includes(db.workspaces[wsId]?.members.find((m) => m.id === memberId)?.role) || ['prices', 'quotes', 'invoices'].some((k) => mayDo(wsId, memberId, k));
   const FULL = { prices: true };
   // What a reader may see: prices (owners and admins), and who they are, so linked jobs they can't see stay unnamed.
   const viewOf = (wsId, memberId) => ({ prices: seesPrices(wsId, memberId), memberId });

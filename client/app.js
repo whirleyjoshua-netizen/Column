@@ -602,7 +602,7 @@
       teamSoon();
       renderDay();
     } else if (msg.type === 'invoice') {
-      if (FIN.invoices) { FIN.invoices = null; if (FIN.tab === 'invoices') renderTool(); }
+      if (FIN.invoices) { FIN.invoices = null; if (FIN.tab === 'invoices' || toolOpen === 'invoices') renderTool(); }
       lkForget('invoice', msg.invoice?.id || msg.id);
       invoiceNews(msg.invoice);
     } else if (msg.type === 'invoice:remove') {
@@ -2058,7 +2058,7 @@
   // run by the server as whoever sends it.
   const FM = { list: null };
   const FORM_TYPES = [['text', 'Short answer'], ['long', 'Long answer'], ['number', 'Number'], ['date', 'Date'], ['yesno', 'Yes or no'], ['choice', 'Pick one'], ['member', 'Teammate'], ['job', 'Job'], ['equipment', 'Equipment'], ['place', 'Inventory place'], ['stock', 'Stock item + how many'], ['photo', 'Photos'], ['signature', 'Signature'], ['contact', 'Contact']];
-  const FORM_DOES = [['save', 'Just save the answers'], ['checkout', 'Check out equipment'], ['return', 'Bring equipment back'], ['use', 'Use stock (on a job)'], ['move', 'Move stock'], ['task', 'Make a task']];
+  const FORM_DOES = [['save', 'Just save the answers'], ['checkout', 'Check out equipment'], ['return', 'Bring equipment back'], ['use', 'Use stock (on a job)'], ['move', 'Move stock'], ['request', 'Ask Inventory for stock'], ['money', 'Log company money spent'], ['timeoff', 'Ask for time off'], ['stage', 'Move a job to a stage'], ['task', 'Make a task']];
   // Ready-made starts for a new form; everything in them can be changed.
   const FORM_STARTS = [
     { name: 'Equipment checkout', cmd: 'checkout', icon: '🧰', action: { kind: 'checkout' }, fields: [{ label: 'Equipment', type: 'equipment', required: true }, { label: 'Who’s taking it', type: 'member', hint: 'Leave it empty for yourself' }, { label: 'Job', type: 'job' }, { label: 'Back by', type: 'date' }, { label: 'Condition', type: 'choice', options: ['Good', 'Worn', 'Damaged'] }, { label: 'Note', type: 'long' }] },
@@ -2068,6 +2068,10 @@
     { name: 'Restock the truck', cmd: 'restock', icon: '🚚', action: { kind: 'move' }, fields: [{ label: 'Item', type: 'stock', required: true }, { label: 'From', type: 'place', required: true }, { label: 'To', type: 'place', required: true }] },
     { name: 'Job photos', cmd: 'photos', icon: '📷', action: { kind: 'save' }, fields: [{ label: 'Job', type: 'job', required: true }, { label: 'Photos', type: 'photo', required: true }, { label: 'What they show', type: 'text' }] },
     { name: 'Customer sign-off', cmd: 'signoff', icon: '✍️', action: { kind: 'save' }, fields: [{ label: 'Job', type: 'job', required: true }, { label: 'Customer', type: 'contact' }, { label: 'Work done', type: 'long', required: true }, { label: 'Customer’s signature', type: 'signature', required: true }] },
+    { name: 'Fuel', cmd: 'fuel', icon: '⛽', action: { kind: 'money', category: 'Fuel' }, fields: [{ label: 'Amount', type: 'number', required: true }, { label: 'Job', type: 'job' }, { label: 'Where', type: 'text' }, { label: 'Receipt', type: 'photo' }] },
+    { name: 'Time off', cmd: 'timeoff', icon: '🌴', action: { kind: 'timeoff' }, fields: [{ label: 'First day', type: 'date', required: true }, { label: 'Last day', type: 'date', hint: 'Leave it empty for one day' }, { label: 'Why', type: 'text' }] },
+    { name: 'Job done', cmd: 'jobdone', icon: '✅', action: { kind: 'stage', to: 'Done' }, fields: [{ label: 'Job', type: 'job', required: true }, { label: 'What got done', type: 'long' }, { label: 'Photos', type: 'photo' }] },
+    { name: 'Need parts', cmd: 'needparts', icon: '📦', action: { kind: 'request' }, fields: [{ label: 'Item', type: 'stock', required: true }, { label: 'Another item', type: 'stock' }, { label: 'Job', type: 'job' }, { label: 'Need by', type: 'date' }, { label: 'Note', type: 'text' }] },
     { name: 'Fix request', cmd: 'fixit', icon: '🔧', action: { kind: 'task', text: 'Fix {What needs fixing}' }, fields: [{ label: 'What needs fixing', type: 'text', required: true }, { label: 'Who should fix it', type: 'member' }, { label: 'By', type: 'date' }, { label: 'Job', type: 'job' }] },
   ];
   const formDoes = (f) => (FORM_DOES.find((x) => x[0] === f.action?.kind) || FORM_DOES[0])[1];
@@ -2078,7 +2082,8 @@
     }).catch(() => {});
   }
   // A search box and the matches from the server (jobs the person can see, the team's equipment or places).
-  function formPicker(kind, pre = '') {
+  // preset: { id, label } already picked (a scanned label), kept picked until they search for something else.
+  function formPicker(kind, pre = '', preset = null) {
     const q = h('input', { type: 'search', class: 'fm-q', value: pre, placeholder: { job: 'Search jobs', equipment: 'Search equipment', place: 'Search places', stock: 'Search stock', contact: 'Search contacts' }[kind], 'aria-label': 'Search' });
     const sel = h('select', { class: 'fm-sel' }, h('option', { value: '' }, 'Loading…'));
     let n = 0, t = null;
@@ -2092,6 +2097,7 @@
         const where = (o) => (o.places ? ' · ' + (o.places.length ? o.places.map((y) => `${(+y.n).toLocaleString()} at ${y.name}`).join(', ') : 'none in stock') : '');
         sel.replaceChildren(h('option', { value: '' }, x.options.length ? 'Pick one' : 'Nothing matches'), ...x.options.map((o) => h('option', { value: o.id }, o.label + (o.sub ? ' · ' + o.sub : '') + st(o) + where(o))));
         if (x.options.length && q.value.trim()) sel.value = x.options[0].id; // only what they searched for is picked for them
+        else if (preset) { if (![...sel.options].some((o) => o.value === preset.id)) sel.append(h('option', { value: preset.id }, preset.label)); sel.value = preset.id; }
       } catch (e) { if (my === n) sel.replaceChildren(h('option', { value: '' }, e.message)); }
     };
     q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
@@ -2099,22 +2105,21 @@
     return { el: h('div', { class: 'fm-pick' }, q, sel), value: () => sel.value };
   }
   // Where a form's photos are uploaded: the chat or stack its card goes to (a thread's, for a reply).
-  const formFilesDest = (view) => {
-    const d = destOf(view);
+  const formFilesDest = (d) => {
     if (!d.parentId) return d;
     const par = S.items.find((x) => x.id === d.parentId);
     return { stackId: par?.stackId || null, channelId: par?.channelId || null };
   };
   // An image put up for a form: it waits, out of the feed, until the form is sent (forms.js).
-  async function formUpload(blob, name, view) {
-    const d = formFilesDest(view);
+  async function formUpload(blob, name, where) {
+    const d = formFilesDest(where());
     const qs = new URLSearchParams({ name, type: blob.type || 'image/png', form: '1', ...(d.stackId ? { stackId: d.stackId } : {}), ...(d.channelId ? { channelId: d.channelId } : {}) });
     const it = await put('/api/upload?' + qs, blob, () => {});
     upsert(it);
     return it;
   }
   // Photos: taken or picked, uploaded as they're added, shown small, each can be taken off.
-  function formPhotos(view) {
+  function formPhotos(where) {
     const ids = [], wrap = h('div', { class: 'fm-photos' });
     const input = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden' });
     const add = h('button', { type: 'button', class: 'btn small fm-addph', onclick: () => input.click() }, '📷 Add photos');
@@ -2124,7 +2129,7 @@
       const files = [...input.files].filter((y) => /^image\//.test(y.type)).slice(0, 10 - ids.length);
       input.value = '';
       add.disabled = true; add.textContent = 'Uploading…';
-      try { for (const file of files) { const it = await formUpload(file, file.name || 'Photo.jpg', view); ids.push({ id: it.id, name: it.name, url: URL.createObjectURL(file) }); } }
+      try { for (const file of files) { const it = await formUpload(file, file.name || 'Photo.jpg', where); ids.push({ id: it.id, name: it.name, url: URL.createObjectURL(file) }); } }
       catch (e) { toast(e.message); }
       add.disabled = false; add.textContent = '📷 Add photos';
       draw();
@@ -2133,7 +2138,7 @@
     return { el: wrap, value: () => ids.map((x) => x.id) };
   }
   // A signature, drawn here. Uploaded when the form is sent (again if it's redrawn).
-  function formSignature(view) {
+  function formSignature(where) {
     const sp = signPad();
     let up = null, dirty = true;
     sp.pad.addEventListener('pointerdown', () => (dirty = true));
@@ -2143,13 +2148,19 @@
         if (!sp.inked()) return '';
         if (up && !dirty) return up;
         const blob = await new Promise((r) => sp.pad.toBlob(r, 'image/png'));
-        up = (await formUpload(blob, 'Signature.png', view)).id; dirty = false;
+        up = (await formUpload(blob, 'Signature.png', where)).id; dirty = false;
         return up;
       } };
   }
-  // Filling one in. The words typed after the command go in its first field.
-  function formSendSheet(f, view, typed = '') {
+  // Filling one in. The words typed after the command go in its first field. Opened outside a chat (a scanned label,
+  // view null), it asks which chat to post in; preset[fieldId] is { id, label } already picked.
+  function formSendSheet(f, view, typed = '', preset = {}) {
     const get = {};
+    const chats = (S.workspace.channels || []).filter((c) => !c.archived);
+    const postIn = view ? null : h('select', { class: 'fm-postin' }, h('option', { value: '' }, '#general'), chats.map((c) => h('option', { value: c.id }, '#' + c.name)));
+    const where = () => (view ? destOf(view) : { stackId: null, channelId: postIn.value || null });
+    // Photos go up into the chat picked, so it's fixed once one is added.
+    const filesWhere = () => { if (postIn) postIn.disabled = true; return where(); };
     const rows = f.fields.map((fd, i) => {
       const pre = i === 0 ? typed : '';
       let el, val;
@@ -2164,24 +2175,39 @@
       } else if (fd.type === 'member') {
         el = h('select', {}, h('option', { value: '' }, fd.required ? 'Pick someone' : 'Me'), S.workspace.members.map((m) => h('option', { value: m.id }, m.name)));
         val = () => el.value;
-      } else if (['job', 'equipment', 'place', 'contact'].includes(fd.type)) { const p = formPicker(fd.type, pre); el = p.el; val = p.value; }
+      } else if (['job', 'equipment', 'place', 'contact'].includes(fd.type)) { const p = formPicker(fd.type, pre, preset[fd.id]); el = p.el; val = p.value; }
       else if (fd.type === 'stock') {
-        const p = formPicker('stock', pre), n = h('input', { inputmode: 'decimal', class: 'fm-qty', placeholder: 'How many', 'aria-label': 'How many' });
+        const p = formPicker('stock', pre, preset[fd.id]), n = h('input', { inputmode: 'decimal', class: 'fm-qty', placeholder: 'How many', 'aria-label': 'How many' });
         el = h('div', { class: 'fm-stock' }, p.el, n);
         val = () => (p.value() ? { itemId: p.value(), qty: n.value.trim() } : '');
-      } else if (fd.type === 'photo') { const p = formPhotos(view); el = p.el; val = p.value; }
-      else if (fd.type === 'signature') { const p = formSignature(view); el = p.el; val = p.value; }
+      } else if (fd.type === 'photo') { const p = formPhotos(filesWhere); el = p.el; val = p.value; }
+      else if (fd.type === 'signature') { const p = formSignature(filesWhere); el = p.el; val = p.value; }
       else { el = h('input', { value: pre }); val = () => el.value; }
       get[fd.id] = val;
       // Fields with buttons in them aren't labels: a click anywhere in a label would press its first button.
       return h(['photo', 'signature', 'stock'].includes(fd.type) ? 'div' : 'label', { class: 'fm-field', 'data-type': fd.type }, fd.label + (fd.required ? ' *' : ''), el, fd.hint ? h('small', { class: 'hint' }, fd.hint) : null);
     });
     const does = f.action?.kind && f.action.kind !== 'save' ? h('p', { class: 'day-hint fm-does' }, `Sending it will: ${formDoes(f).toLowerCase()}.`) : null;
-    sheet(`${f.icon} ${f.name}`, [h('div', { class: 'fm-send' }, does, ...rows)], async () => {
+    sheet(`${f.icon} ${f.name}`, [h('div', { class: 'fm-send' }, does, postIn ? h('label', { class: 'fm-field' }, 'Post it in', postIn) : null, ...rows)], async () => {
       const answers = {};
       for (const [k, v] of Object.entries(get)) answers[k] = await v();
-      await api('POST', `/forms/${f.id}/send`, { answers, ...destOf(view) });
+      await api('POST', `/forms/${f.id}/send`, { answers, ...where() });
+      if (!view) toast(`Sent in ${postIn.selectedOptions[0].textContent}`);
     }, 'Send');
+  }
+  // A scanned label's forms (docs/forms/PLAN.md, step 3): the team's forms with a field for this kind of thing, with
+  // it already picked. Equipment: a checkout form only while it's in, a return form only while it's out.
+  function formsForScan(kind, status) {
+    if (!FM.list) { loadForms(); return []; }
+    return FM.list.filter((f) => (f.who !== 'admins' || amAdmin()) && f.fields.some((fd) => fd.type === kind)
+      && !(kind === 'equipment' && ((f.action?.kind === 'checkout' && status !== 'available') || (f.action?.kind === 'return' && status !== 'out'))));
+  }
+  function formScanRow(kind, x, status) {
+    const list = formsForScan(kind, status);
+    if (!list.length) return null;
+    const open = (f) => { const fd = f.fields.find((y) => y.type === kind); closeSheet(); formSendSheet(f, null, '', { [fd.id]: { id: x.id, label: x.name } }); };
+    return h('div', { class: 'fm-scan' }, h('small', { class: 'hint' }, 'Your team’s forms'),
+      h('div', { class: 'btns' }, list.map((f, i) => h('button', { class: 'btn small fm-scan-btn' + (i === 0 ? ' primary-btn' : ''), 'data-form': f.id, onclick: () => open(f) }, `${f.icon} ${f.name}`))));
   }
   // The card a sent form is, in the chat.
   function formCardEl(it) {
@@ -2240,11 +2266,17 @@
     const does = h('select', { class: 'fm-does-sel' }, FORM_DOES.map(([k, l]) => h('option', { value: k, selected: k === (src.action?.kind || 'save') }, l)));
     const ttext = h('input', { value: src.action?.text || '', placeholder: 'Fix {What needs fixing}', class: 'fm-ttext' });
     const tlab = h('label', { class: 'fm-tlab' }, 'The task says', ttext, h('small', { class: 'hint' }, 'Put a field’s name in { } for its answer. A Teammate field says who it’s for and a Date field when it’s due.'));
+    const mcat = h('input', { value: src.action?.category || '', placeholder: 'Fuel', class: 'fm-mcat' });
+    const mlab = h('label', { class: 'fm-mlab' }, 'Category in Finance', mcat);
+    const sto = h('input', { value: src.action?.to || '', placeholder: 'Done', class: 'fm-sto' });
+    const slab = h('label', { class: 'fm-slab' }, 'Move it to the stage', sto, h('small', { class: 'hint' }, 'The stage’s name on the job’s board (like Done or Invoiced).'));
     const doesHint = h('small', { class: 'hint fm-does-hint' });
     const list = h('div', { class: 'fm-fields' });
     const syncDoes = () => {
       tlab.classList.toggle('hidden', does.value !== 'task');
-      doesHint.textContent = { use: 'Needs a Stock field and a Place field for where it came from. A Job field says which job it was used on.', move: 'Needs a Stock field and two Place fields: where from, then where to.', checkout: 'Needs an Equipment field. A Teammate field says who’s taking it (else whoever sends it), a Job field what it’s for.', return: 'Needs an Equipment field and a Place field for where it goes.', task: '', save: 'The answers are kept on the card in the chat, and in Answers.' }[does.value];
+      mlab.classList.toggle('hidden', does.value !== 'money');
+      slab.classList.toggle('hidden', does.value !== 'stage');
+      doesHint.textContent = { money: 'Needs a Number field for how much. A Job field puts it on that job, a Date field is the day (else today). From anyone but owners and admins, it waits for an OK.', timeoff: 'Needs a Date field for the first day; a second Date field is the last. It waits for an owner’s or admin’s OK, then goes on their availability.', stage: 'Needs a Job field. Moves that job to the stage named below, as moving it on the board does.', request: 'Needs a Stock field (more than one asks for each). A Job field and a Date field say what it’s for and when it’s needed. The office decides it in Inventory → Requests.', use: 'Needs a Stock field and a Place field for where it came from. A Job field says which job it was used on.', move: 'Needs a Stock field and two Place fields: where from, then where to.', checkout: 'Needs an Equipment field. A Teammate field says who’s taking it (else whoever sends it), a Job field what it’s for.', return: 'Needs an Equipment field and a Place field for where it goes.', task: '', save: 'The answers are kept on the card in the chat, and in Answers.' }[does.value];
     };
     does.addEventListener('change', syncDoes);
     const draw = () => {
@@ -2268,9 +2300,9 @@
     sheet(f ? `Edit ${f.name}` : 'New form', [h('div', { class: 'fm-edit' },
       h('div', { class: 'row2' }, h('label', {}, 'Name', name), h('label', {}, 'Icon', icon)),
       h('label', {}, 'Command', h('span', { class: 'fm-cmdwrap' }, '/', cmd), h('small', { class: 'hint' }, 'What people type in chat. Letters and digits.')),
-      h('div', { class: 'row2' }, h('label', {}, 'Who can send it', who), h('label', {}, 'Sending it will', does)), doesHint, tlab,
+      h('div', { class: 'row2' }, h('label', {}, 'Who can send it', who), h('label', {}, 'Sending it will', does)), doesHint, tlab, mlab, slab,
       h('h4', {}, 'Fields'), list, del)], async () => {
-      const body = { name: name.value, cmd: cmd.value, icon: icon.value, who: who.value, action: { kind: does.value, ...(does.value === 'task' ? { text: ttext.value } : {}) }, fields: D.fields };
+      const body = { name: name.value, cmd: cmd.value, icon: icon.value, who: who.value, action: { kind: does.value, ...(does.value === 'task' ? { text: ttext.value } : {}), ...(does.value === 'money' ? { category: mcat.value } : {}), ...(does.value === 'stage' ? { to: sto.value } : {}) }, fields: D.fields };
       await api(f ? 'PATCH' : 'POST', f ? '/forms/' + f.id : '/forms', body);
       await loadForms();
       if (!$('#settings').classList.contains('hidden')) renderSettings();
@@ -3590,7 +3622,8 @@
   // tools"): the sidebar's Chat is the page, Tools → Chat the split.
   const MAIN_TABS = ['chat', 'agents', 'work', 'apps'];
   // Tasks (the owner, 2026-11-15): what was Day is Workspace's first tab, and Workspace always opens on it.
-  const WORK_TABS = ['day', 'contacts', 'jobs', 'projects', 'camps', 'docs', 'automations', 'tools'];
+  // Quotes, Invoices and Budgets are tabs of their own (the owner, 2026-11-29), each for whoever a role gives it.
+  const WORK_TABS = ['day', 'contacts', 'jobs', 'projects', 'quotes', 'invoices', 'budgets', 'camps', 'docs', 'automations', 'tools'];
   // What Workspace → Tools lists. Stacks is a view (S.tab 'column'); the rest open in #tool. While one is open, Tools stays lit.
   const TOOL_PAGE = ['chat', 'column', 'whiteboard', 'templates', 'inventory', 'bills', 'analytics', 'email', 'meetings', 'map', 'vault'];
   const BAR_ITEMS = {
@@ -3608,6 +3641,10 @@
     projects: { label: 'Boards', ok: () => toolOn('projects') && memberMay('projects'), open: () => showProjects() },
     // Jobs (the owner, 2026-11-24): every job and the job flows they run on, a tab of its own beside Boards.
     jobs: { label: 'Jobs', ok: () => toolOn('projects') && memberMay('projects'), open: () => { if (JB.jobs) jbLoad(true); openTool('jobs'); } }, // shown at once, refreshed behind
+    // The money pages (the owner, 2026-11-29): "admin should be able to decide per role what financial tool … a member sees".
+    quotes: { label: 'Quotes', ok: () => toolOn('projects') && canFin('quotes') },
+    invoices: { label: 'Invoices', ok: () => canFin('invoices') },
+    budgets: { label: 'Budgets', ok: () => toolOn('bills') && canFin('budgets') },
     // Automations (the owner, 2026-11-14): something you build and watch, so it's in Workspace, not Settings. Owners and admins.
     automations: { label: 'Automations', ok: () => amAdmin() },
     // Tools (the owner, 2026-11-16): at the far right of the strip; it opens the split on the right, beside the page.
@@ -5474,6 +5511,9 @@
 
   // What a role can turn on or off for its members (server: ROLE_KEYS). Prices and Every job only a role gives.
   const ROLE_ACCESS = [
+    ['quotes', 'Quotes', 'The team’s quotes: make, send and follow them (with the prices they need)'],
+    ['invoices', 'Invoices', 'The team’s invoices: make, send and take payments (with the prices they need)'],
+    ['budgets', 'Budgets', 'The business’s budgets: see and set them'],
     ['prices', 'Prices and job money', 'Price list prices and price lines on jobs and quotes, and sending quotes'],
     ['allJobs', 'Every job', 'See and change all the team’s jobs, not only their own (for a dispatcher or office)'],
     ['contacts', 'Contacts', 'See, add and pick customers'],
@@ -13605,7 +13645,7 @@
 
   // ---------- Contacts: the team's people (owners only) ----------
   // Typed in, imported from a spreadsheet, or filled by PSS. Tick people to email them; tap one to change it.
-  const CT = { q: '', stage: '', group: store.get('ctGroup', ''), picked: new Set(), sort: store.get('ctSort', null) };
+  const CT = { q: '', stage: '', source: '', kind: store.get('ctKind', 'all'), group: store.get('ctGroup', ''), picked: new Set(), sort: store.get('ctSort', null) };
   // Contacts come with the team's groups (vendors, inspectors, a lawyer…); keep both.
   const ctLoaded = (r) => { if (r?.groups) S.cgroups = r.groups; return r?.contacts; };
   const cgroups = () => S.cgroups || [];
@@ -13628,10 +13668,73 @@
     const twoFromOne = (g) => ['pss', 'google'].some((src) => new Set(g.filter((x) => x.ext?.[src]).map((x) => x.ext[src])).size > 1);
     return groups.map((g) => [...g].map((id) => seen.get(id)).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))).filter((g) => g.length > 1 && !twoFromOne(g));
   }
+  // Clients and leads (the owner, 2026-11-29: Jobs → Clients "merged with contacts … neatly and simply"). A client
+  // has a job (from /jobs/clients, with their jobs and, for owners and admins, what they owe) or is marked Client; a
+  // lead has a stage and isn't a client or lost.
+  const CTC = { at: 0, busy: false, map: null };
+  function ctClientsLoad() {
+    if (!toolOn('projects') || CTC.busy || Date.now() - CTC.at < 30_000) return;
+    CTC.busy = true;
+    api('GET', '/jobs/clients').then((y) => { CTC.map = new Map((y.clients || []).map((c) => [c.id, c])); CTC.at = Date.now(); })
+      .catch(() => { CTC.map = CTC.map || new Map(); CTC.at = Date.now(); })
+      .finally(() => { CTC.busy = false; if (toolOpen === 'contacts') renderTool(); });
+  }
+  const CLIENT_RE = /^(client|customer|won)$/i;
+  const ctIsClient = (x) => !!(CTC.map?.get(x.id)?.jobs) || CLIENT_RE.test(x.stage || '');
+  // On a row: a client's jobs (and, for owners and admins, open quotes and what they owe); a lead's Make client.
+  function ctRowExtra(x) {
+    const c = CTC.map?.get(x.id);
+    const info = c?.jobs ? h('small', { class: 'ct-client-info' }, [plural(c.jobs, 'job') + (c.open ? ` · ${c.open} open` : ''), c.quotes ? plural(c.quotes, 'open quote') : null, c.invoices ? `${money2(c.balance)} owed` : null].filter(Boolean).join(' · ')) : null;
+    const make = ctIsLead(x) ? h('button', { type: 'button', class: 'btn small ct-make-client', title: 'They’re a client now', onclick: () => ctMakeClient(x) }, 'Make client') : null;
+    return [info, make].filter(Boolean);
+  }
+  const ctIsLead = (x) => !ctIsClient(x) && !!x.stage && !/^(lost|dead|closed|junk|spam)/i.test(x.stage);
+  const CT_KINDS = [['all', 'All'], ['clients', 'Clients'], ['leads', 'Leads']];
+  const ctKindOk = (k, x) => k === 'clients' ? ctIsClient(x) : k === 'leads' ? ctIsLead(x) : true;
+  async function ctMakeClient(x) {
+    try { const y = await api('PATCH', '/contacts/' + x.id, { stage: 'Client' }); const c = y.contact || y; S.contacts = (S.contacts || []).map((z) => (z.id === x.id ? { ...z, ...c } : z)); toast(`${contactName(x)} is a client`); renderTool(); } catch (e) { toast(e.message); }
+  }
+  // Import: a spreadsheet, or phone contacts (picked on Android; a contact card file shared from an iPhone).
+  function ctImportSheet() {
+    sheet('Import contacts', [h('div', { class: 'new-list' },
+      h('button', { type: 'button', class: 'more-row', 'data-imp': 'sheet', onclick: () => { closeSheet(); setTimeout(pickContactsFile, 30); } }, h('span', { class: 'app-ic' }, '📄'), h('span', { class: 'more-l' }, 'A spreadsheet (CSV)')),
+      h('button', { type: 'button', class: 'more-row', 'data-imp': 'phone', onclick: () => { closeSheet(); setTimeout(ctFromPhone, 30); } }, h('span', { class: 'app-ic' }, '📱'), h('span', { class: 'more-l' }, 'Phone contacts')),
+      S.gc?.configured && !S.gc?.connected ? h('button', { type: 'button', class: 'more-row', 'data-imp': 'google', onclick: () => { closeSheet(); connectGc(); } }, h('span', { class: 'app-ic' }, '👥'), h('span', { class: 'more-l' }, 'Google Contacts')) : null)]);
+  }
+  async function ctFromPhone() {
+    if ('contacts' in navigator && 'ContactsManager' in window) {
+      try {
+        const got = await navigator.contacts.select(['name', 'email', 'tel'], { multiple: true });
+        if (!got?.length) return;
+        return importSheet([['Name', 'Phone', 'Email'], ...got.map((c) => [c.name?.[0] || '', c.tel?.[0] || '', c.email?.[0] || ''])], 'your phone', 'Phone');
+      } catch (e) { return toast(e.message); }
+    }
+    sheet('Phone contacts', [
+      h('p', {}, 'On an iPhone: open Contacts, tap Lists (top left), press and hold a list (or All Contacts), tap Export, and save the file to Files. On a Mac: select people in Contacts and choose File → Export → Export vCard.'),
+      h('p', { class: 'hint' }, 'Then pick that contact card file (.vcf) here.'),
+      h('button', { type: 'button', class: 'btn primary-btn', 'data-imp': 'vcf', onclick: () => ctPickVcf() }, 'Choose a contact card file'),
+    ]);
+  }
+  function ctPickVcf() {
+    $('#contactsFile')?.remove();
+    const input = h('input', { type: 'file', id: 'contactsFile', class: 'hidden', accept: '.vcf,text/vcard,text/x-vcard' });
+    document.body.append(input);
+    input.addEventListener('change', async () => {
+      const file = input.files[0];
+      input.remove();
+      if (!file) return;
+      if (file.size > 20_000_000) return toast('That file is too big.');
+      const t = readVcf(await file.text());
+      if (!t) return toast('Couldn’t find anyone in that file.');
+      importSheet([t.columns, ...t.rows.map((r) => r.cells)], file.name, 'Phone');
+    });
+    input.click();
+  }
   function contactsTool() {
     const all = [...(S.contacts || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    ctClientsLoad();
     const add = h('button', { class: 'btn small', onclick: () => contactSheet() }, '+ Add');
-    const imp = h('button', { class: 'btn small', onclick: pickContactsFile }, 'Import');
+    const imp = h('button', { class: 'btn small ct-import', onclick: ctImportSheet }, 'Import');
     const dupes = contactDupes(all);
     const tools = h('div', { class: 'contacts-tools' }, add, imp,
       dupes.length ? h('button', { class: 'btn small', onclick: () => dupesSheet(dupes) }, `Duplicates · ${dupes.length}`) : null,
@@ -13639,6 +13742,14 @@
       S.gc?.connected ? h('small', { class: 'day-hint' }, `Google Contacts (${S.gc.account}) keeps its people current here.`) : S.gc?.configured ? h('button', { class: 'btn small', onclick: connectGc }, 'Connect Google Contacts') : null);
     if (!all.length) return [tools, h('p', { class: 'day-hint' }, 'Nobody here yet. Add people one at a time, import a spreadsheet (CSV), connect Google Contacts, or connect PSS admin in Settings to bring in your website’s leads.')];
     const q = h('input', { type: 'search', value: CT.q, placeholder: 'Search name, company, phone, email, city', 'aria-label': 'Search contacts' });
+    const kind = CT_KINDS.some(([k]) => k === CT.kind) ? CT.kind : 'all';
+    const inKind = all.filter((x) => ctKindOk(kind, x));
+    const kinds = h('div', { class: 'seg ct-kinds', role: 'tablist', 'aria-label': 'Who' }, CT_KINDS.map(([k, l]) => h('button', { type: 'button', role: 'tab', 'data-kind': k, 'aria-selected': String(kind === k), class: kind === k ? 'on' : null,
+      onclick: () => { CT.kind = k; CT.source = ''; CT.picked.clear(); store.set('ctKind', k); renderTool(); } }, l, ' ', h('small', {}, String(all.filter((x) => ctKindOk(k, x)).length)))));
+    const srcs = [...new Map(inKind.filter((x) => x.source).map((x) => [x.source, inKind.filter((y) => y.source === x.source).length])).entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: 'base' }));
+    if (CT.source && !srcs.some(([v]) => v === CT.source)) CT.source = '';
+    const source = srcs.length ? h('select', { class: 'ct-source', 'aria-label': 'Where they came from' }, h('option', { value: '' }, 'All sources'), srcs.map(([v, n]) => h('option', { value: v, selected: CT.source === v }, `${v} · ${n}`))) : null;
+    const clientsMap = kind === 'clients' && toolOn('projects') ? h('button', { class: 'btn small', 'data-act': 'clients-map', onclick: () => { MP.mode = 'jobs'; openMap(); } }, '🗺 On the map') : null;
     const stages = stagesIn(all.filter((x) => x.stage));
     const stage = stages.length ? h('select', { 'aria-label': 'Stage' }, h('option', { value: '' }, 'All stages'), stages.map((v) => h('option', { value: v, selected: CT.stage === v }, `${stageLabel(v)} · ${all.filter((x) => x.stage === v).length}`))) : null;
     const count = h('p', { class: 'day-hint' });
@@ -13661,9 +13772,10 @@
     const show = () => {
       CT.q = q.value;
       CT.stage = stage?.value || '';
+      CT.source = source?.value || '';
       const n = q.value.trim().toLowerCase();
       const inGroup = (x) => !CT.group || (CT.group === 'none' ? !(x.groups || []).length : (x.groups || []).includes(CT.group));
-      const hits = all.filter((x) => inGroup(x) && (!CT.stage || x.stage === CT.stage) && (!n || [x.name, x.company, x.phone, x.email, x.city, x.address, ...(x.tags || []), ...(x.groups || []).map((id) => cgroupById(id)?.name)].some((v) => (v || '').toLowerCase().includes(n))));
+      const hits = inKind.filter((x) => inGroup(x) && (!CT.source || x.source === CT.source) && (!CT.stage || x.stage === CT.stage) && (!n || [x.name, x.company, x.phone, x.email, x.city, x.address, ...(x.tags || []), ...(x.groups || []).map((id) => cgroupById(id)?.name)].some((v) => (v || '').toLowerCase().includes(n))));
       count.textContent = hits.length === all.length ? plural(all.length, 'contact') : `${hits.length.toLocaleString()} of ${all.length.toLocaleString()}`;
       // Full size: a table, sortable by any column (this device remembers). Narrow: one card per person.
       const wide = document.body.classList.contains('wide');
@@ -13680,7 +13792,7 @@
           vaultLinked('contact', x.id) || vaultLinked('contact', x.pss) ? h('button', { class: 'link vault-tag', title: 'In your vault', onclick: () => openVaultFor('contact', vaultLinked('contact', x.id) ? x.id : x.pss) }, '🔒') : null];
         if (wide) return h('div', { class: 'contact contact-row ct-tr' }, cb,
           h('div', { class: 'ct-td ct-name' }, h('button', { class: 'link contact-name', title: 'Open', onclick: () => contactSheet(x) }, h('b', {}, contactName(x))), ...badges.filter(Boolean),
-            ctGroupChips(x), (x.tags || []).length ? h('small', {}, (x.tags || []).map((t) => '#' + t).join(' ')) : null),
+            ctGroupChips(x), (x.tags || []).length ? h('small', {}, (x.tags || []).map((t) => '#' + t).join(' ')) : null, ...ctRowExtra(x)),
           h('div', { class: 'ct-td' }, COLS[1][2](x)),
           h('div', { class: 'ct-td' }, x.stage ? h('span', { class: 'lead-stage' }, stageLabel(x.stage)) : ''),
           h('div', { class: 'ct-td' }, x.phone ? h('a', { href: 'tel:' + x.phone.replace(/[^\d+]/g, '') }, x.phone) : ''),
@@ -13697,14 +13809,15 @@
             h('small', {}, [x.name && x.company, x.address, x.city, x.source, x.assignedTo ? '→ ' + x.assignedTo : '', ...(x.tags || []).map((t) => '#' + t)].filter(Boolean).join(' · ')),
             h('small', { class: 'contact-reach' },
               x.phone ? h('a', { href: 'tel:' + x.phone.replace(/[^\d+]/g, '') }, x.phone) : null,
-              x.email ? (x.dne ? h('s', {}, x.email) : h('a', { href: 'mailto:' + x.email }, x.email)) : null)));
+              x.email ? (x.dne ? h('s', {}, x.email) : h('a', { href: 'mailto:' + x.email }, x.email)) : null), ...ctRowExtra(x)));
       }), ...(hits.length > (wide ? 500 : 150) ? [h('p', { class: 'day-hint' }, `Showing ${wide ? 500 : 'the newest 150'}. Search to narrow it down.`)] : []));
       act();
     };
     q.addEventListener('input', show);
     stage?.addEventListener('change', show);
+    source?.addEventListener('change', show);
     show();
-    const main = [tools, h('div', { class: 'contacts-bar' }, q, stage), count, box, bar];
+    const main = [tools, h('div', { class: 'ct-kinds-row' }, kinds, clientsMap), h('div', { class: 'contacts-bar' }, ...[q, source, stage].filter(Boolean)), count, box, bar];
     return document.body.classList.contains('wide') ? [h('div', { class: 'ct-layout' }, ctGroupsRail(all, false), h('div', { class: 'ct-main' }, ...main))] : [ctGroupsRail(all, true), ...main];
   }
   // ----- contact groups: vendors, inspectors, a lawyer, partners, mentors… (2026-11-19) -----
@@ -13888,7 +14001,7 @@
     ['company', 'Company', /company|business|organi[sz]ation|account/i], ['email', 'Email', /e-?mail/i], ['phone', 'Phone', /phone|mobile|cell|tel/i],
     ['address', 'Address', /address|street/i], ['city', 'City', /city|town/i], ['groups', 'Groups', /groups?|categor(y|ies)|labels?|type of contact|relationship/i], ['tags', 'Tags', /tags?/i], ['note', 'Note', /notes?|comments?|description/i], ['source', 'Source', /source|lead source|origin/i],
   ];
-  function importSheet(raw, name) {
+  function importSheet(raw, name, source = 'Import') {
     const head = raw[0], body = raw.slice(1);
     const cols = head.map((c, i) => h('option', { value: i }, c || `Column ${i + 1}`));
     const used = new Set();
@@ -13918,7 +14031,7 @@
     ], async () => {
       const rows = read();
       if (!rows.length) throw new Error('Pick the columns with names, emails or phone numbers.');
-      const r = await api('POST', '/contacts/import', { rows, tags: tag.value.split(',').map((t) => t.trim()).filter(Boolean), source: 'Import' });
+      const r = await api('POST', '/contacts/import', { rows, tags: tag.value.split(',').map((t) => t.trim()).filter(Boolean), source });
       S.contacts = ctLoaded(await api('GET', '/contacts'));
       renderTool();
       toast([r.added && `${r.added.toLocaleString()} added`, r.updated && `${r.updated.toLocaleString()} filled in`, r.skipped && `${r.skipped.toLocaleString()} already here`].filter(Boolean).join(' · ') || 'Nothing new');
@@ -14965,7 +15078,7 @@
   }
 
   // ---------- tools: small apps that open in a drawer, so the tabs stay as they are ----------
-  const TOOLS = { agents: { name: 'Your team', render: agentsTool }, hq: { name: 'Company HQ', render: hqTool }, sidekick: { name: 'Sidekick', render: sidekickTool }, docs: { name: 'Folders & Docs', render: docsTool }, bills: { name: 'Finance', render: financeTool }, contacts: { name: 'Contacts', render: contactsTool }, email: { name: 'Email', render: emailTool }, meetings: { name: 'Meeting notes', render: meetingsTool }, planner: { name: 'Planner', render: plannerTool }, folders: { name: 'Folders & Docs', render: foldersTool }, map: { name: 'Map', render: mapTool }, signs: { name: 'Signatures', render: signsTool }, cards: { name: 'Business card', render: cardTool }, templates: { name: 'Templates', render: () => templatesTool() }, inventory: { name: 'Inventory', render: () => inventoryTool() }, automations: { name: 'Automations', render: () => automationsTool() }, jobs: { name: 'Jobs', render: () => jobsTool() }, column: { name: 'Stacks', render: () => [stacksInSplit()] }, chat: { name: 'Chat', render: () => [chatInSplit()] }, tools: { name: 'Tools', render: toolsPage }, vault: { name: 'Vault', render: vaultTool }, news: { name: 'News', render: () => NEWS.render() } };
+  const TOOLS = { agents: { name: 'Your team', render: agentsTool }, hq: { name: 'Company HQ', render: hqTool }, sidekick: { name: 'Sidekick', render: sidekickTool }, docs: { name: 'Folders & Docs', render: docsTool }, bills: { name: 'Finance', render: financeTool }, contacts: { name: 'Contacts', render: contactsTool }, email: { name: 'Email', render: emailTool }, meetings: { name: 'Meeting notes', render: meetingsTool }, planner: { name: 'Planner', render: plannerTool }, folders: { name: 'Folders & Docs', render: foldersTool }, map: { name: 'Map', render: mapTool }, signs: { name: 'Signatures', render: signsTool }, cards: { name: 'Business card', render: cardTool }, templates: { name: 'Templates', render: () => templatesTool() }, inventory: { name: 'Inventory', render: () => inventoryTool() }, automations: { name: 'Automations', render: () => automationsTool() }, jobs: { name: 'Jobs', render: () => jobsTool() }, quotes: { name: 'Quotes', render: () => quotesPage() }, invoices: { name: 'Invoices', render: () => invoicesPage() }, budgets: { name: 'Budgets', render: () => budgetsPage() }, column: { name: 'Stacks', render: () => [stacksInSplit()] }, chat: { name: 'Chat', render: () => [chatInSplit()] }, tools: { name: 'Tools', render: toolsPage }, vault: { name: 'Vault', render: vaultTool }, news: { name: 'News', render: () => NEWS.render() } };
   let toolOpen = null;
   // The split (the owner, 2026-11-16): Tools, and every tool in it or in Settings → Business, opens in a panel on the
   // right of whatever page is showing, wherever it's opened from (a link, Home, Sidekick, Settings), with a button to
@@ -15222,6 +15335,7 @@
     const x = got.item, admin = INVS.data?.canManage;
     const places = INVS.data.places;
     if (x.track === 'units') return invUnitsSheet(x, got, admin);
+    if (!FM.list) await loadForms();
     const act = (kind, p) => h('button', { class: 'btn small inv-act', 'data-act': kind, onclick: () => invMoveSheet(x, kind, p?.id) }, { use: 'Use', move: 'Move', count: 'Count', return: 'Bring back', receive: 'Receive' }[kind]);
     const rows = places.filter((p) => (x.stock[p.id] || 0) > 0 || admin).map((p) => h('div', { class: 'inv-at', 'data-place': p.id },
       h('span', {}, h('b', {}, p.name), h('small', {}, `${invQty(x.stock[p.id] || 0)} ${x.unit}`)),
@@ -15231,6 +15345,7 @@
       h('div', { class: 'inv-sum' }, h('div', { class: 'inv-stat' + (x.low ? ' inv-warn' : '') }, h('b', {}, `${invQty(x.onHand)} ${x.unit}`), h('small', {}, x.low ? `On hand · low (reorder at ${invQty(x.reorderAt)})` : x.reorderAt != null ? `On hand · reorder at ${invQty(x.reorderAt)}` : 'On hand')),
         admin && x.cost != null ? h('div', { class: 'inv-stat' }, h('b', {}, invMoney(x.value)), h('small', {}, `Value · ${invMoney(x.cost)} each`)) : null,
         admin && x.price != null ? h('div', { class: 'inv-stat' }, h('b', {}, invMoney(x.price)), h('small', {}, 'Price')) : null),
+      formScanRow('stock', x),
       h('div', { class: 'inv-ats' }, rows.length ? rows : h('p', { class: 'day-hint' }, 'None on hand.')),
       h('div', { class: 'btns inv-item-acts' }, admin ? act('receive') : null, act('return'), h('button', { class: 'btn small inv-item-ask', onclick: () => invRequestSheet(x) }, 'Request some'), h('button', { class: 'btn small inv-item-label', onclick: () => invPrintFor({ items: [x.id] }) }, 'Print QR label'), admin ? h('button', { class: 'btn small', onclick: () => invItemForm(x) }, 'Edit details') : null),
       x.notes ? h('p', { class: 'inv-notes' }, x.notes) : null,
@@ -15586,6 +15701,7 @@
     try { got = await api('GET', '/inventory/units/' + id); } catch (e) { return toast(e.message); }
     const u = got.unit, x = got.item, admin = INVS.data?.canManage;
     if (!INVS.data) await loadInventory();
+    if (!FM.list) await loadForms();
     const act = async (body, done) => { try { await api('POST', `/inventory/units/${u.id}/act`, body); toast(done); await loadInventory(); invUnitSheet(u.id); } catch (e) { toast(e.message); } };
     const btn = (label, cls, run) => h('button', { class: 'btn small ' + cls, onclick: run }, label);
     const here = async () => { toast('Finding where you are…'); try { const at = await whereAmI(); act({ act: 'here', ...at }, 'Noted where it is'); } catch (e) { toast(e.message); } };
@@ -15605,6 +15721,7 @@
       h('p', { class: 'day-hint' }, [x.name, u.serial && 'Serial ' + u.serial].filter(Boolean).join(' · ')),
       h('p', {}, h('span', { class: 'inv-status c-' + INV_STATUS[u.status][1] }, INV_STATUS[u.status][0]), ' ', invUnitWhere(u)),
       u.location ? h('p', { class: 'day-hint' }, `Last seen ${u.location.address || `${u.location.lat}, ${u.location.lng}`} · ${ago(u.location.at)}`, ' ', h('a', { href: `https://www.openstreetmap.org/?mlat=${u.location.lat}&mlon=${u.location.lng}#map=17/${u.location.lat}/${u.location.lng}`, target: '_blank', rel: 'noopener' }, 'Map')) : null,
+      formScanRow('equipment', u, u.status),
       h('div', { class: 'btns inv-u-acts' }, acts.filter(Boolean)),
       u.hasCombo ? h('p', { class: 'inv-combo-row' }, 'Lock combo: ', comboBox, h('button', { class: 'linkish inv-u-reveal', onclick: reveal }, 'Show'), h('small', { class: 'muted' }, ' (every look is logged)')) : null,
       u.notes ? h('p', { class: 'inv-notes' }, u.notes) : null,
@@ -15734,6 +15851,7 @@
         h('button', { class: 'btn small', onclick: () => invItemSheet(x.id) }, 'Open')));
     sheet(`${INV_KIND[p.kind]?.[0] || '📦'} ${p.name}`, [
       h('p', { class: 'day-hint' }, [INV_KIND[p.kind]?.[1], who ? who.name + '’s' : '', p.address].filter(Boolean).join(' · ') || 'A place'),
+      formScanRow('place', p),
       h('div', { class: 'inv-ats inv-here' }, here.length ? here.map(row) : h('p', { class: 'day-hint' }, 'Nothing here yet.')),
       h('div', { class: 'btns inv-place-acts' },
         admin ? h('button', { class: 'btn small inv-p-receive', onclick: () => invMoveSheet(null, 'receive', p.id) }, 'Receive here') : null,
@@ -18843,7 +18961,7 @@
       const u = await api('POST', `/inventory/scan/${encodeURIComponent(tag)}`).catch(() => null);
       if (u) {
         openTool('inventory');
-        await loadInventory();
+        await Promise.all([loadInventory(), FM.list ? null : loadForms()]);
         return u.kind === 'place' ? invPlaceView(u.placeId) : u.kind === 'item' ? invItemSheet(u.itemId) : invUnitSheet(u.unitId);
       }
     }
@@ -19951,18 +20069,19 @@
   // refuses the rest anyway.
   const jbTabs = () => {
     const admin = amAdmin();
-    return [['overview', 'Overview'], ...(admin || memberMay('contacts') ? [['clients', 'Clients']] : []), ['schedule', 'Schedule'], ['jobs', 'Jobs'],
-      ...(admin ? [['quotes', 'Quotes'], ['invoices', 'Invoices'], ['items', 'Items'], ['flows', 'Job Flows']] : [])];
+    return [['overview', 'Overview'], ['jobs', 'Jobs'],
+      // Quotes and Invoices are Workspace tabs of their own now (the owner, 2026-11-29), not Jobs' sub-tabs.
+      ...(admin ? [['items', 'Items'], ['flows', 'Job Flows']] : [])];
   };
   function jobsTool() {
     if (!JB.jobs || !JB.flows) { jbLoad(); return [h('p', { class: 'day-hint' }, 'Loading…')]; }
     const admin = amAdmin();
     if (JB.edit && admin) return jbBuilder();
     const list = jbTabs();
-    const tab = JB.tab !== 'schedule' && list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
-    const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { if (k === 'schedule') return jbToCrew(); JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
+    const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
+    const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
     // Quotes and Invoices are Finance's lists, here too (PHASE2.md §5); Items is the business's price list.
-    const body = tab === 'overview' ? jbOverview() : tab === 'clients' ? jbClientsTab() : tab === 'schedule' ? jbScheduleTab() : tab === 'flows' ? jbFlowsList() : tab === 'quotes' ? finQuotesTab() : tab === 'invoices' ? finInvoicesTab() : tab === 'items' ? jbItemsTab() : jbJobsList();
+    const body = tab === 'overview' ? jbOverview() : tab === 'flows' ? jbFlowsList() : tab === 'items' ? jbItemsTab() : jbJobsList();
     return [tabs, ...body].filter(Boolean);
   }
 
@@ -20021,40 +20140,11 @@
   }
 
   // Clients (PHASE5.md §2): everyone you work for, the same records as Contacts.
-  function jbClientsTab() {
-    if (!JB.clients) {
-      if (!JB.clBusy) { JB.clBusy = true; api('GET', '/jobs/clients').then((y) => { JB.clients = y.clients; }).catch((e) => { JB.clients = []; toast(e.message); }).finally(() => { JB.clBusy = false; jbRender(); }); }
-      return [h('p', { class: 'day-hint' }, 'Loading…')];
-    }
-    const admin = amAdmin();
-    const q = h('input', { type: 'search', class: 'jb-q', placeholder: 'Find a client', value: JB.cq, 'aria-label': 'Find a client' });
-    const box = h('div', { class: 'jb-rows' });
-    const draw = () => {
-      const t = JB.cq.trim().toLowerCase();
-      const xs = JB.clients.filter((c) => !t || `${c.name} ${c.company}`.toLowerCase().includes(t));
-      box.replaceChildren(...(xs.length ? xs.map((c) => h('div', { class: 'jb-row', 'data-client': c.id },
-        h('button', { type: 'button', class: 'jb-main', onclick: () => openContactById(c.id) }, h('b', {}, c.name || c.company || 'Client'),
-          h('small', {}, [c.company && c.company !== c.name ? c.company : null, `${plural(c.jobs, 'job')}${c.open ? ` · ${c.open} open` : ''}`,
-            admin && c.quotes ? plural(c.quotes, 'open quote') : null, admin && c.invoices ? `${plural(c.invoices, 'unpaid invoice')} · ${money2(c.balance)} owed` : null].filter(Boolean).join(' · '))))) : [h('p', { class: 'day-hint' }, JB.clients.length ? 'No client matches.' : 'No clients yet. A client is added with a job, or here with + New client.')]));
-    };
-    q.addEventListener('input', () => { JB.cq = q.value; draw(); });
-    draw();
-    return [h('div', { class: 'jb-bar' }, q,
-      h('button', { class: 'btn', 'data-act': 'clients-map', onclick: () => { MP.mode = 'jobs'; openMap(); } }, '🗺 On the map'),
-      h('button', { class: 'btn primary-btn', 'data-act': 'new-client', onclick: async () => { if (!S.contacts) S.contacts = ctLoaded(await api('GET', '/contacts').catch(() => ({ contacts: [] }))); contactSheet(null); } }, '+ New client')), box];
-  }
+
 
   // Schedule (PHASE5.md §3): the team's job visits by day (the Team page's Visits, here) and by week.
-  function jbScheduleTab() {
-    const seg = h('div', { class: 'seg jb-sched-seg', role: 'tablist' }, [['day', 'Day'], ['week', 'Week']].map(([k, l]) => h('button', { class: JB.sched === k ? 'on' : null, 'data-sched': k, onclick: () => { JB.sched = k; store.set('jbSched', k); renderTool(true); } }, l)));
-    const step = (n) => { if (JB.sched === 'week') { JB.day = addDaysKey(JB.day, 7 * n); JB.wk = null; } else JB.day = addDaysKey(JB.day, n); TS.data = null; renderTool(true); };
-    const nav = h('div', { class: 'jb-bar' }, seg, h('button', { class: 'btn small', 'aria-label': 'Earlier', onclick: () => step(-1) }, '‹'), h('b', { class: 'jb-when' }, JB.sched === 'week' ? `Week of ${dayName(jbSunday(JB.day))}` : dayName(JB.day)), h('button', { class: 'btn small', 'aria-label': 'Later', onclick: () => step(1) }, '›'), h('button', { class: 'btn small', onclick: () => { JB.day = todayKey(); JB.wk = null; TS.data = null; renderTool(true); } }, 'Today'));
-    const host = h('div', { class: 'jb-sched' });
-    if (JB.sched === 'week') jbWeek(host); else teamVisits(JB.day, host, () => { if (toolOpen === 'jobs' && JB.tab === 'schedule') renderTool(); });
-    return [nav, host];
-  }
-  // Jobs → Schedule is Calendar's Crew now (the owner, 2026-11-28: the schedule part of Jobs "should merge into the calendar tab").
-  function jbToCrew() { D.view = 'crew'; store.set('dayView', 'crew'); D.scrolledFor = null; openBarItem('day'); }
+
+  // The team's schedule is Calendar → Crew (the owner, 2026-11-29: "remove the schedule sub tab from Jobs tab"); its week is this.
   const jbSunday = (k) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d.toISOString().slice(0, 10); };
   function jbWeek(host, redraw = jbRender) {
     const week = jbSunday(JB.day);
@@ -27155,6 +27245,69 @@
     ];
   }
   // ----- Finance step 2: the business's invoices and quotes in one place (owners and admins) -----
+  // ----- Quotes, Invoices and Budgets as pages of their own (the owner, 2026-11-29) -----
+  const canFin = (k) => amAdmin() || S.workspace?.myAccess?.[k] === true;
+  function quotesPage() {
+    return [h('div', { class: 'btns fin-new' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-quote', onclick: (e) => newQuote(e.currentTarget) }, '+ New quote')), ...finQuotesTab()];
+  }
+  function invoicesPage() {
+    return [h('div', { class: 'btns fin-new' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-invoice', onclick: () => newInvoiceSheet() }, '+ New invoice')), ...finInvoicesTab()];
+  }
+  // A new quote: who it's for and what kind of job; it's made as that job, open on its Quote tab to fill in and send.
+  function newQuote(anchor) {
+    // Jobs only (a trade's or a Jobs list), not a service plan or a customer's equipment, which have a customer too.
+    const lists = jobLists().filter(({ t }) => (t.trade || t.key === 'jobs') && t.fields.some((f) => f.type === 'items'));
+    if (!lists.length) return toast('Make a job board first (Workspace → Boards → a trade’s jobs): a quote is a job’s price lines.');
+    pickContact(async (c) => {
+      const start = async ({ p, t }) => {
+        const cf = t.fields.find((f) => f.type === 'contact');
+        const rec = await prCall('POST', `/projects/${p.id}/records`, { typeId: t.id, values: { [cf.id]: c.id } });
+        if (!rec) return;
+        prUpsertRecord(rec);
+        PR.tabOf[rec.id] = 'finance';
+        PR.finTab = 'quote';
+        store.set('pjFinTab', 'quote');
+        closeTool();
+        await openJob(p.id, rec.id);
+        toast('Add its price lines, then Send to customer.');
+      };
+      if (lists.length === 1) return start(lists[0]);
+      openMenu(anchor, [{ head: 'What kind of job?' }, ...lists.map((x) => ({ label: `${x.t.icon || ''} ${x.t.singular || x.t.name}`, run: () => start(x) }))]);
+    });
+  }
+  // A new invoice for a customer, with no job: its lines, saved as a draft to check and send.
+  function newInvoiceSheet() { pickContact((c) => newInvoiceFor(c)); }
+  function newInvoiceFor(who) {
+    const whoBtn = h('b', { class: 'ni-who' }, who.name || who.company || who.email || 'Customer');
+    const title = h('input', { class: 'ni-title', placeholder: 'Service call', maxlength: 200, 'aria-label': 'What it’s for' });
+    const rows = h('div', { class: 'ni-rows' });
+    const addRow = () => rows.append(h('div', { class: 'row2 ni-row' }, h('input', { class: 'ni-desc', placeholder: 'What', 'aria-label': 'Line' }), h('input', { class: 'ni-qty', value: '1', inputmode: 'decimal', 'aria-label': 'Qty', style: 'max-width:70px' }), h('input', { class: 'ni-price', placeholder: '0.00', inputmode: 'decimal', 'aria-label': 'Price ($)', style: 'max-width:110px' })));
+    addRow();
+    sheet('New invoice', [h('label', {}, 'For', whoBtn), h('label', {}, 'What it’s for', title), h('small', { class: 'muted' }, 'Lines'), rows, h('button', { type: 'button', class: 'linkish', onclick: addRow }, '+ Add a line')], async () => {
+      const lines = { rows: [...rows.querySelectorAll('.ni-row')].map((x) => ({ desc: x.querySelector('.ni-desc').value.trim(), qty: Number(x.querySelector('.ni-qty').value) || 1, price: x.querySelector('.ni-price').value.replace(/[$,\s]/g, '') })).filter((x) => x.desc || Number(x.price)) };
+      if (!lines.rows.length) throw new Error('Add what you’re billing for.');
+      const inv = await api('POST', '/invoices', { contactId: who.id, title: title.value.trim(), lines });
+      FIN.invoices = null;
+      renderTool();
+      toast(`${inv.number} saved as a draft. Check it, then send it.`);
+      setTimeout(() => invoiceSheet(inv), 50);
+    }, 'Save draft');
+  }
+  function budgetsPage() {
+    const ym = FIN.month;
+    const xs = (S.money || []).filter((x) => x.day?.startsWith(ym));
+    const budgets = [...(S.budgets || [])].sort((a, b) => a.category.localeCompare(b.category));
+    const row = (b) => {
+      const n = spentOn(xs.filter((x) => x.scope === b.scope), b.category);
+      const frac = b.limit ? n / b.limit : 0;
+      return h('div', { class: 'budget', 'data-budget': b.id, onclick: () => budgetSheet(b) },
+        h('div', { class: 'budget-top' }, h('span', {}, b.category, h('small', {}, b.scope === 'business' ? ' · business' : ' · personal')), h('span', { class: frac > 1 ? 'late' : null }, `${money(n)} of ${money(b.limit)}`)),
+        h('div', { class: 'pbar ' + (frac > 1 ? 'c-rose' : frac >= 0.9 ? 'c-amber' : 'c-green') }, h('i', { style: `width:${Math.min(100, Math.round(frac * 100))}%` })),
+        h('small', { class: frac > 1 ? 'late' : null }, frac > 1 ? `${money(n - b.limit)} over` : `${money(b.limit - n)} left this month`));
+    };
+    return [h('div', { class: 'btns fin-new' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-budget', onclick: () => budgetSheet() }, '+ Set a budget')),
+      h('section', {}, h('h3', {}, monthName(ym)), budgets.length ? budgets.map(row) : h('p', { class: 'day-hint' }, 'Set a monthly limit for what you spend on, like fuel, materials or ads, and Kloomie shows how much is left.'))];
+  }
   const finLoad = (k, path, pick) => {
     if (FIN[k] || FIN[k + 'Loading']) return;
     FIN[k + 'Loading'] = true;
@@ -27467,7 +27620,7 @@
   function budgetSheet(b, category, amount) {
     const cat = catInput('out', b?.category || category || '');
     const limit = h('input', { value: b ? (b.limit / 100).toFixed(0) : amount || '', placeholder: '400', inputmode: 'decimal' });
-    const scope = h('select', { disabled: !!b || !amAdmin() }, h('option', { value: 'personal' }, 'Personal'), h('option', { value: 'business', selected: (b?.scope || (billScope === 'business' ? 'business' : 'personal')) === 'business' }, 'Business'));
+    const scope = h('select', { disabled: !!b || !canFin('budgets') }, h('option', { value: 'personal' }, 'Personal'), h('option', { value: 'business', selected: (b?.scope || (billScope === 'business' ? 'business' : 'personal')) === 'business' }, 'Business'));
     const del = b ? h('button', { class: 'btn small danger', 'data-label': '1' }, 'Remove budget') : null;
     del?.addEventListener('click', () => confirmClick(del, async () => {
       await api('PUT', '/budgets', { scope: b.scope, category: b.category, limit: 0 }).catch((e) => toast(e.message));

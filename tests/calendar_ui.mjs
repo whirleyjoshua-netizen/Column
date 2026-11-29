@@ -163,12 +163,9 @@ try {
   ok(await A.until(`!!document.querySelector('#day .cal-crew .jw-row[data-person="${samId}"]') && !/CREW-JOB/.test(document.querySelector('#day .cal-crew .jw-row[data-person="${samId}"]').textContent)`, 8000), 'the arrow moves a week');
   await A.ev(`document.querySelector('#day [aria-label="Previous week"]').click(); true`);
   await A.ev(`document.querySelector('#day .day-modes [data-view=day]').click(); true`);
-  // Jobs → Schedule opens it.
+  // Jobs has no Schedule sub-tab any more (the owner, 2026-11-29): the team's schedule is Calendar → Crew.
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
-  await A.until(`!!document.querySelector('#tool [data-jb=schedule]')`, 8000);
-  await A.ev(`document.querySelector('#tool [data-jb=schedule]').click(); true`);
-  ok(await A.until(`!document.querySelector('#day').classList.contains('hidden') && document.querySelector('#tool').classList.contains('hidden') && document.querySelector('#day .day-modes [data-view=crew]')?.classList.contains('on')`, 8000), 'Jobs → Schedule opens Calendar on Crew');
-  ok(await A.ev(`document.querySelector('#workTabs [data-tab=day]').classList.contains('on')`), 'with Calendar lit');
+  ok(await A.until(`!!document.querySelector('#tool [data-jb=overview]')`, 8000) && !(await A.ev(`!!document.querySelector('#tool [data-jb=schedule]')`)), 'Jobs has no Schedule sub-tab');
   ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
   // ----- step 3: campaigns and money on the calendar (invoices due and quotes expiring for owners and admins) -----
   const cust = await ada('POST', '/contacts', { name: 'Ann Olsen', email: `ann${t2}@t.test` });

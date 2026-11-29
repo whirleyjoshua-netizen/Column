@@ -18,7 +18,7 @@ export const SHIFT_LIMITS = { perTeam: 20_000, copy: 500, presets: 20, off: 100,
 const DAY_MIN = 1440;
 
 export function shiftsModule(deps) {
-  const { db, save, broadcast, readJson, send, isAdmin, rid, cleanText, notify = () => null, memberMay, memberOff, isDay, addDays, teamDay } = deps;
+  const { db, save, broadcast, readJson, send, isAdmin, rid, cleanText, notify = () => null, memberMay, memberOff, isDay, addDays, teamDay, keep = () => null } = deps;
   db.shifts ||= {};
   db.availability ||= {};
   const L = SHIFT_LIMITS;
@@ -223,6 +223,22 @@ export function shiftsModule(deps) {
         if (!memberOf(ws, id)) return send(res, 404, { error: 'Nobody by that name on the team.' });
         if (!mayAvail(auth, id)) return send(res, 403, { error: 'Only they, or an owner or admin, can see someone’s hours and time off.' });
         if (m === 'GET') return send(res, 200, pubAvail(availOf(ws.id, id), id));
+        // Asking for time off (a form's, docs/forms/PLAN.md step 4): one stretch added to their own, once an owner or
+        // admin OKs it (the owner, 2026-11-29: "Wait for an OK"). Approving replays this as them.
+        if (m === 'POST' && c === 'off') {
+          if (id !== auth.memberId) return send(res, 403, { error: 'Ask for your own time off.' });
+          const body = await readJson(req, 10_000);
+          const [o] = cleanOff([{ from: body.from, to: body.to || body.from, note: body.note }]);
+          const day = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+          const kept = keep(ws, auth, 'timeOff', { summary: `Time off: ${day(o.from)}${o.to !== o.from ? '–' + day(o.to) : ''}${o.note ? ' · ' + o.note : ''}`, req: { method: 'POST', path: '/api/availability/me/off', body: { from: o.from, to: o.to, note: o.note } } });
+          if (kept) return send(res, kept.status, kept.body);
+          const cur = availOf(ws.id, id) || { wsId: ws.id, memberId: id, week: null, off: [] };
+          if ((cur.off || []).length >= L.off) return send(res, 400, { error: `Up to ${L.off} stretches of time off.` });
+          const next = { ...cur, off: [...(cur.off || []), o].sort((a, b) => (a.from < b.from ? -1 : 1)), at: Date.now(), by: auth.memberId };
+          db.availability[availKey(ws.id, id)] = next;
+          changed(ws);
+          return send(res, 200, { ...pubAvail(next, id), added: o });
+        }
         if (m === 'PUT') {
           const body = await readJson(req, 100_000);
           const cur = availOf(ws.id, id) || { wsId: ws.id, memberId: id, week: null, off: [] };

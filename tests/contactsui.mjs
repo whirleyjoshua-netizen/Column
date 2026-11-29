@@ -75,6 +75,9 @@ FS.writeFileSync(csv, 'First Name,Last Name,E-mail,Mobile Phone,Notes\nRobin,Dia
 await A.cmd('Page.enable');
 await A.cmd('Page.setInterceptFileChooserDialog', { enabled: true });
 await A.tap(`[...document.querySelectorAll('#tool button')].find((b) => b.textContent === 'Import')`);
+// Import asks what from (2026-11-29: a spreadsheet or phone contacts).
+await A.until(`!!document.querySelector('#sheet [data-imp=sheet]')`);
+await A.tap(`document.querySelector('#sheet [data-imp=sheet]')`);
 await A.until(`false`, 800);
 const fc = A.chooser.at(-1);
 ok(!!fc, 'Import asks for a file');

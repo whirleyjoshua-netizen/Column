@@ -74,7 +74,7 @@ try {
   await A.until(`!!document.querySelector('#workTabs [data-tab=jobs]')`, 15000);
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
   ok(await A.until(`!!document.querySelector('#tool .jb-pipe')`), 'Jobs opens on Overview, with the pipeline');
-  ok(await A.ev(`['overview', 'clients', 'schedule', 'jobs', 'quotes', 'invoices', 'items', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'an owner’s sub-tabs: Overview, Clients, Schedule, Jobs, Quotes, Invoices, Items, Job Flows');
+  ok(await A.ev(`['overview', 'jobs', 'items', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'an owner’s sub-tabs (Quotes and Invoices are Workspace tabs now): Overview, Jobs, Items, Job Flows');
   const tileN = (k) => `document.querySelector('#tool [data-pipe=${k}] .jb-tile-n')?.textContent`;
   ok(await A.until(`${tileN('book')} === '2' && ${tileN('today')} === '1'`), 'To book 2 (one at a Book step, and Old job two: New, not on a flow, nothing booked), Booked today 1');
   await A.tap(TOOL('[data-pipe=book]'));
@@ -82,13 +82,19 @@ try {
   await A.tap(TOOL('.jb-pipe-chip'));
   ok(await A.until(`document.querySelectorAll('#tool .jb-row[data-job]').length >= 4`), 'clearing the chip shows every job');
 
-  // Clients.
-  await A.tap(TOOL('[data-jb=clients]'));
-  ok(await A.until(`/owed/.test(document.querySelector('#tool .jb-row[data-client="${danaId}"]')?.textContent || '')`), 'Clients: Dana, with what she owes');
+  // Clients are in Contacts now (2026-11-29): Contacts → Clients.
+  await A.ev(`document.querySelector('#workTabs [data-tab=contacts]').click(); true`);
+  await A.until(`!!document.querySelector('#tool .ct-kinds [data-kind=clients]')`, 8000);
+  await A.ev(`document.querySelector('#tool .ct-kinds [data-kind=clients]').click(); true`);
+  ok(await A.until(`[...document.querySelectorAll('#tool .contact-row')].some((r) => /Dana/.test(r.textContent) && /owed/.test(r.textContent))`, 8000), 'Contacts → Clients: Dana, with what she owes');
+  await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
+  await A.until(`!!document.querySelector('#tool [data-jb=overview]')`);
 
-  // Schedule: Calendar's Crew now (2026-11-28): the day, then the week, then a job dragged onto Sam and a day.
-  await A.tap(TOOL('[data-jb=schedule]'));
-  ok(await A.until(`!document.querySelector('#day').classList.contains('hidden') && document.querySelector('#day .day-modes [data-view=crew]')?.classList.contains('on')`), 'Schedule opens Calendar on Crew');
+  // The team's schedule is Calendar → Crew (Jobs' Schedule sub-tab went, 2026-11-29): the day, then the week, then a job dragged onto Sam and a day.
+  await A.ev(`document.querySelector('#workTabs [data-tab=day]').click(); true`);
+  await A.until(`!!document.querySelector('#day .day-modes [data-view=crew]')`);
+  await A.ev(`document.querySelector('#day .day-modes [data-view=crew]').click(); true`);
+  ok(await A.until(`!document.querySelector('#day').classList.contains('hidden') && document.querySelector('#day .day-modes [data-view=crew]')?.classList.contains('on')`), 'Calendar → Crew');
   await A.ev(`document.querySelector('#day .crew-seg [data-sched=day]')?.click(); true`);
   ok(await A.until(`!!document.querySelector('#day .ts .ts-visit') && /Today clean/.test(document.querySelector('#day .ts').textContent)`), 'Schedule, by day: Sam’s lane has today’s visit');
   await A.ev(`document.querySelector('#day .crew-seg [data-sched=week]').click(); true`);
@@ -135,7 +141,7 @@ try {
   await B.ev(`localStorage.setItem('column.token', ${JSON.stringify(JSON.stringify(b.token))}); location.reload(); true`);
   await B.until(`!!document.querySelector('#workTabs [data-tab=jobs]')`, 15000);
   await B.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
-  ok(await B.until(`['overview', 'schedule', 'jobs'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'a member’s sub-tabs (Contacts off): Overview, Schedule, Jobs');
+  ok(await B.until(`['overview', 'jobs'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'a member’s sub-tabs (Contacts off): Overview, Jobs');
   await B.tap(TOOL('[data-jb=jobs]'));
   ok(await B.until(`!!document.querySelector('#tool .jb-row[data-job="${jToday.id}"]') && !document.querySelector('#tool .jb-row[data-job="${jBook.id}"]')`), 'Sam’s Jobs list: the job he’s on a visit for, not the other');
   await B.tap(TOOL(`.jb-row[data-job="${jToday.id}"] .jb-main`));

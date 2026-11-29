@@ -17,8 +17,12 @@ const ok = (c, msg) => { console.log((c ? 'PASS ' : 'FAIL ') + msg); if (!c) fai
 try { (await import('node:child_process')).execSync(`pkill -f remote-debugging-port=${CDP}`); await sleep(400); } catch {}
 FS.rmSync(`${S}/dk/chrome-jobsui`, { recursive: true, force: true });
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${CDP}`, `--user-data-dir=${S}/dk/chrome-jobsui`, '--no-first-run', '--window-size=1400,900', 'about:blank'], { stdio: 'ignore' });
-const srv = spawn('node', ['index.js'], { cwd: new URL('../server', import.meta.url).pathname, env: { ...process.env, SKIP_SETUP: '1', PORT: String(PORT), DATA_DIR: DIR, MAIL_OUTBOX: '1', DATABASE_URL: '', CUSTMSG_TICK_MS: '300' }, stdio: ['ignore', 'pipe', 'pipe'] });
+const srv = spawn('node', ['index.js'], { cwd: new URL('../server', import.meta.url).pathname, env: { ...process.env, SKIP_SETUP: '1', PORT: String(PORT), DATA_DIR: DIR, MAIL_OUTBOX: '1', RESEND_API_KEY: '', MAIL_FROM: '', DATABASE_URL: '', CUSTMSG_TICK_MS: '300' }, stdio: ['ignore', 'pipe', 'pipe'] });
 srv.log = ''; srv.stdout.on('data', (d) => (srv.log += d)); srv.stderr.on('data', (d) => (srv.log += d));
+// Its own server or nothing: with the port already taken (a server left running), the test would talk to that one
+// and look at the wrong outbox. Say so and stop.
+let srvDone = false;
+srv.on('exit', (code) => { if (srvDone) return; console.log(`FAIL the test's server stopped (code ${code})${/EADDRINUSE/.test(srv.log) ? `: port ${PORT} is already in use by another server` : ''}`); try { chrome.kill('SIGKILL'); } catch {} process.exit(1); });
 async function tab(url) {
   let t;
   for (let i = 0; i < 50 && !t; i++) { await sleep(200); try { t = await (await fetch(`http://127.0.0.1:${CDP}/json/new?` + url, { method: 'PUT' })).json(); } catch {} }
@@ -116,7 +120,8 @@ try {
 
   // Phase 2 (docs/jobflows/PHASE2.md §5): Items, the builder's billing, the Quote step, the automatic invoice, and
   // Quotes and Invoices in Jobs.
-  ok(await A.ev(`['overview', 'clients', 'schedule', 'jobs', 'quotes', 'invoices', 'items', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`), 'an owner’s Jobs has Overview, Clients, Schedule, Jobs, Quotes, Invoices, Items and Job Flows (PHASE5.md)');
+  // Quotes and Invoices are Workspace tabs of their own (the owner, 2026-11-29); Clients is in Contacts.
+  ok(await A.ev(`['overview', 'jobs', 'items', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`), 'an owner’s Jobs has Overview, Jobs, Items and Job Flows: ' + await A.ev(`[...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`));
   await jbTab('items');
   ok(await A.until(`!!${TOOL('[data-act=new-item]')}`), 'Items opens, with + New item');
   await A.tap(TOOL('[data-act=new-item]'));
@@ -186,12 +191,13 @@ try {
   ok(await A.until(`document.querySelector('#projects .jb-auto')?.textContent.includes('Runs by itself')`) && await A.ev(`!document.querySelector('#projects .jb-detail [data-act=next]')`), 'an automatic invoice step says it runs by itself, with no button');
   await api('POST', `/jobs/${aj.job.id}/steps/${afPub.version.body.steps[1].id}/done`);
   ok(await A.until(`document.querySelector('#projects .jb-step[data-state=done][data-step="${afPub.version.body.steps[2].id}"]') && (document.querySelector('#projects .jb-auto')?.textContent || '').includes('Made and sent by itself (INV-')`, 8000), 'Clean done: the invoice is made and sent by itself, and the step says so: ' + JSON.stringify((await api('GET', `/jobs/${aj.job.id}/run`)).run?.steps?.map((x) => [x.name, x.state, x.waiting, x.invoice])) + ' | ' + await A.ev(`document.querySelector('#projects .jb-auto')?.textContent + ' / ' + [...document.querySelectorAll('#projects .jb-step')].map((x) => x.dataset.state).join()`));
+  // Quotes and Invoices are Workspace tabs of their own (the owner, 2026-11-29), not Jobs' sub-tabs.
+  await A.ev(`document.querySelector('#workTabs [data-tab=quotes]').click(); true`);
+  ok(await A.until(`!!document.querySelector('#tool .fin-q-f')`, 8000), 'the Quotes tab is the team’s quotes list');
+  await A.ev(`document.querySelector('#workTabs [data-tab=invoices]').click(); true`);
+  ok(await A.until(`[...document.querySelectorAll('#tool .fin-inv')].some((r) => r.textContent.includes('INV-'))`, 8000), 'the Invoices tab lists the invoice the flow sent');
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
-  await A.until(`!!document.querySelector('#tool [data-jb=quotes]')`, 8000);
-  await jbTab('quotes');
-  ok(await A.until(`!!document.querySelector('#tool .fin-q-f')`), 'Quotes in Jobs is the team’s quotes list');
-  await jbTab('invoices');
-  ok(await A.until(`[...document.querySelectorAll('#tool .fin-inv')].some((r) => r.textContent.includes('INV-'))`, 8000), 'Invoices in Jobs lists the invoice the flow sent');
+  await A.until(`!!document.querySelector('#tool .jb-tabs')`, 8000);
   await jbTab('jobs');
 
   // Phase 3 (docs/jobflows/PHASE3.md): steps Kloomie does by itself.
@@ -476,6 +482,7 @@ try {
   ok(A.errors.length === 0, 'no script errors' + (A.errors.length ? ': ' + A.errors.join(' | ') : ''));
 } catch (e) { ok(false, 'threw: ' + e.stack); console.log('PAGE ERRORS: ' + JSON.stringify(A?.errors || []).slice(0, 1500)); try { console.log('JOBS ROWS: ' + await A.ev(`[...document.querySelectorAll('#tool .jb-row')].map((r) => r.dataset.job + ':' + r.textContent.slice(0, 40)).join(' | ').slice(0, 1200)`)); console.log('TOOL: ' + await A.ev(`(document.querySelector('#tool')?.innerText || 'no tool').slice(0, 600)`)); } catch (x) { console.log('debug failed ' + x.message); } }
 A?.close();
+srvDone = true;
 srv.kill();
 chrome.kill();
 if (fails) console.log(srv.log.split('\n').slice(-8).join('\n'));

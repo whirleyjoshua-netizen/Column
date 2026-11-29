@@ -14,7 +14,7 @@ export const ACTIONS = {
 const LEVELS = ['auto', 'approval', 'never'];
 const KEEP_DAYS = 60;
 
-export function rulesModule({ db, save, broadcast, rid, cleanText, readJson, send, notify, replay }) {
+export function rulesModule({ db, save, broadcast, rid, cleanText, readJson, send, notify, replay, decided = () => {} }) {
   db.approvals ||= {};
   const rulesOf = (ws) => {
     const r = ws.rules || {};
@@ -57,6 +57,24 @@ export function rulesModule({ db, save, broadcast, rid, cleanText, readJson, sen
     return { status: 202, body: { pending: true, approval: publicApproval(x), error: `That needs an OK first (${ruleText(action, r).toLowerCase()}). Sent to ${names.join(' and ') || 'the owner'}.` } };
   }
 
+  // What always waits for an OK, whatever the team's rules say (the owner, 2026-11-29): company money logged by
+  // someone who isn't an owner or admin, and time off asked for with a form. Kept like hold's, with its own summary;
+  // approving it replays the request as them. null: go ahead (they approve, or this is the approved replay).
+  const KEPT = { spend: 'Company money', timeOff: 'Time off' };
+  function keep(ws, auth, action, { summary = '', req = null } = {}) {
+    const ok = auth.approved && db.approvals[auth.approved];
+    if (ok && ok.action === action && ok.byId === auth.memberId) return null;
+    if (canApprove(ws, auth.memberId)) return null;
+    if (auth.api) return { status: 403, body: { error: `${KEPT[action]} needs an OK on this team, so it can’t be done through the API. Do it in Kloomie, where it’s sent for an OK.` } };
+    const x = { id: rid(), wsId: ws.id, action, amount: 0, summary: cleanText(summary, 300) || KEPT[action], target: null, req: req ? { method: req.method, path: req.path, body: req.body } : null, by: auth.member, byId: auth.memberId, at: Date.now(), status: 'pending' };
+    db.approvals[x.id] = x;
+    save();
+    for (const id of approverIds(ws)) notify(ws.id, id, { title: `${auth.member} needs your OK`, text: x.summary, kind: 'approval', go: 'approval:' + x.id });
+    news(ws.id);
+    const names = ws.members.filter((m) => approverIds(ws).includes(m.id)).map((m) => m.name);
+    return { status: 202, body: { pending: true, approval: publicApproval(x), error: `${KEPT[action]} needs an OK first. Sent to ${names.join(' and ') || 'the owner'}.` } };
+  }
+
   // An automation's send to a customer (Flows): always kept for an OK, whoever made it, as theirs. covers: the team
   // rules the OK also answers (sending an invoice over the limit), so it isn't asked twice.
   function ask(ws, { byId, by, summary, req, flow, covers = [], preview = null }) {
@@ -86,6 +104,7 @@ export function rulesModule({ db, save, broadcast, rid, cleanText, readJson, sen
       }
     }
     save();
+    try { decided(x); } catch {}
     const said = { approved: 'approved', declined: 'declined', failed: 'approved, but it couldn’t be done' }[x.status];
     notify(ws.id, x.byId, { title: `${auth.member} ${said} your request`, text: [x.summary, x.error, x.note].filter(Boolean).join(' · '), kind: 'approval', go: 'approval:' + x.id });
     news(ws.id);
@@ -155,5 +174,5 @@ export function rulesModule({ db, save, broadcast, rid, cleanText, readJson, sen
     return send(res, 405, { error: 'Method not allowed' });
   }
 
-  return { route, hold, ask, rulesOf, promptLines, canApprove, ACTIONS };
+  return { route, hold, keep, ask, rulesOf, promptLines, canApprove, ACTIONS };
 }
