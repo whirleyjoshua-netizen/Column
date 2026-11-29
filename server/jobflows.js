@@ -132,6 +132,21 @@ export function jobFlowsModule(ctx) {
       return { id, kind: s.kind, name, who, how: HOW[s.kind], canSkip: s.canSkip === true, stage, settings };
     });
   }
+  // What the flow asks for in each phase, on top of the board's (docs/jobflows/PHASE-FIELDS.md): stage label → fields
+  // by key, each required or not. Stages take the list's spelling; fields the list doesn't have are dropped.
+  function cleanPhases(t, raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const stages = stageLabels(t), out = {};
+    for (const [k, l] of Object.entries(raw).slice(0, 40)) {
+      const stage = stages.find((x) => x.toLowerCase() === String(k).trim().toLowerCase());
+      if (!stage) throw bad(`“${cleanText(k, 40)}” isn’t a stage on this job list.`);
+      const seen = new Set();
+      const fields = (Array.isArray(l) ? l : []).slice(0, 30).map((x) => ({ key: String(x?.key ?? ''), req: x?.req === true }))
+        .filter((x) => t.fields.some((f) => f.key === x.key) && !seen.has(x.key) && seen.add(x.key));
+      if (fields.length) out[stage] = [...(out[stage] || []), ...fields].slice(0, 30);
+    }
+    return out;
+  }
   const knownIds = (flow) => new Set([...(flow?.draft?.steps || []), ...Object.values(db.jobFlowVersions).filter((v) => v.flowId === flow?.id).flatMap((v) => v.body.steps)].map((s) => s.id));
   function cleanBody(ws, auth, input, flow) {
     const prev = flow?.draft || {};
@@ -147,6 +162,7 @@ export function jobFlowsModule(ctx) {
       whoCreates: pick('whoCreates', 'admins') === 'everyone' ? 'everyone' : 'admins',
       billing, items, dueDays: dd === null || dd === '' ? null : Number(dd), stack: pick('stack', false) === true,
       steps: cleanSteps(ws, t, input.steps !== undefined ? input.steps : prev.steps, knownIds(flow)),
+      phases: cleanPhases(t, pick('phases', {})),
     };
     // With automatic billing the (one) Invoice step runs by itself.
     for (const st of body.steps) if (st.kind === 'invoice') st.how = billing === 'auto' ? 'auto' : HOW.invoice;
@@ -367,12 +383,61 @@ export function jobFlowsModule(ctx) {
       default: return false;
     }
   }
-  // goalMet for a step goal: its condition, its tasks and its needs. No job → not met (never true by default).
+  // ---------- fields per phase (docs/jobflows/PHASE-FIELDS.md) ----------
+  // The required fields left empty in the given phases (stage labels) of a job: the board's for every flow, and the
+  // flow's own (body: a version's body) when there is one. [{ id, name, stage }].
+  function phaseMissing(t, rec, stages, body) {
+    const sf = fieldBy(t, (x) => x.type === 'select' && ['status', 'stage'].includes(x.key)) || fieldBy(t, (x) => x.type === 'select');
+    if (!sf || !stages.length) return [];
+    const out = [], seen = new Set();
+    for (const label of stages) {
+      const ch = sf.choices.find((c) => c.label.toLowerCase() === String(label).toLowerCase());
+      const want = [...(ch ? t.phaseFields?.[ch.id] || [] : []).map((x) => ({ f: t.fields.find((f) => f.id === x.id), req: x.req })),
+        ...(body?.phases?.[ch?.label || label] || []).map((x) => ({ f: t.fields.find((f) => f.key === x.key), req: x.req }))];
+      for (const { f, req } of want) if (req && f && !seen.has(f.id) && !filled(rec.values[f.id])) { seen.add(f.id); out.push({ id: f.id, name: f.name, stage: ch?.label || label }); }
+    }
+    return out;
+  }
+  // The phases a step that sets a stage takes its job out of: from the stage the step before it left the job at
+  // (the nearest earlier step with one, else the list's first) up to the one before its own.
+  function phasesLeft(c, g, t) {
+    const stages = stageLabels(t);
+    const to = g.step?.stage ? stages.findIndex((x) => x.toLowerCase() === g.step.stage.toLowerCase()) : -1;
+    if (to < 0) return [];
+    const before = stepGoals(c).filter((x) => x.order < g.order && x.step?.stage).at(-1);
+    const from = before ? stages.findIndex((x) => x.toLowerCase() === before.step.stage.toLowerCase()) : 0;
+    return from >= 0 && from < to ? stages.slice(from, to) : [];
+  }
+  // A step not yet finished that would move its job on waits for what the phases it leaves still need. A finished
+  // one stays finished when a phase asks for more later (the jobs past it don't move back).
+  function stepPhaseMissing(g, rec) {
+    const c = db.campaigns[g.campaignId];
+    const t = typeOfRec(rec);
+    if (!c || !t || g.finished || !g.step?.stage) return [];
+    return phaseMissing(t, rec, phasesLeft(c, g, t), versionOf(c)?.body);
+  }
+  // The phases a job passes moving from one stage to a later one (from up to the one before to), for stageGate.
+  function moveMissing(rec, fromLabel, toLabel) {
+    const t = typeOfRec(rec);
+    const stages = stageLabels(t);
+    const i = stages.findIndex((x) => x.toLowerCase() === String(fromLabel || '').toLowerCase()), j = stages.findIndex((x) => x.toLowerCase() === String(toLabel || '').toLowerCase());
+    if (!t || i < 0 || j <= i) return [];
+    const run = activeRun(rec.id);
+    return phaseMissing(t, rec, stages.slice(i, j), run ? versionOf(run)?.body : null);
+  }
+  // What the current step waits for: its own condition, then the fields its phase still needs (both, when both).
+  const curMissing = (g, rec) => {
+    const pm = stepPhaseMissing(g, rec);
+    if (!pm.length) return missing(g, rec);
+    return stepCondition(g, rec) ? phaseText(pm) : `${missing(g, rec)}. ${phaseText(pm)}`;
+  };
+  const phaseText = (miss) => { const by = new Map(); for (const x of miss) by.set(x.stage, [...(by.get(x.stage) || []), x.name]); return [...by].map(([st, n]) => `Still to fill in for ${st}: ${n.join(', ')}`).join('; '); };
+  // goalMet for a step goal: its condition, its tasks, its needs and its phase's fields. No job → not met.
   function stepMet(g) {
     const c = db.campaigns[g.campaignId];
     const rec = recOf(c);
     if (!rec) return false;
-    return stepCondition(g, rec) && tasksInOrder(g).every((t) => t.done || t.skipped) && needsMet(g);
+    return stepCondition(g, rec) && tasksInOrder(g).every((t) => t.done || t.skipped) && needsMet(g) && !stepPhaseMissing(g, rec).length;
   }
   const metNow = (g) => !!g.skipped || stepMet(g);
   function missing(g, rec) {
@@ -527,7 +592,8 @@ export function jobFlowsModule(ctx) {
     return {
       id: c.id, recordId: c.recordId, flowId: c.flowId, flowName: flow?.name || c.flowName || 'Flow', icon: flow?.icon || '', versionId: c.versionId, versionN: c.versionN,
       status: c.status, startedAt: c.createdAt, gearLine: rec ? gearLine(rec) : null, done: steps.filter((x) => x.state === 'done' || x.state === 'skipped').length, total: steps.length, steps,
-      current: cur ? { stepId: cur.id, name: cur.name, kind: cur.kind, action: ACTION[cur.kind], missing: rec ? missing(current, rec) : '' } : null,
+      current: cur ? { stepId: cur.id, name: cur.name, kind: cur.kind, action: ACTION[cur.kind], missing: rec ? curMissing(current, rec) : '' } : null,
+      phases: versionOf(c)?.body?.phases || {},
       next: cur ? { stepId: cur.id, action: ACTION[cur.kind] } : null,
     };
   }
@@ -1061,7 +1127,7 @@ export function jobFlowsModule(ctx) {
           // Everything checked first; a request that fails changes nothing.
           const n = body.name !== undefined ? cleanText(body.name, 80).trim() : flow.name;
           if (!n) return send(res, 400, { error: 'Give the flow a name.' });
-          const draft = ['list', 'steps', 'whoCreates', 'billing', 'items', 'dueDays', 'stack'].some((k) => body[k] !== undefined) ? cleanBody(ws, auth, body, flow) : flow.draft;
+          const draft = ['list', 'steps', 'whoCreates', 'billing', 'items', 'dueDays', 'stack', 'phases'].some((k) => body[k] !== undefined) ? cleanBody(ws, auth, body, flow) : flow.draft;
           Object.assign(flow, { name: n, icon: body.icon !== undefined ? cleanText(body.icon, 8) || '🧰' : flow.icon, draft, updatedAt: Date.now() });
           save();
           return send(res, 200, publicFlow(flow, true));
@@ -1084,6 +1150,8 @@ export function jobFlowsModule(ctx) {
           const draft = { ...copy(src), steps: cleanSteps(ws, t, src.steps, new Set(), true) };
           const nf = { id: rid(), wsId: ws.id, name: `${flow.name} (copy)`.slice(0, 80), icon: flow.icon, draft, activeVersionId: null, archived: false, createdBy: auth.memberId, createdAt: Date.now(), updatedAt: Date.now() };
           db.jobFlows[nf.id] = nf;
+          // A field made for the flow is the copy's too (PHASE-FIELDS.md).
+          for (const f of t.fields) if (f.flows?.includes(flow.id) && !f.flows.includes(nf.id)) f.flows.push(nf.id);
           save();
           return send(res, 200, publicFlow(nf, true));
         }
@@ -1099,6 +1167,8 @@ export function jobFlowsModule(ctx) {
 
       // a === 'jobs'
       if (m === 'GET' && b === 'overview' && !c) return send(res, 200, overview(ws, auth));
+      // Jobs → Map: the same points as Map → Jobs, here with Jobs (not the Map tool) as its switch.
+      if (m === 'GET' && b === 'map' && !c) { const out = await mapJobs(ws, auth, new URL(req.url, 'http://x').searchParams); return send(res, out.status || 200, out.body); }
       if (m === 'GET' && b === 'clients' && !c) {
         if (!memberMay(ws, auth, 'contacts')) return send(res, 403, { error: 'Your team’s owners and admins have turned Contacts off for members.' });
         return send(res, 200, { clients: clients(ws, auth) });
@@ -1732,6 +1802,18 @@ export function jobFlowsModule(ctx) {
     const undated = qs.get('undated') === '1';
     const admin = isAdmin(auth);
     const jobs = [], clientsOnJobs = new Set();
+    // The team's job visits in the range, by job, gathered once (a visit is one entry per person on it).
+    const byVisit = new Map();
+    for (const e of Object.values(db.entries || {})) {
+      if (e.wsId !== ws.id || !e.visitId || !e.recordId || !isDay(e.date || '') || e.date < from || e.date > to) continue;
+      (byVisit.get(e.visitId) || byVisit.set(e.visitId, []).get(e.visitId)).push(e);
+    }
+    const visitsIn = new Map();
+    for (const list of byVisit.values()) {
+      const e = list[0];
+      (visitsIn.get(e.recordId) || visitsIn.set(e.recordId, []).get(e.recordId)).push({ id: e.visitId, kind: e.visit || 'Visit', date: e.date, start: e.start ?? null, end: e.end ?? null, done: list.every((x) => x.done), memberIds: [...new Set(list.map((x) => x.memberId))] });
+    }
+    const nameOf = (id) => memberOf(ws, id)?.name || null;
     for (const p of Object.values(db.projects)) {
       if (p.wsId !== ws.id || !PJ.sees(p, auth.memberId)) continue;
       const lists = p.types.filter(isJobList);
@@ -1747,17 +1829,26 @@ export function jobFlowsModule(ctx) {
         const df = fieldBy(t, (f) => f.key === 'scheduled');
         const sd = String((df && rec.values[df.id]) || '').slice(0, 10);
         const scheduled = isDay(sd) ? sd : null;
-        if (scheduled ? scheduled < from || scheduled > to : !undated) continue;
+        // In the range by its Scheduled day or by a visit in it (a job with visits on several days shows on each).
+        const visits = (visitsIn.get(rec.id) || []).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : (x.start ?? -1) - (y.start ?? -1))).slice(0, 20);
+        const inRange = scheduled && scheduled >= from && scheduled <= to;
+        if (!inRange && !visits.length && (scheduled || !undated)) continue;
         if (contact) clientsOnJobs.add(contact.id); // a client with a job on this map isn't a point of its own
         const sf = fieldBy(t, (f) => f.type === 'select' && ['status', 'stage'].includes(f.key));
         const run = shownRun(rec.id);
         const cur = run?.status === 'active' ? currentGoal(run) : null;
-        jobs.push({ kind: 'job', id: rec.id, name: PJ.recName(p, rec), address, stage: (sf && sf.choices.find((x) => x.id === rec.values[sf.id])?.label) || null, flow: run?.flowName || null, next: cur?.step?.name || null, scheduled });
+        // Who's on it: the job's person fields (crew lead, assigned to…) and everyone on its visits in the range.
+        const who = new Set(t.fields.filter((f) => f.type === 'person' && rec.values[f.id]).map((f) => rec.values[f.id]));
+        for (const v of visits) for (const id of v.memberIds) who.add(id);
+        const people = [...who].map((id) => ({ id, name: nameOf(id) })).filter((x) => x.name);
+        const client = contact?.wsId === ws.id ? contact.name || contact.company || null : null;
+        jobs.push({ kind: 'job', id: rec.id, projectId: p.id, name: PJ.recName(p, rec), address, client, stage: (sf && sf.choices.find((x) => x.id === rec.values[sf.id])?.label) || null, flow: run?.flowName || null, next: cur?.step?.name || null, scheduled, day: (inRange ? scheduled : null) || visits[0]?.date || scheduled, people,
+          visits: visits.map((v) => ({ ...v, people: v.memberIds.map(nameOf).filter(Boolean) })) });
       }
     }
     const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-    jobs.sort((a, b) => cmp(a.scheduled || '~', b.scheduled || '~') || cmp(a.name, b.name) || cmp(a.id, b.id));
-    const clients = !admin ? [] : Object.values(db.contacts || {}).filter((x) => x.wsId === ws.id && !x.deletedAt && String(x.address || '').trim() && !clientsOnJobs.has(x.id))
+    jobs.sort((a, b) => cmp(a.day || '~', b.day || '~') || cmp(a.name, b.name) || cmp(a.id, b.id));
+    const clients = !admin || qs.get('clients') === '0' ? [] : Object.values(db.contacts || {}).filter((x) => x.wsId === ws.id && !x.deletedAt && String(x.address || '').trim() && !clientsOnJobs.has(x.id))
       .map((x) => ({ kind: 'client', id: x.id, name: x.name || 'Client', address: String(x.address).trim() })).sort((a, b) => cmp(a.name, b.name) || cmp(a.id, b.id));
     const all = [...jobs, ...clients];
     const shown = all.slice(0, MAP_MAX);
@@ -1918,5 +2009,5 @@ export function jobFlowsModule(ctx) {
     }
   }
 
-  return { ensureStack, shownRun, currentWho, reseeRuns, wake, tasksSweep, route, linksSweep, mapJobs, pinInfo, isJobRecord, campaignGone, stepMet, activeRun, isJobRun, isJobList, runsOf, bindInvoice, dropFor, tell, runView, autoBill, autoMessages, invoiceNews, dueDaysFor, jobQuote, priceListItems, itemPrice };
+  return { moveMissing, phaseText, ensureStack, shownRun, currentWho, reseeRuns, wake, tasksSweep, route, linksSweep, mapJobs, pinInfo, isJobRecord, campaignGone, stepMet, activeRun, isJobRun, isJobList, runsOf, bindInvoice, dropFor, tell, runView, autoBill, autoMessages, invoiceNews, dueDaysFor, jobQuote, priceListItems, itemPrice };
 }

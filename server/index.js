@@ -4606,22 +4606,30 @@ function stageGate(rec, before, auth, override, flow = null) {
   const from = idx(before[f.id]), to = idx(rec.values[f.id]);
   if (to < 0 || to <= from) return null;
   const open = openStepsUpTo(rec, f, to);
-  if (!open.length) return null;
-  const names = open.map((g) => `“${clipText(g.title, 60)}”`).join(', ');
+  // The required fields of the phases it leaves (docs/jobflows/PHASE-FIELDS.md): the board's, and its flow's.
+  const missing = from >= 0 ? JF.moveMissing(rec, f.choices[from].label, f.choices[to].label) : [];
+  if (!open.length && !missing.length) return null;
+  const fieldNames = missing.map((x) => x.name).join(', ');
   const steps = open.map((g) => ({ id: g.id, title: g.title, campaignId: g.campaignId, stage: g.stage, open: tasksInOrder(g).filter((x) => !stepDone(x)).length, needs: needsOf(g).filter((n) => !n.met).length }));
   if (override != null) {
-    if (!auth || !isAdmin(auth)) return { status: 403, error: 'Only an owner or admin can move a job on with work still open.', steps };
+    if (!auth || !isAdmin(auth)) return { status: 403, error: 'Only an owner or admin can move a job on with work still open.', steps, missing };
     const why = cleanText(String(override), 300).trim();
-    if (!why) return { status: 400, error: 'Say why it can move on with work still open.', steps };
-    PJ.recordActivity(rec.id, { kind: 'override', note: `Moved to ${f.choices[to].label} with ${names} still open: ${why}`, by: auth.member });
+    if (!why) return { status: 400, error: 'Say why it can move on with work still open.', steps, missing };
+    const left = [open.length ? open.map((g) => `“${clipText(g.title, 60)}”`).join(', ') + ' still open' : null, missing.length ? `${fieldNames} not filled in` : null].filter(Boolean).join(' and ');
+    PJ.recordActivity(rec.id, { kind: 'override', note: `Moved to ${f.choices[to].label} with ${left}: ${why}`, by: auth.member });
     return null;
   }
+  if (!open.length) {
+    if (flow) PJ.recordActivity(rec.id, { kind: 'held', note: `Tried to move it to ${f.choices[to].label}: ${fieldNames} not filled in yet`, by: flow.name, auto: true });
+    return { status: 409, error: `${JF.phaseText(missing)}, so this can’t move to ${f.choices[to].label} yet${auth && isAdmin(auth) ? '. Fill it in first, or move it on anyway with a reason' : '. Fill it in first'}.`, steps, missing };
+  }
+  const names = open.map((g) => `“${clipText(g.title, 60)}”`).join(', ');
   const one = open.length === 1;
   const lt = typeOfP(p, rec.typeId);
   if (flow) PJ.recordActivity(rec.id, { kind: 'held', note: `Tried to move it to ${f.choices[to].label}: ${names} ${one ? 'isn’t' : 'aren’t'} done yet`, by: flow.name, auto: true });
   automate(rec.wsId, 'record.held', { record: rec, project: p, list: lt, recordName: String(rec.values[lt.primary] ?? ''), stageLabel: f.choices[to].label, goal: open[0], campaign: db.campaigns[open[0].campaignId],
     who: auth?.member || flow?.name || 'The API', whoId: auth?.memberId || null, private: !!p.private });
-  return { status: 409, error: `${names} ${one ? 'isn’t' : 'aren’t'} done yet, so this can’t move to ${f.choices[to].label}. Finish what’s left on ${one ? 'it' : 'them'} first${auth && isAdmin(auth) ? ', or move it on anyway with a reason' : ''}.`, steps };
+  return { status: 409, error: `${names} ${one ? 'isn’t' : 'aren’t'} done yet${missing.length ? ` (and ${fieldNames} not filled in)` : ''}, so this can’t move to ${f.choices[to].label}. Finish what’s left on ${one ? 'it' : 'them'} first${auth && isAdmin(auth) ? ', or move it on anyway with a reason' : ''}.`, steps, missing };
 }
 // Stock used, gear checked out, a visit done or a job's field filled in can finish a step: look again.
 // A person's change: once, soon (many changes in one moment, one look). An automation's change: right away, inside
