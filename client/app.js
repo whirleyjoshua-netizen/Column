@@ -7322,8 +7322,9 @@
     ].filter(Boolean);
     return h('div', { class: 'home' },
       h('div', { class: 'home-top' },
-        h('div', {}, h('h1', {}, `${hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'}, ${first}`),
-          h('p', { class: 'home-sub' }, new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + ' · ' + summary)),
+        h('div', { class: 'home-hello' }, h('img', { class: 'home-mascot', src: '/mascot.webp', alt: '' }),
+          h('div', {}, h('h1', {}, `${hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'}, ${first}`),
+            h('p', { class: 'home-sub' }, new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + ' · ' + summary))),
         h('div', { class: 'home-top-btns' }, toolOn('sidekick') ? h('button', { class: 'btn small home-brief-btn', disabled: HM.busy, onclick: () => homeBrief(d) }, HM.busy ? 'Thinking…' : HM.brief ? '✦ Brief me again' : '✦ Brief me') : null,
           h('button', { class: 'btn small widgets-edit', title: 'Pick and order Home’s widgets', onclick: widgetsSheet }, 'Edit widgets'))),
       HM.brief ? h('div', { class: 'home-brief' }, h('p', {}, HM.brief.text), h('small', {}, `Sidekick · ${ago(HM.brief.at)}`)) : null,
