@@ -3785,7 +3785,7 @@
     // Tools (the owner, 2026-11-16): at the far right of the strip; it opens the split on the right, beside the page.
     tools: { label: 'Tools', open: () => openTool('tools'), on: () => false },
     bills: { label: 'Money', ok: () => toolOn('bills') && moneyTabs().length > 0 }, // Tools → Money: the same pages, in the split
-    contacts: { label: 'Contacts', ok: () => toolOn('contacts') && memberMay('contacts') },
+    contacts: { label: 'Leads', ok: () => toolOn('contacts') && memberMay('contacts') }, // Contacts is Leads (the owner, 2026-11-29)
     email: { label: 'Email', ok: () => toolOn('email') && mayEmail() },
     folders: { label: 'Folders', ok: () => toolOn('folders') },
     meetings: { label: 'Meetings', ok: () => toolOn('meetings') },
@@ -4323,7 +4323,7 @@
   // (Function declarations: the tab bar draws while the app starts, before Jobs' and Boards' state further down exists.)
   function hasJobLists() { return (S.projects || []).some((p) => (p.types || []).some((t) => !!t.trade || t.key === 'jobs')); }
   function jobSolo() { try { return !!PR.solo; } catch { return false; } }
-  const BAR_SHORT = { 'go:home': 'Home', 'go:new': 'New', 'go:more': 'More', 'tab:jobs': 'Jobs', 'tab:day': 'Calendar', 'tool:chat': 'Chat', 'tab:contacts': 'Contacts' };
+  const BAR_SHORT = { 'go:home': 'Home', 'go:new': 'New', 'go:more': 'More', 'tab:jobs': 'Jobs', 'tab:day': 'Calendar', 'tool:chat': 'Chat', 'tab:contacts': 'Leads' };
   const BAR_TIP = { 'go:new': 'New job, to-do, message or contact', 'go:more': 'Everything else, and Settings' };
   function renderAppDock() {
     const nav = $('#appDock');
@@ -13832,7 +13832,7 @@
 
   // ---------- Contacts: the team's people (owners only) ----------
   // Typed in, imported from a spreadsheet, or filled by PSS. Tick people to email them; tap one to change it.
-  const CT = { q: '', stage: '', source: '', kind: store.get('ctKind', 'all'), group: store.get('ctGroup', ''), picked: new Set(), sort: store.get('ctSort', null) };
+  const CT = { q: '', stage: '', source: '', kind: store.get('ctKind', 'leads'), lg: false, group: store.get('ctGroup', ''), picked: new Set(), sort: store.get('ctSort', null) };
   // Contacts come with the team's groups (vendors, inspectors, a lawyer…); keep both.
   const ctLoaded = (r) => { if (r?.groups) S.cgroups = r.groups; return r?.contacts; };
   const cgroups = () => S.cgroups || [];
@@ -13927,12 +13927,11 @@
       dupes.length ? h('button', { class: 'btn small', onclick: () => dupesSheet(dupes) }, `Duplicates · ${dupes.length}`) : null,
       S.pss?.connected ? h('small', { class: 'day-hint' }, 'PSS keeps its leads current here.') : null,
       S.gc?.connected ? h('small', { class: 'day-hint' }, `Google Contacts (${S.gc.account}) keeps its people current here.`) : S.gc?.configured ? h('button', { class: 'btn small', onclick: connectGc }, 'Connect Google Contacts') : null);
-    if (!all.length) return [tools, h('p', { class: 'day-hint' }, 'Nobody here yet. Add people one at a time, import a spreadsheet (CSV), connect Google Contacts, or connect PSS admin in Settings to bring in your website’s leads.')];
+    // Nobody yet: Leads' column still shows (Lists, Lead gen), with how to fill it.
+    if (!all.length && !(CT.lg && amAdmin())) { const empty = [tools, h('p', { class: 'day-hint' }, 'Nobody here yet. Add people one at a time, import a spreadsheet (CSV), connect Google Contacts, or connect PSS admin in Settings to bring in your website’s leads.')]; return document.body.classList.contains('wide') ? [h('div', { class: 'ct-layout ld-layout' }, ldRail(all, false), h('div', { class: 'ct-main' }, ...empty))] : [ldRail(all, true), ...empty]; }
     const q = h('input', { type: 'search', value: CT.q, placeholder: 'Search name, company, phone, email, city', 'aria-label': 'Search contacts' });
     const kind = CT_KINDS.some(([k]) => k === CT.kind) ? CT.kind : 'all';
     const inKind = all.filter((x) => ctKindOk(kind, x));
-    const kinds = h('div', { class: 'seg ct-kinds', role: 'tablist', 'aria-label': 'Who' }, CT_KINDS.map(([k, l]) => h('button', { type: 'button', role: 'tab', 'data-kind': k, 'aria-selected': String(kind === k), class: kind === k ? 'on' : null,
-      onclick: () => { CT.kind = k; CT.source = ''; CT.picked.clear(); store.set('ctKind', k); renderTool(); } }, l, ' ', h('small', {}, String(all.filter((x) => ctKindOk(k, x)).length)))));
     const srcs = [...new Map(inKind.filter((x) => x.source).map((x) => [x.source, inKind.filter((y) => y.source === x.source).length])).entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: 'base' }));
     if (CT.source && !srcs.some(([v]) => v === CT.source)) CT.source = '';
     const source = srcs.length ? h('select', { class: 'ct-source', 'aria-label': 'Where they came from' }, h('option', { value: '' }, 'All sources'), srcs.map(([v, n]) => h('option', { value: v, selected: CT.source === v }, `${v} · ${n}`))) : null;
@@ -14004,13 +14003,63 @@
     stage?.addEventListener('change', show);
     source?.addEventListener('change', show);
     show();
-    const main = [tools, h('div', { class: 'ct-kinds-row' }, kinds, clientsMap), h('div', { class: 'contacts-bar' }, ...[q, source, stage].filter(Boolean)), count, box, bar];
-    return document.body.classList.contains('wide') ? [h('div', { class: 'ct-layout' }, ctGroupsRail(all, false), h('div', { class: 'ct-main' }, ...main))] : [ctGroupsRail(all, true), ...main];
+    if (clientsMap) tools.append(clientsMap);
+    const main = CT.lg && amAdmin() ? [ctLeadGen(all)] : [tools, h('div', { class: 'contacts-bar' }, ...[q, source, stage].filter(Boolean)), count, box, bar];
+    return document.body.classList.contains('wide') ? [h('div', { class: 'ct-layout ld-layout' }, ldRail(all, false), h('div', { class: 'ct-main' }, ...main))] : [ldRail(all, true), ...main];
+  }
+  // ----- Leads' own column (the owner, 2026-11-29: "a slim side bar … a tab for leads, a tab for clients, a + for … any
+  // custom contact list … and a page … called Lead gen"): Leads, Clients, Everyone, the team's lists (+), Lead gen. -----
+  function ldPick(v) {
+    CT.source = ''; CT.picked.clear();
+    if (v === 'leadgen') CT.lg = true;
+    else if (v.startsWith('g:')) { CT.lg = false; CT.kind = 'all'; CT.group = v.slice(2); store.set('ctGroup', CT.group); }
+    else { CT.lg = false; CT.kind = v; CT.group = ''; store.set('ctGroup', ''); store.set('ctKind', v); }
+    renderTool();
+  }
+  function ldRail(all, chips) {
+    if (CT.group && !cgroupById(CT.group)) CT.group = '';
+    const view = CT.lg && amAdmin() ? 'leadgen' : CT.group ? 'g:' + CT.group : CT.kind || 'leads';
+    const cnt = (f) => all.filter(f).length;
+    const item = (v, ic, label, n, cls = '') => h('button', { type: 'button', class: 'ld-item' + cls + (view === v ? ' on' : ''), ...(v.startsWith('g:') ? { 'data-group': v.slice(2) } : { 'data-view': v }), 'aria-pressed': String(view === v), title: label, onclick: () => ldPick(v) },
+      h('span', { class: 'ld-ic', 'aria-hidden': 'true' }, ic), h('span', { class: 'ld-l' }, label), n != null ? h('small', { class: 'ld-c' }, String(n)) : null);
+    const lists = cgroups().map((g) => h('div', { class: 'ld-row' }, item('g:' + g.id, g.icon || '•', g.name, cnt((x) => (x.groups || []).includes(g.id)), ' ld-list'),
+      amAdmin() && !chips ? h('button', { type: 'button', class: 'ld-more', 'aria-label': `${g.name}: options`, onclick: (e) => ctGroupOptions(e.currentTarget, g) }, '⋯') : null));
+    return h('nav', { class: 'ld-rail' + (chips ? ' ld-chips' : ''), 'aria-label': 'Leads' },
+      item('leads', '🎯', 'Leads', cnt(ctIsLead)), item('clients', '⭐', 'Clients', cnt(ctIsClient)), item('all', '👥', 'Everyone', all.length),
+      h('div', { class: 'ld-sec' }, h('span', {}, 'Lists'), amAdmin() ? h('button', { type: 'button', class: 'ld-add', 'aria-label': 'New list', title: 'New list', onclick: () => ctNewGroupSheet() }, '+') : null),
+      ...lists,
+      amAdmin() ? h('div', { class: 'ld-foot' }, item('leadgen', '⚡', 'Lead gen', null, ' ld-gen-btn')) : null);
+  }
+  // Lead gen (owners and admins): where leads come from, how many became clients, and the ways leads come in.
+  function ctLeadGen(all) {
+    const now = Date.now(), d30 = now - 30 * 864e5;
+    const by = new Map();
+    for (const x of all) { const k = x.source || 'Added by hand'; const r = by.get(k) || { n: 0, won: 0, recent: 0 }; r.n++; if (ctIsClient(x)) r.won++; if ((x.createdAt || 0) >= d30) r.recent++; by.set(k, r); }
+    const rows = [...by.entries()].sort((a, b) => b[1].n - a[1].n);
+    const sourced = all.filter((x) => x.source);
+    const won = sourced.filter(ctIsClient).length;
+    const stat = (n, label, cls = '') => h('div', { class: 'ld-stat ' + cls }, h('b', {}, String(n)), h('small', {}, label));
+    const way = (ic, name, sub, on, act, run) => h('div', { class: 'ld-way' + (on ? ' on' : '') }, h('span', { class: 'ld-way-ic', 'aria-hidden': 'true' }, ic), h('div', { class: 'ld-way-t' }, h('b', {}, name), h('small', {}, sub)),
+      h('button', { type: 'button', class: 'btn small' + (on ? '' : ' primary-btn'), onclick: run }, act));
+    return h('div', { class: 'ld-gen' },
+      h('p', { class: 'ld-gen-lede' }, 'Where your leads come from, how many become clients, and every way to bring more in.'),
+      h('div', { class: 'ld-stats' }, stat(all.filter((x) => (x.createdAt || 0) >= d30).length, 'new in 30 days'), stat(all.filter(ctIsLead).length, 'leads open'), stat(won, 'became clients'), stat(sourced.length ? Math.round((won / sourced.length) * 100) + '%' : '—', 'win rate', 'ld-rate')),
+      h('section', { class: 'ld-card' }, h('div', { class: 'ld-card-h' }, 'Where leads come from'),
+        rows.length ? h('div', { class: 'ld-src' }, h('div', { class: 'ld-src-row ld-src-h' }, h('span', {}, 'Source'), h('span', {}, 'People'), h('span', {}, 'Clients'), h('span', {}, 'Win rate'), h('span', {}, 'Last 30 days')),
+          rows.map(([k, r]) => h('button', { type: 'button', class: 'ld-src-row', 'data-src': k, onclick: () => { CT.lg = false; CT.kind = 'all'; CT.group = ''; CT.source = k === 'Added by hand' ? '' : k; renderTool(); } },
+            h('span', { class: 'ld-s' }, k), h('span', { class: 'ld-n' }, String(r.n)), h('span', { class: 'ld-won' }, String(r.won)), h('span', {}, h('i', { class: 'ld-bar', style: `--w:${Math.round((r.won / r.n) * 100)}%` }), `${Math.round((r.won / r.n) * 100)}%`), h('span', {}, String(r.recent)))))
+          : h('p', { class: 'day-hint' }, 'No one yet. Turn on a way below and your first leads land here.')),
+      h('section', { class: 'ld-card' }, h('div', { class: 'ld-card-h' }, 'Ways leads come in'),
+        h('div', { class: 'ld-ways' },
+          way('🌐', 'Your website’s forms', APPS.leads?.on ? 'On: every form on your site sends leads here.' : 'Any form on your site, or a funnel or form tool, sends its leads straight here.', !!APPS.leads?.on, APPS.leads?.on ? 'Open' : 'Set up', () => openApps('leads')),
+          way('🪪', 'Your business card', 'A link and QR code; whoever saves your card can leave their details.', false, 'Open', () => openTool('cards')),
+          way('📅', 'Bookings', 'Calendly or Cal.com: whoever books is a lead, with their booking.', false, 'Set up', () => openApps('calendly')),
+          way('📱', 'Your phone and spreadsheets', 'Bring in the people you already know.', false, 'Import', () => ctImportSheet()))));
   }
   // ----- contact groups: vendors, inspectors, a lawyer, partners, mentors… (2026-11-19) -----
   const CG_START = [['🧾', 'Customers'], ['🚚', 'Vendors & suppliers'], ['🛠️', 'Subcontractors'], ['🔍', 'Inspectors'], ['🤝', 'Partners'], ['🧭', 'Mentors & advisors'], ['⚖️', 'Legal & accounting'], ['🏠', 'Personal']];
   const ctGroupChips = (x) => ((x.groups || []).length ? h('span', { class: 'ct-gchips' }, (x.groups || []).map((id) => cgroupById(id)).filter(Boolean).map((g) => h('span', { class: 'ct-gchip' }, cgLabel(g)))) : null);
-  const ctPick = (g) => { CT.group = g; CT.picked.clear(); store.set('ctGroup', g); renderTool(); };
+  const ctPick = (g) => { CT.group = g; CT.lg = false; if (g) CT.kind = 'all'; CT.picked.clear(); store.set('ctGroup', g); renderTool(); };
   async function ctNewGroup(name, icon, then) {
     try {
       const g = await api('POST', '/contact-groups', { name, ...(icon ? { icon } : {}) });
@@ -14112,6 +14161,8 @@
     ].filter(Boolean), look ? null : async () => {
       const body = Object.fromEntries(Object.entries(f).filter(([, el]) => !el.disabled).map(([k, el]) => [k, el.value]));
       Object.assign(body, { tags: tags.value, dne: dne.checked, groups: [...inGroups].filter((id) => cgroupById(id)) });
+      // Added from Leads it's a lead; from Clients, a client (so it shows where it was added).
+      if (!x && !body.stage && !CT.group && !CT.lg && toolOpen === 'contacts') { if (CT.kind === 'leads') body.stage = 'New'; else if (CT.kind === 'clients') body.stage = 'Client'; }
       const y = x ? await api('PATCH', '/contacts/' + x.id, body) : await api('POST', '/contacts', body);
       S.contacts = [...(S.contacts || []).filter((z) => z.id !== y.id), y];
       renderTool();
@@ -15265,7 +15316,7 @@
   }
 
   // ---------- tools: small apps that open in a drawer, so the tabs stay as they are ----------
-  const TOOLS = { agents: { name: 'Your team', render: agentsTool }, hq: { name: 'Company HQ', render: hqTool }, sidekick: { name: 'Sidekick', render: sidekickTool }, docs: { name: 'Folders & Docs', render: docsTool }, bills: { name: 'Money', render: financeTool }, contacts: { name: 'Contacts', render: contactsTool }, email: { name: 'Email', render: emailTool }, meetings: { name: 'Meeting notes', render: meetingsTool }, planner: { name: 'Planner', render: plannerTool }, folders: { name: 'Folders & Docs', render: foldersTool }, map: { name: 'Map', render: mapTool }, signs: { name: 'Signatures', render: signsTool }, cards: { name: 'Business card', render: cardTool }, templates: { name: 'Templates', render: () => templatesTool() }, inventory: { name: 'Inventory', render: () => inventoryTool() }, automations: { name: 'Automations', render: () => automationsTool() }, jobs: { name: 'Jobs', render: () => jobsTool() }, money: { name: 'Money', render: financeTool }, column: { name: 'Stacks', render: () => [stacksInSplit()] }, chat: { name: 'Chat', render: () => [chatInSplit()] }, tools: { name: 'Tools', render: toolsPage }, vault: { name: 'Vault', render: vaultTool }, news: { name: 'News', render: () => NEWS.render() } };
+  const TOOLS = { agents: { name: 'Your team', render: agentsTool }, hq: { name: 'Company HQ', render: hqTool }, sidekick: { name: 'Sidekick', render: sidekickTool }, docs: { name: 'Folders & Docs', render: docsTool }, bills: { name: 'Money', render: financeTool }, contacts: { name: 'Leads', render: contactsTool }, email: { name: 'Email', render: emailTool }, meetings: { name: 'Meeting notes', render: meetingsTool }, planner: { name: 'Planner', render: plannerTool }, folders: { name: 'Folders & Docs', render: foldersTool }, map: { name: 'Map', render: mapTool }, signs: { name: 'Signatures', render: signsTool }, cards: { name: 'Business card', render: cardTool }, templates: { name: 'Templates', render: () => templatesTool() }, inventory: { name: 'Inventory', render: () => inventoryTool() }, automations: { name: 'Automations', render: () => automationsTool() }, jobs: { name: 'Jobs', render: () => jobsTool() }, money: { name: 'Money', render: financeTool }, column: { name: 'Stacks', render: () => [stacksInSplit()] }, chat: { name: 'Chat', render: () => [chatInSplit()] }, tools: { name: 'Tools', render: toolsPage }, vault: { name: 'Vault', render: vaultTool }, news: { name: 'News', render: () => NEWS.render() } };
   let toolOpen = null;
   // The split (the owner, 2026-11-16): Tools, and every tool in it or in Settings → Business, opens in a panel on the
   // right of whatever page is showing, wherever it's opened from (a link, Home, Sidekick, Settings), with a button to
@@ -16689,7 +16740,9 @@
     // Folders & Docs: one tool, a switch between the two sides when both are on for the team.
     const both = (toolOpen === 'docs' || toolOpen === 'folders') && toolOn('docs') && toolOn('folders');
     const dfSwitch = both ? h('div', { class: 'seg df-switch', role: 'tablist' }, [['docs', 'Docs'], ['folders', 'Folders']].map(([k, l]) => h('button', { class: toolOpen === k ? 'on' : null, role: 'tab', 'aria-selected': String(toolOpen === k), 'data-df': k, onclick: () => toolOpen !== k && openTool(k) }, l))) : null;
-    el.replaceChildren(...[h('h2', {}, TOOLS[toolOpen].name, h('button', { class: 'icon-btn', html: I.close, 'aria-label': 'Close', onclick: closeTool })), dfSwitch, ...TOOLS[toolOpen].render()].filter(Boolean));
+    // No title across the top of a page (the owner, 2026-11-29: "all the titles on all the pages can go"): the name is
+    // kept for screen readers (.tool-title, hidden by CSS at full size), and ✕ stays.
+    el.replaceChildren(...[h('h2', {}, h('span', { class: 'tool-title' }, TOOLS[toolOpen].name), h('button', { class: 'icon-btn', html: I.close, 'aria-label': 'Close', onclick: closeTool })), dfSwitch, ...TOOLS[toolOpen].render()].filter(Boolean));
     el.scrollTop = keep;
   }
 
