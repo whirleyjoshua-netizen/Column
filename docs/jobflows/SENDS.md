@@ -45,6 +45,8 @@ Categories (fixed; the test refuses others):
 | `server/index.js` | `.sendMail(` | 5 | approval, ticket, internal | Mail tool campaign (its review); Email the signing link (`sign-email`); the Mail tool's test email to yourself; emailSignLink from the sender's mailbox (`sign-send`, `sign-remind`); agentEmail from a mailbox (`contact-email`, accepted agent drafts) |
 | `server/index.js` | `SIGNOFF_MAIL(` | 2 | own action, ticket | emailCustomer (the signed copy); emailSignLink through Kloomie |
 | `server/index.js` | `agentEmail(` | 1 | ticket, approval | POST /contacts/:id/email |
+| `server/index.js` | `agentEmail(` | 1 | team switch | the instant reply (Leads → Lead gen, owners and admins switch it on; it says it sends by itself; only to new leads from the website's forms, the lead webhook, the business card or a booking) |
+| `server/index.js` | `sendText(` | 1 | team switch | the instant reply's text, when it's switched on and texting is connected |
 | `server/jobflows.js` | `flowTell(` | 6 | ticket, auto step | Send the quote (`quote`); Send on a waiting message; the current step's message, the quote follow-up, the invoice email, payment reminders, each only when set to send by itself |
 | `server/signoff.js` | `emailCustomer(` | 1 | own action | the signed copy, after the customer signs |
 | `server/signoff.js` | `emailSignLink(` | 2 | ticket | `sign-send`, `sign-remind` |
