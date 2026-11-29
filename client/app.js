@@ -7449,6 +7449,7 @@
         h('div', { class: 'btns' },
           h('button', { class: 'btn primary-btn', 'data-act': 'next-open', onclick: () => openJob(v.projectId, v.recordId, v.visitId) }, 'Open job'),
           CK.data ? clockBtn(v.recordId, v.visitId) : null,
+          v.where ? h('a', { class: 'btn', 'data-act': 'next-nav', target: '_blank', rel: 'noopener', href: /iPhone|iPad|Macintosh/.test(navigator.userAgent) ? `https://maps.apple.com/?daddr=${encodeURIComponent(v.where)}` : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(v.where)}` }, '🧭 Navigate') : null,
           jbChatOff() ? null : h('button', { class: 'btn', 'data-act': 'next-chat', onclick: () => jbOpenChat(v.recordId, null) }, '💬 Chat'))));
   }
   function homeView() {
@@ -16725,7 +16726,7 @@
     const all = boardsOnly().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     const list = all.filter((p) => !p.archived), gone = all.filter((p) => p.archived);
     return [
-      h('div', { class: 'pj-head' }, h('button', { class: 'icon-btn pj-close', 'aria-label': 'Close Boards', html: I.close, onclick: closeProjects }), h('h2', {}, 'Boards'), h('span', { style: 'flex:1' }), h('button', { class: 'btn pj-use-tpl', onclick: () => newProjectSheet() }, 'Use a template'), h('button', { class: 'btn primary-btn pj-new-board', onclick: (e) => newBlankBoard(e.currentTarget) }, '+ New board')),
+      h('div', { class: 'pj-head' }, h('button', { class: 'icon-btn pj-close', 'aria-label': 'Close Boards', html: I.close, onclick: closeProjects }), h('h2', {}, 'Boards'), h('span', { style: 'flex:1' }), amAdmin() ? h('button', { class: 'btn pj-trash', title: 'Deleted in the last 30 days', onclick: recordTrashSheet }, '🗑 Deleted') : null, h('button', { class: 'btn pj-use-tpl', onclick: () => newProjectSheet() }, 'Use a template'), h('button', { class: 'btn primary-btn pj-new-board', onclick: (e) => newBlankBoard(e.currentTarget) }, '+ New board')),
       list.length ? h('div', { class: 'pj-grid' }, list.map((p) => h('button', { class: 'pj-card', onclick: () => openProject(p.id) },
         h('span', { class: 'pj-ic' }, p.icon || '📁'),
         h('b', {}, p.name, p.private ? h('small', { title: 'Private' }, ' 🔒') : null),
@@ -18187,7 +18188,7 @@
     // Work: visits, the campaigns and tasks, the field forms (checklist, measurements, readings, signature, permit),
     // and the equipment on it.
     const work = () => [
-      job && clockLoad() ? h('div', { class: 'btns pj-clock' }, clockBtn(r.id, null, 'btn small')) : null,
+      job ? h('div', { class: 'btns pj-clock' }, clockLoad() ? clockBtn(r.id, null, 'btn small') : null, h('button', { class: 'btn small pj-payhere', 'data-act': 'payhere', onclick: () => payHere(r) }, '💳 Let the customer pay')) : null,
       custFields.length ? prVisits(p, t, r) : null,
       prActivity(p, t, r, 'work'),
       !camps.length && !jobTasks.length ? h('p', { class: 'day-hint' }, 'No campaign or tasks yet. Start one with + Campaign on the Overview, and its steps show here.') : null,
@@ -18215,7 +18216,7 @@
     const body = { overview, client, work, finance, files, activity }[tab]();
     return h('aside', { class: 'pj-panel' + (itemFields.length || richFields.length ? ' wide' : '') + (tabBar ? ' tabbed' : ''), 'data-id': r.id, 'data-tab': tab },
       h('div', { class: 'pj-panel-h' }, h('small', {}, `${t.icon || ''} ${t.singular || t.name}`), h('span', { style: 'flex:1' }),
-        h('button', { class: 'icon-btn', 'aria-label': 'Record options', html: I.more, onclick: (e) => openMenu(e.currentTarget, [pinRow('rec:' + r.id, recName(t, r)), { label: 'Share to chat…', run: () => shareMenu(e.target, linkToken('record', r.id)) }, t.scan ? { label: 'New label (the old one stops working)…', run: async () => { try { await api('POST', `/records/${r.id}/tag`); prLabels(p, t, [r.id]); } catch (er) { toast(er.message); } } } : null, { label: `Delete this ${(t.singular || 'record').toLowerCase()}`, danger: true, run: async () => { if (await prCall('DELETE', '/records/' + r.id)) { PR.records.set(p.id, prRecs(p.id).filter((x) => x.id !== r.id)); PR.panel = null; renderProjects(); } } }].filter(Boolean)) }),
+        h('button', { class: 'icon-btn', 'aria-label': 'Record options', html: I.more, onclick: (e) => openMenu(e.currentTarget, [pinRow('rec:' + r.id, recName(t, r)), { label: 'Share to chat…', run: () => shareMenu(e.target, linkToken('record', r.id)) }, t.scan ? { label: 'New label (the old one stops working)…', run: async () => { try { await api('POST', `/records/${r.id}/tag`); prLabels(p, t, [r.id]); } catch (er) { toast(er.message); } } } : null, { label: `Delete this ${(t.singular || 'record').toLowerCase()}`, danger: true, run: async () => { const y = await prCall('DELETE', '/records/' + r.id); if (y) { PR.records.set(p.id, prRecs(p.id).filter((x) => x.id !== r.id)); PR.panel = null; renderProjects(); if (y.trashed) recordTrashed(p, t, r); } } }].filter(Boolean)) }),
         h('button', { class: 'icon-btn', 'aria-label': 'Close', title: PR.solo ? 'Back' : 'Close', html: PR.solo ? I.back : I.close, onclick: () => { PR.panel = null; PR.visit = null; renderProjects(); } })),
       title,
       t.scan ? assetBar(p, t, r) : null,
@@ -19471,6 +19472,50 @@
     prUpsertProject(p);
     PR.records.set(p.id, []);
     return p;
+  }
+  // Paying on site (the team audit): the job's unpaid sent invoice as a QR code for the customer to scan, or a link to
+  // text them; no amounts for the crew (the customer's page has them).
+  async function payHere(r) {
+    let y;
+    try { y = await api('GET', `/records/${r.id}/payhere`); } catch (e) { return toast(e.message); }
+    if (!y.invoices.length) return toast('Nothing to pay yet: the office sends the invoice, then it shows here.');
+    const x = y.invoices[0];
+    sheet(`Pay ${x.number || 'the invoice'}`, [
+      h('p', { class: 'day-hint' }, 'The customer scans this with their phone’s camera, or opens the link, to see the invoice and pay it.'),
+      h('div', { class: 'payhere-qr' }, h('img', { src: x.qr, alt: 'QR code to pay ' + (x.number || 'the invoice'), width: 220, height: 220 })),
+      h('div', { class: 'btns' },
+        h('a', { class: 'btn', href: 'sms:?&body=' + encodeURIComponent('Here’s your invoice: ' + x.url) }, '💬 Text the link'),
+        h('button', { class: 'btn', onclick: () => { copyText(x.url); toast('Link copied'); } }, 'Copy link')),
+      y.invoices.length > 1 ? h('p', { class: 'day-hint' }, `${y.invoices.length - 1} more unpaid on this job: the office has them in Invoices.`) : null,
+    ]);
+  }
+  // Deleted records go to a 30-day trash, with undo (the team audit, 2026-11-28: a $7,400 job was deleted for good).
+  async function recordRestore(id) {
+    try {
+      const y = await api('POST', `/record-trash/${id}/restore`);
+      if (y.record) { prUpsertRecord(y.record); renderProjects(); }
+      toast('Brought back');
+      return true;
+    } catch (e) { toast(e.message); return false; }
+  }
+  function recordTrashed(p, t, r) {
+    const what = (t.singular || 'record').toLowerCase();
+    if (amAdmin()) toast(`Deleted “${recName(t, r)}”. It’s in Boards → Deleted for 30 days.`, { label: 'Undo', run: () => recordRestore(r.id) });
+    else toast(`Deleted the ${what}. An owner or admin can bring it back for 30 days.`);
+  }
+  async function recordTrashSheet() {
+    const list = h('div', { class: 'rt-list' }, h('p', { class: 'day-hint' }, 'Loading…'));
+    const draw = async () => {
+      let xs;
+      try { xs = await api('GET', '/record-trash'); } catch (e) { list.replaceChildren(h('p', { class: 'err' }, e.message)); return; }
+      list.replaceChildren(...(xs.length ? xs.map((x) => h('div', { class: 'srow rt-row', 'data-rec': x.id },
+        h('span', {}, x.name, h('small', {}, [x.list, x.project, `deleted by ${x.by} ${ago(x.at)}`, `gone for good ${new Date(x.until).toLocaleDateString()}`].filter(Boolean).join(' · '))),
+        h('span', { class: 'btns' },
+          h('button', { class: 'btn small primary-btn rt-restore', onclick: async () => { if (await recordRestore(x.id)) draw(); } }, 'Restore'),
+          h('button', { class: 'btn small danger rt-forever', onclick: (e) => confirmClick(e.currentTarget, async () => { try { await api('DELETE', '/record-trash/' + x.id); draw(); toast('Deleted for good'); } catch (er) { toast(er.message); } }) }, 'Delete for good')))) : [h('p', { class: 'day-hint' }, 'Nothing deleted in the last 30 days.')]));
+    };
+    sheet('Deleted', [h('p', { class: 'day-hint' }, 'Jobs and other records deleted in the last 30 days, with their visits, Checklist and draft invoices. Restore puts them back as they were; after 30 days they’re gone for good.'), list]);
+    draw();
   }
   // Lists a job for a customer can go in: any with a customer (contact) field, in projects this person sees.
   const jobLists = () => (S.projects || []).flatMap((p) => p.types.filter((t) => t.fields.some((f) => f.type === 'contact')).map((t) => ({ p, t })));
