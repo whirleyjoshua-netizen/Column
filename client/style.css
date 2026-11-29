@@ -5950,3 +5950,13 @@ body.wide #projects .pj-board .pj-col { min-height: calc(100vh - 330px); }
 .qb-sheet .dl-page { box-shadow: 0 2px 14px rgba(0, 0, 0, 0.12); }
 .qb-name { font: inherit; font-weight: 600; font-size: 16px; padding: 6px 10px; border: 1px solid transparent; border-radius: 9px; background: none; min-width: 260px; color: var(--text); }
 .qb-name:hover, .qb-name:focus { border-color: var(--line); background: var(--card); }
+/* The invoice builder (Money → Invoices, an invoice), beside the quote builder's look. */
+.ib-sched { display: flex; flex-direction: column; gap: 6px; }
+.ib-sch-row { display: grid; grid-template-columns: minmax(0, 1.2fr) 140px 90px 64px minmax(0, 1fr) 28px; gap: 6px; align-items: center; }
+.ib-sch-row input { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.ib-pay { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.ib-pay input, .ib-pay select { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.ib-pay input { width: 110px; }
+.ib-remind { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 10px; }
+.ib-log { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); }
+.ib .docs-grid input { font: inherit; font-size: 13.5px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; }
