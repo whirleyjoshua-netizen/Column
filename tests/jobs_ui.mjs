@@ -123,7 +123,7 @@ try {
   // Phase 2 (docs/jobflows/PHASE2.md §5): Items, the builder's billing, the Quote step, the automatic invoice, and
   // Quotes and Invoices in Jobs.
   // Quotes and Invoices are Workspace tabs of their own (the owner, 2026-11-29); Clients is in Contacts.
-  ok(await A.ev(`['jobs', 'map', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`), 'an owner’s Jobs has Jobs, Map and Job Flows (Overview is beside the jobs; Items is in Money): ' + await A.ev(`[...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`));
+  ok(await A.ev(`['jobs', 'map', 'services', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`), 'an owner’s Jobs has Jobs, Map, Services and Job Flows (Overview is beside the jobs; Items is in Money): ' + await A.ev(`[...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`));
   await moneyTab('items');
   ok(await A.until(`!!${TOOL('[data-act=new-item]')}`), 'Items opens, with + New item');
   await A.tap(TOOL('[data-act=new-item]'));
@@ -337,8 +337,11 @@ try {
   await A.until(`!document.querySelector('#sheet').classList.contains('hidden')`);
   await A.pick(`document.querySelector('#sheet select[aria-label=Flow]')`, flow.id);
   ok(await A.ev(`document.querySelectorAll('#sheet .jb-preview li').length === 4`), 'New job shows the flow’s steps');
-  await A.type(`document.querySelector('#sheet input')`, 'Dana · 3 cans');
-  ok(await A.pick(`document.querySelector('#sheet select[aria-label=Client]')`, dana.id), 'New job lets you pick the client from Contacts');
+  // The client is found in Contacts by typing (New job: client, services, details; the owner, 2026-11-29).
+  await A.type(`document.querySelector('#sheet input[name=njclient]')`, 'Dana');
+  await A.tap(`document.querySelector('#sheet .nj-hits [data-contact="${dana.id}"]')`);
+  ok(await A.until(`!!document.querySelector('#sheet .nj-picked') && /Dana/.test(document.querySelector('#sheet .nj-picked').textContent)`), 'New job lets you pick the client from Contacts');
+  await A.ev(`(() => { const i = document.querySelector('#sheet input[name=jobname]'); i.value = 'Dana · 3 cans'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
   await A.tap(btnText('#sheet', 'Start the job'));
   ok(await A.until(`!!document.querySelector('#projects .jb-card')`, 8000), 'Start the job opens it, its flow on the Overview');
   ok(await A.until(`document.querySelectorAll('#projects .jb-step').length === 4 && document.querySelector('#projects .jb-step[data-state=done]')?.textContent.includes('Add client info')`), 'its 4 steps in a row, Add client info already done (the client was picked): ' + await A.ev(`[...document.querySelectorAll('#projects .jb-step')].map((x) => x.dataset.state + ':' + x.textContent).join(', ') + ' / dana ' + ${JSON.stringify(!!dana)}`));
@@ -448,7 +451,7 @@ try {
   ok(await A.ev(`!document.querySelector('#tool [data-jb=flows], #tool [data-jb=quotes], #tool [data-jb=invoices], #tool [data-jb=items]') && !document.querySelector('#tool [data-act=new-flow], #tool .jb-scard, #tool [data-flow]')`), 'but no Job Flows, Quotes, Invoices or Items sub-tab and nothing of the builder');
   await A.tap(TOOL('[data-act=new-job]'));
   await A.until(`!document.querySelector('#sheet').classList.contains('hidden')`);
-  ok(await A.ev(`[...document.querySelectorAll('#sheet select[aria-label=Flow] option')].map((o) => o.value).join() === ${JSON.stringify(crew.id)}`), 'New job offers only the flow everyone may start (not the owners-and-admins ones)');
+  ok(await A.ev(`[...document.querySelectorAll('#sheet select[aria-label=Flow] option')].map((o) => o.value).join() === ${JSON.stringify(',' + crew.id)}`), 'New job offers only the flow everyone may start (not the owners-and-admins ones), or no flow');
   await A.ev(`document.querySelector('#sheet [aria-label=Close]').click(); true`);
   await A.tap(TOOL(`.jb-row[data-job="${crewJob.job.id}"] .jb-main`));
   ok(await A.until(`document.querySelector('#projects .jb-step[data-state=current]')?.textContent.includes('Crew check')`, 8000), '(setup) Sam opens the crew job at Crew check');
