@@ -5540,3 +5540,61 @@ body:not(.wide) .app-dock { box-shadow: 0 -10px 24px -18px rgba(80, 50, 200, .35
 .setx-item.on { background: var(--gloss); color: #fff; box-shadow: var(--gloss-edge), var(--gloss-glow); }
 .setx-item.on .setx-chev { color: rgba(255, 255, 255, .8); }
 @media (prefers-reduced-motion: reduce) { .home-card, .card { transition: none; } .home-card:hover, .card:hover { transform: none; } }
+
+/* The glossy look, step 2 (the owner, 2026-11-28: "do the tool pages first … make sure whole platform is done"): every
+   tool page's cards and panels (each card-like rule above: a 1px line, 10px+ corners, a white face) sit up on the same
+   key-cap edge as Home's; the ones you click rise when pointed at; switches (Month/Day/List, a job's tabs, Chat's All/
+   Chat/Files) light the picked one as a white key in a purple-grey tray; picked rows get a soft purple ring; purple
+   "on" buttons and checks shine; every pop-over floats. Borders and sizes are unchanged, so nothing moves. */
+.tools-card, .skd-goal, .contacts.ct-table, .fin-col, .tpl-card, .bubble,
+.anytime, .pin, .ln-img, .ln-file, .ln-chip, .camp-card,
+.camp-brief, .goal, .report-stats, .plan-goal, .bill-sum > div, .sub-card,
+.sk-card, .lead-needs, .lead-row, .auto-row, .map-box, .ap-preview,
+.auto-builder .auto-canvas, .an, .ab-panel, .dk-lv, .dv-thread, .dv-hist-doc,
+.pj-card, .pj-tpl, .pj-items, .pj-cust, .day-route, .hq-progress,
+.hq-import, .hq-sugg, .hq-pillar, .hq-chat, .ml-sum, .sp-stats,
+.sp-col, .ag-box, .ag-card, .ag-run-row, .ag-report, .tw-msg,
+.su-opt, .pj-kind, .pj-draft-list, .so-doc, .card-status, .as-bar,
+.sv-chip, .wl-sum .wl-stat, .wl-rows, .inv-stat, .inv-list, .inv-place,
+.inv-order, .pj-arch, .cb-sec, .cb-sum, .cb-sk, .fin-card,
+.apps-cat, .apps-connected, .app-tile, .app-card, .tool-tile, body:not(.wide) .setx.list-only .setx-group,
+.setx-cards > section, .res-list, .res-read, .sh-cell, .mys-row, .hr-row,
+.td-grid, .wb-item.k-card, .wb-tools, .wb-zoom, .wb-selbar, .cc-board,
+.an-card, .an-row, .cb-stage, .ccb-col, .ccb-card, .cct-scroll,
+.sop-brief > div, .sop-roles, .sop-phase, .sop-who-read, .sop-hist, .wo-signed,
+.cc-planner, .cc-pauto .pa-recipe, .pa-node, .camp-view.cc .goal .task-row, .jb-row, .jb-card,
+.jb-scard, .jb-money, .cc-pulse, .cc-phase, .jb-tile, .jb-move,
+.cc-rphase, .cb-kind, .cb-more, .more-list, .new-list, .pb-variant,
+.pb-outline, .fm-card {
+  box-shadow: 0 2px 0 #e7e1fb, 0 10px 22px -14px rgba(80, 50, 200, .28);
+}
+.pj-card, .jb-card, .jb-tile, .ccb-card, .tool-tile, .app-card,
+.app-tile, .tpl-card, .pj-kind, .pj-tpl, .su-opt, .an-card,
+.inv-place, .camp-card, .tools-card, .cb-kind, .pb-variant, .ag-card { transition: transform .15s, box-shadow .15s; }
+.pj-card:hover, .jb-card:hover, .jb-tile:hover, .ccb-card:hover, .tool-tile:hover, .app-card:hover,
+.app-tile:hover, .tpl-card:hover, .pj-kind:hover, .pj-tpl:hover, .su-opt:hover, .an-card:hover,
+.inv-place:hover, .camp-card:hover, .tools-card:hover, .cb-kind:hover, .pb-variant:hover, .ag-card:hover {
+  transform: translateY(-2px); box-shadow: 0 3px 0 #ddd4ff, 0 16px 28px -14px rgba(80, 50, 200, .38);
+}
+.bell-pop, .ap-pop, .dk-pop, .picker, .pal-box { border-color: transparent; box-shadow: var(--float); }
+.seg, .pj-subtabs { background: #ece8fa; border-color: transparent; box-shadow: inset 0 1px 3px rgba(60, 40, 140, .12); }
+.seg button.on, .tabs button.on, .tchips button.on, .pj-types button.on, .pj-subtab.on, .dk-slash button.on,
+.inv-kind.on, .cb-tpl.on, .pf-chip.on, .ch-tab.on, .ch-pins .cp.on {
+  background: linear-gradient(180deg, #ffffff, #faf8ff); color: var(--text);
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 1px #ddd4ff, 0 2px 0 #d6ccff, 0 4px 10px -5px rgba(80, 50, 200, .35);
+}
+.ch-row.on, .dvt-row.on, .ct-gitem.on, .pj-visit.on, .su-opt.on, .card-status.on, .ag-level.on, .ag-mode.on, .sh-view.on,
+.apps-chips button.on, .chip.on, .ag-chans .chip.on, .sk-btn.on, .skd-goal.on {
+  box-shadow: inset 0 0 0 1px #d9cfff, 0 2px 0 #e2daff;
+}
+.pdf-bar .btn.on, .sig-tabs button.on, .wd-bar .btn.on, .ask-pick.on, .auto-recipe-for .chip.on, .ag-day.on, .pj-outs .btn.sel,
+.check.on, .dk-check.on, .pj-check.on, .cb-stage.on .cb-stage-n, .su-dots i.on, .home-dots i.on {
+  background: var(--gloss); color: #fff; box-shadow: var(--gloss-edge), 0 3px 8px -3px rgba(90, 53, 230, .5);
+}
+@media (prefers-reduced-motion: reduce) { .pj-card, .jb-card, .jb-tile, .ccb-card, .tool-tile, .app-card, .app-tile, .tpl-card, .pj-kind, .pj-tpl, .su-opt, .an-card, .inv-place, .camp-card, .tools-card, .cb-kind, .pb-variant, .ag-card { transition: none; } .pj-card:hover, .jb-card:hover, .jb-tile:hover, .ccb-card:hover, .tool-tile:hover, .app-card:hover, .app-tile:hover, .tpl-card:hover, .pj-kind:hover, .pj-tpl:hover, .su-opt:hover, .an-card:hover, .inv-place:hover, .camp-card:hover, .tools-card:hover, .cb-kind:hover, .pb-variant:hover, .ag-card:hover { transform: none; } }
+.mycard-qr, .wb-bcard, .cc-ptile.phase, .cc-ttile, .kapp-tile { box-shadow: 0 2px 0 #e7e1fb, 0 10px 22px -14px rgba(80, 50, 200, .28); }
+.kapp-tile:hover { border-color: var(--line); transform: translateY(-2px); box-shadow: 0 3px 0 #ddd4ff, 0 16px 28px -14px rgba(80, 50, 200, .38); }
+.kapp-tile { transition: transform .15s, box-shadow .15s; }
+/* Each tool's own icon chip shines like the app icons. */
+.need-ic, .ag-ic, .tool-tile-ic, .kapp-ic { background: var(--gloss); color: #fff; box-shadow: inset 0 -2px 0 rgba(40, 15, 140, .33), 0 5px 10px -5px rgba(90, 53, 230, .55); }
+@media (prefers-reduced-motion: reduce) { .kapp-tile { transition: none; } .kapp-tile:hover { transform: none; } }
