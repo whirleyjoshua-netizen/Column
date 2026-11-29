@@ -261,6 +261,14 @@ export const KIND_STEPS = {
   },
 };
 
+// A long trade's list name: short, and in the same style as the others (the team audit, step 6: "HVAC", "Roofing
+// jobs" and "Concrete and masonry" side by side).
+const LIST_NAME = {
+  water: 'Water heaters and septic', blinds: 'Blinds and shades', roofing: 'Roofing and gutters', security: 'Security and AV',
+  closets: 'Closets and storage', drywall: 'Drywall and tile', remodel: 'Remodels', insulation: 'Insulation',
+  lawn: 'Lawn and landscape', irrigation: 'Irrigation', exterior: 'Exterior cleaning', cleaning: 'Cleaning',
+  restoration: 'Restoration', auto: 'Auto detailing', inspection: 'Inspections',
+};
 // A trade as a list for a Jobs project: the core fields, the trade's, then checklist, photos and sign-off.
 export function tradeType(key) {
   const tr = TRADES[key];
@@ -268,7 +276,7 @@ export function tradeType(key) {
   const fam = FAMILIES[tr.family];
   const spec = ([fkey, name, type, extra]) => ({ key: fkey, name, type, ...(extra || {}) });
   return {
-    key: 'trade_' + key, name: tr.name.length > 24 ? tr.job + 's' : tr.name, singular: tr.job, icon: tr.icon, primary: 'job', trade: key,
+    key: 'trade_' + key, name: tr.name.length > 24 ? LIST_NAME[key] || tr.job + 's' : tr.name, singular: tr.job, icon: tr.icon, primary: 'job', trade: key,
     fields: [
       { key: 'job', name: 'Job', type: 'text' },
       { key: 'customer', name: 'Customer', type: 'contact' },

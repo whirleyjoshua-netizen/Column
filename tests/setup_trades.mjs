@@ -33,6 +33,7 @@ try {
   const all = await jobsProjects();
   ok(all.length === 1 && p2.id === p1.id, 'running setup again makes no second Jobs project: ' + all.length);
   ok(p2.types.filter((x) => x.key === 'trade_hvac').length === 1 && p2.types.some((x) => x.key === 'trade_roofing'), 'it adds the trade newly picked (Roofing) to it, and HVAC once');
+  ok(p2.types.find((x) => x.key === 'trade_roofing').name === 'Roofing and gutters' && p2.types.find((x) => x.key === 'trade_hvac').name === 'HVAC', 'lists are named like trades: HVAC, Roofing and gutters (not “Roofing jobs”)');
   // A Jobs project made outside setup (Boards → New) is its own.
   const p3 = (await dana('POST', '/projects', { template: 'trades', trades: ['concrete'], name: 'Concrete division' })).body;
   ok(p3.id !== p1.id && (await jobsProjects()).length === 2, 'a Jobs project made by hand is still a new one');
@@ -49,6 +50,11 @@ try {
   await dana('PATCH', '/setup', { quotes: true });
   ok((await dana('GET', '/projects')).body.find((x) => x.id === p4.id).types.filter((x) => x.key === 'price_list').length === 1, 'once');
   ok((await dana('PATCH', '/setup', { quotes: 'maybe' })).status === 400, 'quotes is yes or no');
+  // The price list speaks trades (the team audit, step 6): units and the project's trades as categories.
+  const pl = p4b.types.find((x) => x.key === 'price_list');
+  const units = pl.fields.find((f) => f.key === 'unit').choices.map((c) => c.label);
+  ok(['lin ft', 'square', 'cu yd'].every((u) => units.includes(u)), 'its units have linear feet, squares and cubic yards: ' + units.join(', '));
+  ok(pl.fields.find((f) => f.key === 'category').choices.map((c) => c.label).join() === 'Plumbing', 'and its categories are the project’s trades');
 
   // A crew member's Get started.
   let st = (await dana('GET', '/state')).body;

@@ -159,7 +159,8 @@ export const TEMPLATES = {
       { key: 'price_list', name: 'Price list', singular: 'Item', icon: '🏷️', primary: 'item', fields: [
         { key: 'item', name: 'Item', type: 'text' },
         { key: 'description', name: 'Description', type: 'text' },
-        { key: 'unit', name: 'Unit', type: 'select', choices: [choice('each', 'gray'), choice('sq ft', 'blue'), choice('window', 'violet'), choice('hour', 'amber'), choice('job', 'green')] },
+        // Units the trades price in (the team audit, step 6: roofing squares, linear feet and cubic yards were missing).
+        { key: 'unit', name: 'Unit', type: 'select', choices: [choice('each', 'gray'), choice('sq ft', 'blue'), choice('lin ft', 'teal'), choice('square', 'rose'), choice('cu yd', 'amber'), choice('window', 'violet'), choice('hour', 'amber'), choice('day', 'teal'), choice('job', 'green')] },
         { key: 'price', name: 'Price', type: 'money' },
         { key: 'cost', name: 'Our cost', type: 'money' },
         { key: 'category', name: 'Category', type: 'select', choices: [] },
@@ -1470,6 +1471,7 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
         if (!src) throw bad('That list isn’t one of the ready-made ones.');
         if (p.types.some((x) => x.key === src.key)) throw bad(`This project already has ${src.name}.`);
         const nt = typeFrom(src, (k) => p.types.find((x) => x.key === k)?.id);
+        tradeCategories(p, nt);
         p.types.push(nt);
         return nt;
       }
@@ -2949,11 +2951,19 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
     const src = Object.values(TEMPLATES).flatMap((x) => x.types).find((x) => x.key === 'price_list');
     if (!src) return null;
     const nt = typeFrom(src, (k) => p.types.find((x) => x.key === k)?.id);
+    tradeCategories(p, nt);
     p.types.push(nt);
     p.updatedAt = Date.now();
     save();
     projectNews(p);
     return nt;
+  }
+  // A Price list beside a trade's jobs starts with those trades as its categories (they were empty; step 6).
+  function tradeCategories(p, nt) {
+    const cf = nt?.key === 'price_list' && nt.fields.find((f) => f.key === 'category' && f.type === 'select');
+    if (!cf || cf.choices.length) return;
+    const names = p.types.filter((x) => x.trade && TRADES[x.trade]).map((x) => TRADES[x.trade].name).slice(0, 20);
+    cf.choices = names.map((n, i) => ({ id: rid(6), label: n.slice(0, 60), color: COLORS[i % COLORS.length] }));
   }
   return { addPriceList, kindStepsAll, mayEditJob, onVisit: (rec, memberId) => !!visitorsOf(rec.id)?.has(memberId), seesRec, seesJob, reseeJob, reseeAll, reseeWs, isJobT, pricedWrite, rawFor, seesPrices, viewOf, FULL, isPriced, pricedIds, redactValues, jobRecord, announceRecord, publicRecordOf: (rec, view = null) => publicRecord(rec, view), typeOfP: (p, id) => typeOf(p, id), profileOf, moveLicensesOut, isProfile, autoSetClean, autoSetValues, autoUpdate, carryOver, dateField, dateOf, recName, importProject, cleanSpec, createRecord, publicRecord, updateRecord, route, v1, keyAuth, makeHook, publicHook, deliver, emit, quoteOf, quotePage, seesMsg, stateFor, sees, recordActivity, recordNews, words, fillFromProject, fromProjectOk, recordStory, priceList, recordAt, itemsTotals, shareRecord, TEMPLATES: Object.fromEntries(Object.entries(TEMPLATES).map(([k, t]) => [k, { name: t.name, icon: t.icon, about: t.about }])) };
 }
