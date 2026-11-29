@@ -18119,13 +18119,32 @@
       return h('button', { type: 'button', class: 'pj-client-line', onclick: () => goTab('client') }, h('span', { class: 'pj-fic' }, '👤'), h('b', {}, c.name || c.company || 'Customer'),
         c.phone ? h('small', {}, c.phone) : null, h('span', { style: 'flex:1' }), h('small', { class: 'muted' }, 'Client ›'));
     };
+    // What this phase asks for, first (PHASE-FIELDS.md); every other field under More details.
+    const pw = jbIsJobList(t) ? phaseWants(t, r, JB.runs.get(r.id)) : { want: [] };
+    const forFlow = (f) => !f.flows || pw.want.some((x) => x.f === f) || (JB.runs.get(r.id) && f.flows.includes(JB.runs.get(r.id).flowId));
+    const inPhase = new Set(pw.want.map((x) => x.f.id));
+    const phaseRow = ({ f, req }) => {
+      const empty = r.values[f.id] == null || r.values[f.id] === '' || (Array.isArray(r.values[f.id]) && !r.values[f.id].length);
+      const el = PR_RICH.includes(f.type) ? prRichBlock(p, t, r, f) : fieldRow(f);
+      el.classList.add('pf-want');
+      if (req) el.classList.add('req');
+      if (req && empty) el.classList.add('need');
+      el.dataset.pf = f.key;
+      return el;
+    };
+    const rest = fields.filter((f) => !top.includes(f) && !inPhase.has(f.id) && forFlow(f));
+    const phaseBox = pw.want.length ? h('div', { class: 'pf-box', 'data-phase': pw.stage },
+      h('div', { class: 'pf-boxh' }, h('b', {}, `${pw.stage}: what to fill in`), (() => { const n = pw.want.filter((x) => x.req && (r.values[x.f.id] == null || r.values[x.f.id] === '' || (Array.isArray(r.values[x.f.id]) && !r.values[x.f.id].length))).length; return n ? h('small', { class: 'pf-left' }, `${n} required left`) : h('small', { class: 'muted' }, 'All set'); })()),
+      h('div', { class: 'pj-fields' }, pw.want.map(phaseRow))) : null;
     const overview = () => [
       status,
       ...custFields.map(clientLine),
+      phaseBox,
       itemFields.length && !job ? quoteActions(p, t, r) : null,
       top.length ? h('div', { class: 'pj-fields' }, top.map(fieldRow)) : null,
       ...(job ? [] : itemFields.map((f) => prItems(p, t, r, f))),
-      h('div', { class: 'pj-fields' }, fields.filter((f) => !top.includes(f)).map(fieldRow)),
+      phaseBox ? h('details', { class: 'pf-more', open: amAdmin() || null }, h('summary', {}, `More details · ${rest.length}`), h('div', { class: 'pj-fields' }, rest.map(fieldRow)))
+        : h('div', { class: 'pj-fields' }, rest.map(fieldRow)),
       h('button', { class: 'linkish pj-add-detail', onclick: (e) => prAddDetail(e.currentTarget, p, t) }, '+ Add a detail'),
       ...back.map(({ o, f, from }) => h('div', { class: 'pj-back' }, h('h4', {}, `${o.name} · ${f.name}`), from.map((x) => h('button', { class: 'pj-link', onclick: () => { PR.type = o.id; PR.view = null; PR.panel = x.id; renderProjects(); } }, recName(o, x), o.fields.find((y) => y.type === 'money') && x.values[o.fields.find((y) => y.type === 'money').id] ? h('small', {}, ' · ' + money(x.values[o.fields.find((y) => y.type === 'money').id])) : null)))),
       isTech(p) && t.key === 'work' ? prGithub(p, t, r) : null,
@@ -20357,13 +20376,98 @@
   }
   function jbEdit(f) {
     const d = f.draft || f.version?.body;
-    JB.edit = { id: f.id, name: f.name, icon: f.icon || '🧰', list: { ...d.list }, whoCreates: d.whoCreates || 'admins', stack: !!d.stack, billing: d.billing || 'hand', items: JSON.parse(JSON.stringify(d.items || [])), dueDays: d.dueDays ?? null, steps: JSON.parse(JSON.stringify(d.steps || [])), err: '' };
+    JB.edit = { id: f.id, name: f.name, icon: f.icon || '🧰', list: { ...d.list }, whoCreates: d.whoCreates || 'admins', stack: !!d.stack, billing: d.billing || 'hand', items: JSON.parse(JSON.stringify(d.items || [])), dueDays: d.dueDays ?? null, steps: JSON.parse(JSON.stringify(d.steps || [])), phases: JSON.parse(JSON.stringify(d.phases || {})), err: '' };
     JB.tab = 'flows';
     // What step settings pick from (saved bundles; Inventory's places and gear), loaded fresh as the builder opens.
     JB.presets = null; JB.places = null; JB.invItems = null;
     jbPresetsLoad();
     if (toolOn('inventory')) jbInvLoad();
     if (toolOpen !== 'jobs') openTool('jobs'); else renderTool(true);
+  }
+  // ----- fields per phase (docs/jobflows/PHASE-FIELDS.md) -----
+  const jbStageField = (t) => (t?.fields || []).find((x) => x.type === 'select' && ['status', 'stage'].includes(x.key)) || (t?.fields || []).find((x) => x.type === 'select') || null;
+  // What a job's card asks for in the phase it's in: the board's fields for every flow, then its flow's own, each
+  // { f, req, flow }. A field made for one flow counts only on that flow's jobs.
+  function phaseWants(t, r, run) {
+    const sf = jbStageField(t), ch = sf && sf.choices.find((c) => c.id === r.values[sf.id]);
+    if (!ch) return { stage: null, want: [] };
+    const seen = new Set(), want = [];
+    const put = (f, req, flow) => { if (f && !seen.has(f.id) && (!f.flows || (run && f.flows.includes(run.flowId)))) { seen.add(f.id); want.push({ f, req: !!req, flow }); } };
+    for (const x of t.phaseFields?.[ch.id] || []) put(t.fields.find((f) => f.id === x.id), x.req, false);
+    for (const x of run?.phases?.[ch.label] || []) put(t.fields.find((f) => f.key === x.key), x.req, true);
+    return { stage: ch.label, want };
+  }
+  const PF_NEW = [['text', 'Text'], ['number', 'Number'], ['select', 'Pick one'], ['multi', 'Pick some'], ['date', 'Date'], ['checkbox', 'Yes / no'], ['files', 'Photos & files']];
+  // The builder's Fields per phase: each stage of the list and what a worker fills in there. A board field (every
+  // flow) is saved on the board at once; a flow field goes with the draft and is live when the flow is published.
+  function jbPhaseFields(p, t, E, redraw) {
+    const sf = jbStageField(t);
+    if (!sf) return null;
+    E.phases ||= {};
+    const fieldsOf = (c) => [
+      ...(t.phaseFields?.[c.id] || []).map((x) => ({ f: t.fields.find((y) => y.id === x.id), req: x.req, flow: false })),
+      ...(E.phases[c.label] || []).map((x) => ({ f: t.fields.find((y) => y.key === x.key), req: x.req, flow: true })),
+    ].filter((x) => x.f);
+    const setBoard = async (c, list) => { await prSchema(p, { op: 'setPhaseFields', typeId: t.id, stage: c.id, fields: list }).catch((e) => toast(e.message)); redraw(); };
+    const boardList = (c) => (t.phaseFields?.[c.id] || []).map((x) => ({ id: x.id, req: !!x.req }));
+    const putIn = async (c, f, flow) => {
+      if (flow) { E.phases[c.label] = [...(E.phases[c.label] || []).filter((x) => x.key !== f.key), { key: f.key, req: false }]; redraw(); }
+      else await setBoard(c, [...boardList(c).filter((x) => x.id !== f.id), { id: f.id, req: false }]);
+    };
+    const newField = (c) => {
+      const nm = h('input', { placeholder: 'How many windows?', maxlength: 60, 'data-field': 'pf-name' });
+      const ty = h('select', { 'aria-label': 'Kind of field', 'data-field': 'pf-type' }, PF_NEW.map(([k, l]) => h('option', { value: k }, l)));
+      const ch = h('input', { placeholder: 'Blinds, shutters, shades', 'data-field': 'pf-choices' });
+      const chL = h('label', { class: 'hidden' }, 'Choices (commas between)', ch);
+      ty.addEventListener('change', () => chL.classList.toggle('hidden', !['select', 'multi'].includes(ty.value)));
+      const scope = h('select', { 'aria-label': 'Asked on', 'data-field': 'pf-scope' }, h('option', { value: 'flow' }, `Only on ${E.name || 'this flow'}`), h('option', { value: 'board' }, `Every flow on ${t.name}`));
+      sheet(`New field for ${c.label}`, [h('label', {}, 'Name', nm), h('label', {}, 'Kind', ty), chL, h('label', {}, 'Asked on', scope)], async () => {
+        if (!nm.value.trim()) throw new Error('Give the field a name.');
+        if (scope.value === 'flow' && !E.id) throw new Error('Save the flow first.');
+        const made = await prSchema(p, { op: 'addField', typeId: t.id, name: nm.value.trim(), type: ty.value, choices: ['select', 'multi'].includes(ty.value) ? ch.value.split(',').map((x) => x.trim()).filter(Boolean) : undefined, ...(scope.value === 'flow' ? { onlyFlow: E.id } : {}) });
+        if (!made) throw new Error('Couldn’t make the field.');
+        t = prType(projById(p.id) || p, t.id) || t;
+        await putIn(c, made, scope.value === 'flow');
+      }, 'Add it');
+      setTimeout(() => nm.focus(), 50);
+    };
+    const phase = (c) => {
+      const have = fieldsOf(c);
+      const free = t.fields.filter((f) => f.id !== sf.id && f.id !== t.primary && !have.some((x) => x.f.id === f.id) && (!f.flows || f.flows.includes(E.id)));
+      const add = h('select', { 'aria-label': `Add a field to ${c.label}`, 'data-act': 'pf-add' }, h('option', { value: '' }, '+ Field…'), h('option', { value: 'new' }, 'A new field…'),
+        free.length ? h('optgroup', { label: 'On every flow' }, free.map((f) => h('option', { value: 'board:' + f.id }, f.name))) : null,
+        free.length ? h('optgroup', { label: 'Only on this flow' }, free.map((f) => h('option', { value: 'flow:' + f.id }, f.name))) : null);
+      add.addEventListener('change', () => {
+        const v = add.value; add.value = '';
+        if (v === 'new') return newField(c);
+        const [k, id] = v.split(':');
+        const f = t.fields.find((x) => x.id === id);
+        if (f) putIn(c, f, k === 'flow');
+      });
+      const row = ({ f, req, flow }) => {
+        const box = h('input', { type: 'checkbox', checked: !!req, 'data-act': 'pf-req' });
+        box.addEventListener('change', () => {
+          if (flow) { const x = (E.phases[c.label] || []).find((y) => y.key === f.key); if (x) x.req = box.checked; redraw(); }
+          else setBoard(c, boardList(c).map((x) => (x.id === f.id ? { ...x, req: box.checked } : x)));
+        });
+        const drop = () => {
+          if (flow) { E.phases[c.label] = (E.phases[c.label] || []).filter((x) => x.key !== f.key); if (!E.phases[c.label].length) delete E.phases[c.label]; redraw(); }
+          else setBoard(c, boardList(c).filter((x) => x.id !== f.id));
+        };
+        return h('div', { class: 'pf-row', 'data-pf': f.key, 'data-scope': flow ? 'flow' : 'board' },
+          h('span', { class: 'pj-fic' }, PF_IC[f.type] || ''), h('span', { class: 'pf-name' }, f.name),
+          h('small', { class: 'pf-tag' + (flow ? ' flow' : '') }, flow ? 'This flow' : 'Every flow'),
+          h('label', { class: 'pick pf-req' }, box, 'Required'),
+          h('button', { class: 'icon-btn', html: I.close, 'aria-label': `Take ${f.name} off ${c.label}`, onclick: drop }));
+      };
+      return h('div', { class: 'pf-phase', 'data-phase': c.label },
+        h('div', { class: 'pf-ph' }, h('b', {}, c.label), h('small', { class: 'muted' }, have.length ? plural(have.length, 'field') : 'Nothing asked here')),
+        ...have.map(row), add);
+    };
+    return h('div', { class: 'pf-sec', 'data-sec': 'phase-fields' },
+      h('h4', {}, 'Fields per phase'),
+      h('small', { class: 'muted' }, `What the worker fills in at each stage of ${t.name}. “Every flow” fields belong to the board and are saved now; “This flow” ones go live when you publish. A required one is filled in before the job moves on.`),
+      h('div', { class: 'pf-phases' }, sf.choices.map(phase)));
   }
   // The builder: name, list, who starts jobs, and the steps (add, rename, reorder, remove, who, stage, settings).
   function jbBuilder() {
@@ -20531,7 +20635,7 @@
     const addItem = live.filter((x) => !E.items.some((y) => y.itemId === x.id));
     const itemPick = h('select', { 'aria-label': 'Add a default item', 'data-field': 'add-item' }, h('option', { value: '' }, addItem.length ? '+ Add a default item…' : JB.items?.length ? 'Every item is in' : 'No items yet (Jobs → Items)'), addItem.map((x) => h('option', { value: x.id }, `${x.name} · ${money2(x.price)}`)));
     itemPick.addEventListener('change', () => { if (itemPick.value) { E.items.push({ itemId: itemPick.value, qty: 1 }); redraw(); } });
-    const body = () => ({ name: E.name.trim(), icon: E.icon.trim() || '🧰', list: E.list, whoCreates: E.whoCreates, stack: !!E.stack, billing: E.billing, items: E.items, dueDays: E.dueDays, steps: E.steps.map((s) => ({ ...(s.id ? { id: s.id } : {}), kind: s.kind, name: s.name, stage: s.stage || null, who: s.who || { type: 'anyone' }, canSkip: !!s.canSkip, settings: s.settings || {} })) });
+    const body = () => ({ name: E.name.trim(), icon: E.icon.trim() || '🧰', list: E.list, whoCreates: E.whoCreates, stack: !!E.stack, billing: E.billing, items: E.items, dueDays: E.dueDays, phases: E.phases || {}, steps: E.steps.map((s) => ({ ...(s.id ? { id: s.id } : {}), kind: s.kind, name: s.name, stage: s.stage || null, who: s.who || { type: 'anyone' }, canSkip: !!s.canSkip, settings: s.settings || {} })) });
     const keep = (y) => { const i = JB.flows.findIndex((x) => x.id === y.id); if (i >= 0) JB.flows[i] = y; else JB.flows.push(y); };
     const save = async (publish) => {
       try {
@@ -20552,6 +20656,7 @@
       h('div', { class: 'jb-money' }, h('label', {}, 'Billing', bill), h('div', { class: 'row2' }, h('div', {}, h('small', { class: 'muted' }, 'Default items on a new job'), itemRows, itemPick), h('label', {}, 'Invoices due in (days)', due))),
       h('div', { class: 'jb-scards' }, E.steps.map(stepCard)),
       add,
+      at ? jbPhaseFields(at.p, t, E, redraw) : null,
       E.err ? h('p', { class: 'err' }, E.err) : null,
       h('div', { class: 'jb-save' }, h('button', { class: 'btn', 'data-act': 'save', onclick: () => save(false) }, 'Save draft'), h('button', { class: 'btn primary-btn', 'data-act': 'publish', onclick: () => save(true) }, f?.version ? 'Publish changes' : 'Publish')),
       h('small', { class: 'muted' }, 'Publishing makes a new version. Jobs already on this flow keep the version they started on.'),

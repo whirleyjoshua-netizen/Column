@@ -5625,3 +5625,24 @@ body:not(.wide) .app-dock { box-shadow: 0 -10px 24px -18px rgba(80, 50, 200, .35
 /* Each tool's own icon chip shines like the app icons. */
 .need-ic, .ag-ic, .tool-tile-ic, .kapp-ic { background: var(--gloss); color: #fff; box-shadow: inset 0 -2px 0 rgba(40, 15, 140, .33), 0 5px 10px -5px rgba(90, 53, 230, .55); }
 @media (prefers-reduced-motion: reduce) { .kapp-tile { transition: none; } .kapp-tile:hover { transform: none; } }
+
+/* ----- fields per phase (docs/jobflows/PHASE-FIELDS.md) ----- */
+.pf-sec { margin-top: 18px; display: grid; gap: 8px; }
+.pf-sec h4 { margin: 0; }
+.pf-phases { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.pf-phase { min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: grid; gap: 6px; align-content: start; background: var(--card, var(--bg)); }
+.pf-ph { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.pf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; min-width: 0; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.pf-row .icon-btn { flex: none; }
+.pf-row .pf-name { flex: 1 1 130px; min-width: 0; overflow-wrap: anywhere; }
+.pf-tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--soft, rgba(127,127,127,.12)); color: var(--muted); white-space: nowrap; }
+.pf-tag.flow { background: rgba(80, 120, 255, .14); color: var(--accent, #3b5bdb); }
+.pf-req { font-size: 12px; white-space: nowrap; }
+.pf-phase select[data-act="pf-add"] { font-size: 13px; width: 100%; min-width: 0; box-sizing: border-box; }
+.pf-ph small { white-space: nowrap; }
+.pf-box { border: 1px solid var(--accent, #3b5bdb); border-radius: 12px; padding: 10px 12px; margin: 8px 0; display: grid; gap: 6px; background: rgba(80, 120, 255, .05); }
+.pf-boxh { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.pf-left { color: var(--bad, #c92a2a); font-weight: 600; }
+.pf-want.req .pj-flabel::after { content: ' *'; color: var(--bad, #c92a2a); }
+.pf-want.need .pj-cell { outline: 1px dashed var(--bad, #c92a2a); border-radius: 6px; }
+.pf-more > summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 8px 0 4px; }

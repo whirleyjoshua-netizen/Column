@@ -897,6 +897,8 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
     }
     return { field: kf.id, lists };
   }
+  // A job list's stage field: Status or Stage, else its first pick-one field (the same rule as the server's stageFieldOf).
+  const stageField = (t) => t?.fields.find((x) => x.type === 'select' && ['status', 'stage'].includes(x.key)) || t?.fields.find((x) => x.type === 'select') || null;
   // The steps a record starts with: its kind's, else the checklist's own.
   const startSteps = (f, kind) => (f.kinds && kind && f.kinds.lists?.[kind]) || f.list || [];
   // What a job field carries besides its type: a checklist's or readings' starting lines, how a measurement is
@@ -1516,6 +1518,13 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
         }
         if (type === 'formula') setFormula(t, f, body.expr, body.format);
         if (type === 'rollup') setRollup(p, t, f, body);
+        // A field one flow asks for (docs/jobflows/PHASE-FIELDS.md): the job card shows it only on that flow's jobs.
+        if (body.onlyFlow) {
+          const fl = db.jobFlows?.[body.onlyFlow];
+          const list = fl && (fl.draft?.list || db.jobFlowVersions?.[fl.activeVersionId]?.body?.list);
+          if (!fl || fl.wsId !== p.wsId || list?.projectId !== p.id || list?.typeId !== t.id) throw bad('That flow isn’t one for this list.');
+          f.flows = [fl.id];
+        }
         t.fields.push(f);
         return f;
       }
@@ -1528,6 +1537,7 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
           // Choices keep their ids, so records keep their values when a label or color changes.
           f.choices = body.choices.slice(0, 100).map((c, i) => ({ id: f.choices.some((x) => x.id === c?.id) ? c.id : rid(6), label: cleanText(c?.label, 60), color: COLORS.includes(c?.color) ? c.color : COLORS[i % COLORS.length] })).filter((c) => c.label);
           const ids = new Set(f.choices.map((c) => c.id));
+          if (t.phaseFields && f === stageField(t)) for (const k of Object.keys(t.phaseFields)) if (!ids.has(k)) delete t.phaseFields[k];
           for (const r of Object.values(db.records)) {
             if (r.projectId !== p.id || r.typeId !== t.id || r.values[f.id] == null) continue;
             if (f.type === 'select' && !ids.has(r.values[f.id])) delete r.values[f.id];
@@ -1557,6 +1567,22 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
         }
         return f;
       }
+      // What a phase of a job list asks for on every flow (docs/jobflows/PHASE-FIELDS.md): its fields, in order, each
+      // required or not. An empty list clears the phase.
+      case 'setPhaseFields': {
+        if (!t) throw bad('That list is gone.');
+        const sf = stageField(t);
+        if (!sf || !sf.choices.some((c) => c.id === body.stage)) throw bad('Pick a stage of this list.');
+        const seen = new Set();
+        const list = (Array.isArray(body.fields) ? body.fields : []).slice(0, 30).map((x) => {
+          const fl = fieldOf(t, x?.id);
+          if (!fl || fl.id === sf.id) throw bad('Pick fields this list has.');
+          return seen.has(fl.id) ? null : (seen.add(fl.id), { id: fl.id, req: x.req === true });
+        }).filter(Boolean);
+        t.phaseFields ||= {};
+        if (list.length) t.phaseFields[body.stage] = list; else delete t.phaseFields[body.stage];
+        return t.phaseFields;
+      }
       case 'moveField': {
         const f = t && fieldOf(t, body.fieldId);
         if (!f) throw bad('That field is gone.');
@@ -1569,8 +1595,13 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
         const f = t && fieldOf(t, body.fieldId);
         if (!f) throw bad('That field is gone.');
         if (f.id === t.primary) throw bad('That’s the name of each record. Rename it instead.');
+        const wasStage = f === stageField(t);
         t.fields = t.fields.filter((x) => x !== f);
         for (const v of t.views) if (v.groupBy === f.id) { v.kind = 'table'; delete v.groupBy; }
+        if (t.phaseFields) {
+          if (wasStage) delete t.phaseFields; // the phases were its choices
+          else for (const [k, l] of Object.entries(t.phaseFields)) { t.phaseFields[k] = l.filter((x) => x.id !== f.id); if (!t.phaseFields[k].length) delete t.phaseFields[k]; }
+        }
         for (const r of Object.values(db.records)) if (r.projectId === p.id && r.typeId === t.id) { delete r.values[f.id]; if (r.secrets) delete r.secrets[f.id]; }
         return null;
       }
@@ -1742,6 +1773,7 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
         const body = await readJson(req, 200_000);
         // Who sees a locked field is up to those who manage the project.
         if (body.op === 'updateField' && body.reveal !== undefined && !canManage(p, auth)) return send(res, 403, { error: 'Only whoever made the project and team admins can change who sees this.' });
+        if (body.op === 'setPhaseFields' && !canManage(p, auth)) return send(res, 403, { error: 'Only whoever made the board and team admins set what each phase asks for.' });
         if (body.op === 'removeType') {
           const t = typeOf(p, body.typeId);
           const n = t ? Object.values(db.records).filter((r) => r.projectId === p.id && r.typeId === t.id).length : 0;
@@ -1997,7 +2029,7 @@ export function projectsModule({ trashRecord = null, mayDo = () => false, onTouc
         }
         // A job can't move on past steps with open work (an owner or admin can, with body.override: the reason).
         const gate = stageGate?.(rec, before, auth, body.override);
-        if (gate) { rec.values = before; return send(res, gate.status, { error: gate.error, steps: gate.steps }); }
+        if (gate) { rec.values = before; return send(res, gate.status, { error: gate.error, steps: gate.steps, ...(gate.missing?.length ? { missing: gate.missing } : {}) }); }
         techAfter(ws, p, t, rec, before, auth);
         logChanges(ws, p, t, rec, before, auth.member);
         if (body.docId !== undefined) rec.docId = db.items[body.docId]?.wsId === ws.id && db.items[body.docId].type === 'text' && canSeeItem(auth, db.items[body.docId]) ? body.docId : null;
@@ -2523,7 +2555,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
           const before = { ...rec.values };
           applyValues(ws, p, t, rec, fields, { addChoices: true, by: auth.member });
           if (quoteLocked(t, rec, before)) { rec.values = before; throw bad('The customer accepted this quote, so its lines can’t change.'); }
-          { const gate = stageGate?.(rec, before, null); if (gate) { rec.values = before; return send(res, gate.status, { error: gate.error, steps: gate.steps }); } }
+          { const gate = stageGate?.(rec, before, null); if (gate) { rec.values = before; return send(res, gate.status, { error: gate.error, steps: gate.steps, ...(gate.missing?.length ? { missing: gate.missing } : {}) }); } }
           logChanges(ws, p, t, rec, before, auth.member);
           rec.updatedAt = Date.now();
           recordNews(rec, 'record.updated', auth.member);
@@ -2561,7 +2593,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
       const before = { ...rec.values };
       applyValues(ws, p, t, rec, inFields(t, body.fields), { addChoices: true, by: auth.member });
       if (quoteLocked(t, rec, before)) { rec.values = before; throw bad('The customer accepted this quote, so its lines can’t change.'); }
-      { const gate = stageGate?.(rec, before, null); if (gate) { rec.values = before; return send(res, gate.status, { error: gate.error, steps: gate.steps }); } }
+      { const gate = stageGate?.(rec, before, null); if (gate) { rec.values = before; return send(res, gate.status, { error: gate.error, steps: gate.steps, ...(gate.missing?.length ? { missing: gate.missing } : {}) }); } }
       logChanges(ws, p, t, rec, before, auth.member);
       if (body.external_id !== undefined) rec.extId = body.external_id ? cleanText(body.external_id, 200) : null;
       rec.updatedAt = Date.now();
