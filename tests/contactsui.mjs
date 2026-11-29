@@ -58,6 +58,9 @@ const token = await A.ev(`JSON.parse(localStorage.getItem('column.token'))`);
 const api = (m, p, b) => fetch(APP + 'api' + p, { method: m, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then((r) => r.json());
 const openContacts = async () => {
   await A.ev(`document.querySelector('#tabs [data-tab=contacts]').click()`); // in Workspace now (2026-11-14)
+  // Leads (2026-11-29) opens on Leads; this test is about everyone.
+  await A.until(`!!document.querySelector('#tool .ld-rail [data-view=all]')`, 8000);
+  await A.ev(`document.querySelector('#tool .ld-rail [data-view=all]').click()`);
 };
 await openContacts();
 ok(await A.until(`document.querySelector('#tool')?.textContent.includes('Nobody here yet')`), 'Contacts opens without PSS, empty, saying how to fill it');

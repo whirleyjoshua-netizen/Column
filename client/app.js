@@ -3778,13 +3778,14 @@
     // Jobs (the owner, 2026-11-24): every job and the job flows they run on, a tab of its own beside Boards.
     jobs: { label: 'Jobs', ok: () => toolOn('projects') && memberMay('projects'), open: () => { if (JB.jobs) jbLoad(true); openTool('jobs'); } }, // shown at once, refreshed behind
     // The money pages (the owner, 2026-11-29): "admin should be able to decide per role what financial tool … a member sees".
-    money: { label: 'Money', ok: () => moneyTabs().length > 0, open: () => openTool('money') },
+    // Tapping Money again goes back to its page from a quote or an invoice (or a saved template) open in its builder.
+    money: { label: 'Money', ok: () => moneyTabs().length > 0, open: () => { FIN.qb = false; FIN.ib = false; if (!DZ.dirty) FIN.design = null; openTool('money'); renderTool(true); } },
     // Automations (the owner, 2026-11-14): something you build and watch, so it's in Workspace, not Settings. Owners and admins.
     automations: { label: 'Automations', ok: () => amAdmin() },
     // Tools (the owner, 2026-11-16): at the far right of the strip; it opens the split on the right, beside the page.
     tools: { label: 'Tools', open: () => openTool('tools'), on: () => false },
     bills: { label: 'Money', ok: () => toolOn('bills') && moneyTabs().length > 0 }, // Tools → Money: the same pages, in the split
-    contacts: { label: 'Contacts', ok: () => toolOn('contacts') && memberMay('contacts') },
+    contacts: { label: 'Leads', ok: () => toolOn('contacts') && memberMay('contacts') }, // Contacts is Leads (the owner, 2026-11-29)
     email: { label: 'Email', ok: () => toolOn('email') && mayEmail() },
     folders: { label: 'Folders', ok: () => toolOn('folders') },
     meetings: { label: 'Meetings', ok: () => toolOn('meetings') },
@@ -3855,7 +3856,8 @@
     if (k === 'projects' && splitOpen === 'projects') closeSplit(); // Boards from the tabs takes it back, as the page
     if (WORK_TABS.includes(k)) {
       store.set('workLast', k);
-      if (workOpen() === k) return markTabs();
+      // Again on Money, from a quote or invoice in its builder (or a saved template): back to Money's page.
+      if (workOpen() === k) return k === 'money' && (FIN.qb || FIN.ib || (FIN.design && !DZ.dirty)) ? it.open() : markTabs();
       if (k !== 'projects') closeProjects();
       if (toolOpen && (it.view || k === 'projects')) closeTool();
       if (it.view) return setTab(k);
@@ -4321,7 +4323,7 @@
   // (Function declarations: the tab bar draws while the app starts, before Jobs' and Boards' state further down exists.)
   function hasJobLists() { return (S.projects || []).some((p) => (p.types || []).some((t) => !!t.trade || t.key === 'jobs')); }
   function jobSolo() { try { return !!PR.solo; } catch { return false; } }
-  const BAR_SHORT = { 'go:home': 'Home', 'go:new': 'New', 'go:more': 'More', 'tab:jobs': 'Jobs', 'tab:day': 'Calendar', 'tool:chat': 'Chat', 'tab:contacts': 'Contacts' };
+  const BAR_SHORT = { 'go:home': 'Home', 'go:new': 'New', 'go:more': 'More', 'tab:jobs': 'Jobs', 'tab:day': 'Calendar', 'tool:chat': 'Chat', 'tab:contacts': 'Leads' };
   const BAR_TIP = { 'go:new': 'New job, to-do, message or contact', 'go:more': 'Everything else, and Settings' };
   function renderAppDock() {
     const nav = $('#appDock');
@@ -4460,6 +4462,9 @@
     upsertEntry({ ...e, ...changes });
     renderDay();
     try {
+      // A job visit moves as the visit (its day and time, for everyone on it), through the visit's own request; the
+      // entries come back over the wire (the owner, 2026-11-29: drag and drop everywhere on the calendar).
+      if (e.visitId) { await api('PATCH', '/visits/' + e.visitId, changes); toast('Visit moved'); return; }
       upsertEntry(await api('PATCH', '/entries/' + e.id, changes));
     } catch (er) {
       upsertEntry(e);
@@ -4636,13 +4641,246 @@
     const redraw = () => { if (S.tab === 'day' && crewOn() && D.scroll) renderDay(); };
     if (crewWeek()) D.title.replaceChildren(h('b', {}, 'Week of'), ' ', h('span', {}, dayName(jbSunday(k))));
     if (!crewWide()) crewDay(k, host, redraw);
-    else if (crewWeek()) { JB.day = k; jbWeek(host, redraw); }
-    else teamVisits(k, host, redraw);
+    else if (crewWeek()) { JB.day = k; jbWeek(host, redraw, { direct: true }); }
+    else crewBoard(k, host, redraw);
     // At full size: the week (people × days) or the day hour by hour, as Jobs → Schedule had (this device remembers).
     const seg = crewWide() ? h('div', { class: 'seg jb-sched-seg crew-seg', role: 'tablist' }, [['week', 'Week'], ['day', 'Day']].map(([v, l]) =>
       h('button', { 'data-sched': v, class: (crewWeek() ? 'week' : 'day') === v ? 'on' : null, onclick: () => { JB.sched = v; store.set('jbSched', v); renderDay(); } }, l))) : null;
     D.scroll.replaceChildren(...[seg, host].filter(Boolean));
   }
+  // ----- Crew → Day at full size: the dispatch board (the owner, 2026-11-29: "allow the dragging and extending the tiles
+  // to represent the time desired … auto fill the information in the card so that the card doesnt pop up when you drag
+  // a job onto the schedule … add the map view … under the schedule (optionally) … correlate to the chart as far as
+  // members and time and time duration"). Laid out as field-service dispatch boards are: a lane a person on a timeline,
+  // the jobs still to schedule beside it, each person in their own colour (the Jobs map's), and the map below in the
+  // same colours, each person's stops numbered in time order and joined in that order.
+  // Drag a tile along its lane to change the time, onto another lane to give it to them; pull its right edge to change
+  // how long it takes (15-minute steps). Drag a job from To schedule onto a lane to book it there and then, for an hour,
+  // with Undo. A tap opens the job. Every change is the visit's own request (PATCH /visits/:id, POST
+  // /records/:id/visits), so the job's rules and history are the same as booking it on the job.
+  // Booking a visit with Undo (the Crew board and week): booking also fills in the job's crew, its day and moves its
+  // stage (syncJob, advanceJob), so Undo takes the visit off and puts those back as they were.
+  async function cbBook(item, body, label, after) {
+    const p = projById(item.projectId);
+    if (p && !PR.records.has(p.id)) PR.records.set(p.id, (await prCall('GET', `/projects/${p.id}/records`)) || []);
+    const r = p && recById(p.id, item.recordId), t = r && prType(p, r.typeId);
+    const keep = t ? Object.fromEntries(t.fields.filter((f) => ['crew', 'status', 'stage', 'scheduled'].includes(f.key)).map((f) => [f.id, r.values[f.id] ?? null])) : null;
+    const v = await api('POST', `/records/${item.recordId}/visits`, body);
+    toast(label, v?.id ? { label: 'Undo', run: async () => {
+      try {
+        await api('DELETE', '/visits/' + v.id);
+        if (keep && Object.keys(keep).length) await api('PATCH', '/records/' + item.recordId, { values: keep }).catch(() => {});
+      } catch (er) { toast(er.message); }
+      after();
+    } } : null);
+    return v;
+  }
+  const CB = { date: null, data: null, loading: null, map: store.get('crewMap', false), mp: null, mpDate: null, mpLoading: null, lmap: null, group: null, box: null, hover: null };
+  const CB_STEP = 15;
+  // The newest load wins: a forced one (after a change) is never skipped for one already on its way.
+  function cbLoad(k, redraw, force) {
+    if (!force && CB.data && CB.date === k) return CB.data;
+    if (!force && CB.loading?.k === k) return null;
+    CB.date = k;
+    const n = (CB.seq = (CB.seq || 0) + 1);
+    const pr = api('GET', '/schedule?date=' + k).then((x) => { if (CB.date === k && n === CB.seq) CB.data = x; }).catch((e) => toast(e.message)).finally(() => { if (n === CB.seq) { CB.loading = null; redraw(); } });
+    CB.loading = { k, pr };
+    if (CB.map) cbMapLoad(k, true);
+    return CB.data && CB.data.date === k ? CB.data : null;
+  }
+  function cbMapLoad(k, force) {
+    if (!force && CB.mpDate === k && CB.mp) return;
+    if (!force && CB.mpLoading === k) return;
+    CB.mpLoading = k;
+    const n = (CB.mpSeq = (CB.mpSeq || 0) + 1);
+    api('GET', `/jobs/map?from=${k}&to=${k}&clients=0`).then((x) => { if (n === CB.mpSeq) { CB.mp = x; CB.mpDate = k; } }).catch(() => { if (n === CB.mpSeq) { CB.mp = { points: [], off: false, error: true }; CB.mpDate = k; } })
+      .finally(() => { if (n === CB.mpSeq) { CB.mpLoading = null; cbMapDraw(); } });
+  }
+  function crewBoard(k, host, redraw) {
+    const data = cbLoad(k, redraw);
+    if (!data) return host.replaceChildren(h('p', { class: 'day-hint' }, 'Loading the team’s day…'));
+    const { visits, waiting, members, kinds } = data;
+    const timed = visits.filter((v) => v.start != null);
+    const H0 = Math.min(7, ...timed.map((v) => Math.floor(v.start / 60))), H1 = Math.max(19, ...timed.map((v) => Math.ceil((v.end ?? v.start + 60) / 60)));
+    const span = (H1 - H0) * 60;
+    const pct = (m) => (Math.max(0, Math.min(span, m - H0 * 60)) / span) * 100;
+    const snap = (m) => Math.round(m / CB_STEP) * CB_STEP;
+    const color = (id) => jmColor(id);
+    const hours = h('div', { class: 'cb-hours' }, Array.from({ length: H1 - H0 + 1 }, (_, i) => h('span', { style: `left:${(i / (H1 - H0)) * 100}%` }, fmtTime((H0 + i) * 60))));
+    const lanes = new Map();
+    const minuteAt = (lane, clientX) => H0 * 60 + ((clientX - lane.getBoundingClientRect().left) / lane.getBoundingClientRect().width) * span;
+    const laneAt = (x, y) => { for (const [id, el] of lanes) { const b = el.getBoundingClientRect(); if (y >= b.top && y <= b.bottom && x >= b.left - 40 && x <= b.right + 40) return { id, el }; } return null; };
+    const kind = (kinds || []).includes('Visit') ? 'Visit' : (kinds || [])[0] || 'Visit';
+    const reload = () => { cbLoad(k, redraw, true); if (CB.map) cbMapLoad(k, true); };
+    // One pointer drag at a time: a tile (move or resize) or a job from To schedule (book). A press that doesn't move is a tap.
+    const drag = (ev, what) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      const x0 = ev.clientX, y0 = ev.clientY;
+      let moved = false, ghost = null, over = null;
+      const v = what.visit, len = v ? (v.end ?? v.start + 60) - v.start : 60;
+      const move = (e) => {
+        if (!moved && Math.hypot(e.clientX - x0, e.clientY - y0) < 5) return;
+        moved = true;
+        document.body.classList.add('cb-dragging');
+        if (what.mode === 'resize') {
+          const m = snap(minuteAt(what.lane, e.clientX));
+          const end = Math.max(v.start + CB_STEP, Math.min(H1 * 60, m));
+          what.el.style.width = `calc(${pct(end)}% - ${pct(v.start)}%)`;
+          what.el.dataset.end = end;
+          what.el.querySelector('.cb-t').textContent = `${fmtTime(v.start)} – ${fmtTime(end)}`;
+          return;
+        }
+        const hit = laneAt(e.clientX, e.clientY);
+        over?.el.classList.remove('over');
+        over = hit;
+        hit?.el.classList.add('over');
+        if (!ghost) {
+          ghost = (what.el || h('div', {})).cloneNode(true);
+          ghost.classList.add('cb-ghost');
+          document.body.append(ghost);
+          ghost.style.width = what.el ? what.el.getBoundingClientRect().width + 'px' : '160px';
+          if (what.el && what.mode === 'move') what.el.classList.add('cb-lifted');
+        }
+        ghost.style.left = e.clientX - (what.grab ?? 20) + 'px';
+        ghost.style.top = e.clientY - 18 + 'px';
+        if (hit) {
+          const start = Math.max(H0 * 60, Math.min(H1 * 60 - CB_STEP, snap(minuteAt(hit.el, e.clientX - (what.grab ?? 20)))));
+          ghost.dataset.at = `${fmtTime(start)} · ${members.find((m) => m.id === hit.id)?.name || ''}`;
+          ghost.style.setProperty('--orb', color(hit.id));
+        }
+      };
+      const up = async (e) => {
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+        document.body.classList.remove('cb-dragging');
+        ghost?.remove();
+        over?.el.classList.remove('over');
+        what.el?.classList.remove('cb-lifted');
+        if (!moved) return what.tap?.();
+        try {
+          if (what.mode === 'resize') {
+            const end = Number(what.el.dataset.end);
+            if (end && end !== v.end) { await api('PATCH', '/visits/' + v.id, { end }); toast(`${v.label}: ${fmtTime(v.start)} – ${fmtTime(end)}`); }
+            return reload();
+          }
+          const hit = laneAt(e.clientX, e.clientY);
+          if (!hit) return redraw();
+          const start = Math.max(H0 * 60, Math.min(H1 * 60 - CB_STEP, snap(minuteAt(hit.el, e.clientX - (what.grab ?? 20)))));
+          if (what.mode === 'move') {
+            const memberIds = hit.id === what.from ? v.memberIds : [...new Set(v.memberIds.map((id) => (id === what.from ? hit.id : id)))];
+            if (start === v.start && memberIds.join() === v.memberIds.join()) return redraw();
+            const before = { start: v.start, end: v.end, memberIds: v.memberIds };
+            await api('PATCH', '/visits/' + v.id, { start, end: start + len, memberIds });
+            toast(`${v.label}: ${fmtTime(start)}${hit.id !== what.from ? ' · ' + (members.find((m) => m.id === hit.id)?.name || '') : ''}`, { label: 'Undo', run: () => api('PATCH', '/visits/' + v.id, before).then(reload, (er) => toast(er.message)) });
+          } else {
+            // Booked there and then: the job's next visit, an hour, for this person. No sheet (the owner).
+            const w = what.job;
+            await cbBook(w, { kind, date: k, start, end: start + 60, memberIds: [hit.id] }, `Booked ${w.label}: ${fmtTime(start)}, ${members.find((m) => m.id === hit.id)?.name || ''}`, reload);
+          }
+          reload();
+        } catch (er) { toast(er.message); reload(); }
+      };
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', up);
+    };
+    const rows = members.map((m) => {
+      const mine = visits.filter((v) => v.memberIds.includes(m.id)).sort((a, b) => (a.start ?? -1) - (b.start ?? -1));
+      const lane = h('div', { class: 'cb-lane', 'data-person': m.id }, Array.from({ length: H1 - H0 }, (_, i) => h('i', { class: 'cb-hr', style: `left:${(i / (H1 - H0)) * 100}%` })));
+      lanes.set(m.id, lane);
+      let n = 0;
+      for (const v of mine) {
+        const end = v.end ?? (v.start != null ? v.start + 60 : null);
+        const no = v.start != null ? ++n : null;
+        const tile = h('div', { class: 'cb-tile kl-tile' + (v.done ? ' done' : '') + (v.start == null ? ' anytime' : '') + (v.start != null && end - v.start <= 75 ? ' short' : ''), 'data-visit': v.id, style: `--orb:${color(m.id)};` + (v.start != null ? `left:${pct(v.start)}%;width:calc(${pct(end)}% - ${pct(v.start)}%)` : 'left:0;width:14%'),
+          title: `${v.kind}: ${v.label}
+${visitWhen(v)}
+Drag to move · pull the right edge to change how long` },
+          no ? h('span', { class: 'cb-n' }, String(no)) : null,
+          h('span', { class: 'cb-body' }, h('b', {}, v.label), h('small', { class: 'cb-t' }, v.start != null ? `${fmtTime(v.start)} – ${fmtTime(end)}` : 'Any time'), h('small', { class: 'cb-k' }, v.kind)),
+          v.start != null && !v.done ? h('span', { class: 'cb-grip', title: 'Drag to change how long', 'aria-hidden': 'true' }) : null);
+        tile.addEventListener('pointerenter', () => cbHover(v.recordId, true));
+        tile.addEventListener('pointerleave', () => cbHover(v.recordId, false));
+        tile.addEventListener('pointerdown', (e) => {
+          const grip = e.target.closest('.cb-grip');
+          const grab = e.clientX - tile.getBoundingClientRect().left;
+          if (v.done || v.start == null) return drag(e, { tap: () => openJob(v.projectId, v.recordId, v.id) });
+          drag(e, { mode: grip ? 'resize' : 'move', visit: v, el: tile, lane, from: m.id, grab, tap: () => openJob(v.projectId, v.recordId, v.id) });
+        });
+        lane.append(tile);
+      }
+      const booked = mine.filter((v) => v.start != null).reduce((t, v) => t + ((v.end ?? v.start + 60) - v.start), 0);
+      return h('div', { class: 'cb-row', 'data-person': m.id },
+        h('div', { class: 'cb-who', style: `--orb:${color(m.id)}` }, avatar(m.id), h('span', { class: 'cb-name' }, h('b', {}, m.name), h('small', {}, mine.length ? `${plural(mine.length, 'visit')} · ${fmtMins(booked)}` : 'Free'))),
+        lane);
+    });
+    // Now, on today's board.
+    const nowM = new Date().getHours() * 60 + new Date().getMinutes();
+    const nowLine = k === todayKey() && nowM >= H0 * 60 && nowM <= H1 * 60 ? h('i', { class: 'cb-now', style: `left:calc(var(--cb-who) + (100% - var(--cb-who)) * ${pct(nowM) / 100})` }) : null;
+    const jobs = waiting.map((w) => {
+      const chip = h('div', { class: 'cb-job kl-tile', 'data-record': w.recordId, title: 'Drag onto someone’s lane, at the time they’ll go' }, h('span', { class: 'cb-job-ic' }, w.icon || '🧰'), h('span', { class: 'cb-body' }, h('b', {}, w.label), w.stage ? h('small', {}, w.stage) : null));
+      chip.addEventListener('pointerdown', (e) => drag(e, { mode: 'book', job: w, el: chip, grab: 16, tap: () => openJob(w.projectId, w.recordId) }));
+      return chip;
+    });
+    const mapBtn = h('button', { type: 'button', class: 'btn small cb-map-btn' + (CB.map ? ' on' : ''), 'aria-pressed': String(CB.map), onclick: () => { CB.map = !CB.map; store.set('crewMap', CB.map); if (CB.map) cbMapLoad(k); redraw(); } }, CB.map ? '🗺 Hide map' : '🗺 Show map');
+    const board = h('div', { class: 'cb' }, h('div', { class: 'cb-row cb-head' }, h('div', { class: 'cb-who' }), hours), ...rows, nowLine);
+    const side = h('aside', { class: 'cb-side' }, h('div', { class: 'any-h' }, `To schedule · ${waiting.length}`),
+      jobs.length ? h('div', { class: 'cb-jobs' }, jobs) : h('p', { class: 'day-hint' }, 'Every open job has a visit booked.'),
+      jobs.length ? h('p', { class: 'day-hint' }, 'Drag a job onto someone’s lane to book it there.') : null);
+    const parts = [h('div', { class: 'cb-bar' }, h('span', { class: 'day-hint' }, 'Drag a tile to move it · pull its edge to change how long'), mapBtn), h('div', { class: 'cb-wrap' }, board, side)];
+    if (CB.map) { cbMapLoad(k); parts.push(cbMapBox()); setTimeout(() => { CB.lmap?.invalidateSize(); cbMapDraw(); }, 0); }
+    host.replaceChildren(...parts);
+  }
+  // The map under the board: each person's stops that day, numbered in time order, in their colour and joined in that
+  // order; hovering a tile lights its stop, tapping a stop opens the job.
+  function cbMapBox() {
+    if (CB.box) return CB.box;
+    CB.box = h('div', { class: 'map-box cb-map' }, h('p', { class: 'day-hint map-loading' }, 'Loading the map…'));
+    loadLeaflet().then(() => {
+      CB.box.replaceChildren();
+      CB.lmap = L.map(CB.box, { zoomControl: true, attributionControl: true }).setView([39.5, -98.35], 4);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(CB.lmap);
+      CB.group = L.layerGroup().addTo(CB.lmap);
+      new ResizeObserver(() => CB.lmap.invalidateSize()).observe(CB.box);
+      CB.fitted = null;
+      cbMapDraw();
+    }).catch((e) => CB.box.replaceChildren(h('p', { class: 'day-hint map-loading' }, e.message)));
+    return CB.box;
+  }
+  const CBP = new Map(); // recordId → its pins' elements, for hovering
+  function cbMapDraw() {
+    if (!CB.map || !CB.group || !CB.data || CB.mpDate !== CB.date) return;
+    CB.group.clearLayers();
+    CBP.clear();
+    const note = CB.box.querySelector('.cb-map-note') || CB.box.appendChild(h('p', { class: 'cb-map-note' }));
+    if (CB.mp?.off) { note.textContent = 'The map isn’t set up on this server yet (MAPBOX_TOKEN).'; return; }
+    const at = new Map((CB.mp?.points || []).filter((x) => x.kind === 'job').map((x) => [x.id, x]));
+    const pts = [];
+    let missing = 0;
+    for (const m of CB.data.members) {
+      const stops = CB.data.visits.filter((v) => v.memberIds.includes(m.id) && v.start != null).sort((a, b) => a.start - b.start);
+      const line = [];
+      stops.forEach((v, i) => {
+        const x = at.get(v.recordId);
+        if (!x) { missing++; return; }
+        const ll = [x.lat, x.lng];
+        line.push(ll); pts.push(ll);
+        const mk = L.marker(ll, { icon: L.divIcon({ className: 'cb-pin', html: `<span style="--orb:${jmColor(m.id)}">${i + 1}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }), title: `${m.name} · ${fmtTime(v.start)} ${v.label}` });
+        mk.bindTooltip(h('div', { class: 'cb-tip' }, h('b', {}, `${i + 1}. ${fmtTime(v.start)}–${fmtTime(v.end ?? v.start + 60)} · ${m.name}`), h('div', {}, v.label)), { direction: 'top', offset: [0, -12] });
+        mk.on('click', () => openJob(v.projectId, v.recordId, v.id));
+        mk.on('add', () => { const el = mk.getElement(); if (el) { el.dataset.record = v.recordId; (CBP.get(v.recordId) || CBP.set(v.recordId, []).get(v.recordId)).push(el); } });
+        mk.addTo(CB.group);
+      });
+      if (line.length > 1) L.polyline(line, { color: jmColor(m.id), weight: 4, opacity: 0.75, dashArray: '2 8', lineCap: 'round' }).addTo(CB.group);
+    }
+    note.textContent = pts.length ? (missing ? `${plural(missing, 'visit')} couldn’t be found on the map (no address).` : '') : CB.data.visits.length ? 'No addresses to show for these visits.' : 'No visits booked on this day.';
+    const key = CB.date + ':' + pts.length;
+    if (pts.length && CB.fitted !== key) { CB.lmap.fitBounds(pts, { maxZoom: 14, padding: [30, 30] }); CB.fitted = key; }
+  }
+  function cbHover(recordId, on) {
+    for (const el of CBP.get(recordId) || []) el.classList.toggle('on', on);
+  }
+
   // A phone: each person's visits that day, one person under another (an hour grid doesn't fit), then who's free and
   // the jobs still to schedule. Tapping a visit or a job opens the job.
   function crewDay(k, host, redraw) {
@@ -4711,7 +4949,7 @@
       const entries = calEntriesOn(d).sort((a, b) => (a.start ?? 9999) - (b.start ?? 9999) || a.createdAt - b.createdAt);
       const due = S.tasks.filter((t) => !t.done && forMe(t) && calTask(t) && t.due === d && !entries.some((e) => e.taskId === t.id));
       const list = [
-        ...entries.map((e) => ({ text: e.text, start: e.start, done: e.done, color: e.start != null && e.end != null ? e.color || 'violet' : null, open: () => openSheet(e), move: !e.repeat && !e.visitId ? { entry: e, from: d } : null })),
+        ...entries.map((e) => ({ text: e.text, start: e.start, done: e.done, color: e.start != null && e.end != null ? e.color || 'violet' : null, open: () => openSheet(e), move: !e.repeat ? { entry: e, from: d } : null })),
         ...due.map((t) => ({ text: t.text, task: true, open: () => openSheet({ text: t.text, taskId: t.id, date: d }), move: { task: t, from: d } })),
         ...calBills(d).map((b) => ({ text: '💵 ' + b.name, open: () => openTool('bills') })),
         ...calExtras(d),
@@ -13830,7 +14068,7 @@
 
   // ---------- Contacts: the team's people (owners only) ----------
   // Typed in, imported from a spreadsheet, or filled by PSS. Tick people to email them; tap one to change it.
-  const CT = { q: '', stage: '', source: '', kind: store.get('ctKind', 'all'), group: store.get('ctGroup', ''), picked: new Set(), sort: store.get('ctSort', null) };
+  const CT = { q: '', stage: '', source: '', kind: store.get('ctKind', 'leads'), lg: false, group: store.get('ctGroup', ''), picked: new Set(), sort: store.get('ctSort', null) };
   // Contacts come with the team's groups (vendors, inspectors, a lawyer…); keep both.
   const ctLoaded = (r) => { if (r?.groups) S.cgroups = r.groups; return r?.contacts; };
   const cgroups = () => S.cgroups || [];
@@ -13925,12 +14163,11 @@
       dupes.length ? h('button', { class: 'btn small', onclick: () => dupesSheet(dupes) }, `Duplicates · ${dupes.length}`) : null,
       S.pss?.connected ? h('small', { class: 'day-hint' }, 'PSS keeps its leads current here.') : null,
       S.gc?.connected ? h('small', { class: 'day-hint' }, `Google Contacts (${S.gc.account}) keeps its people current here.`) : S.gc?.configured ? h('button', { class: 'btn small', onclick: connectGc }, 'Connect Google Contacts') : null);
-    if (!all.length) return [tools, h('p', { class: 'day-hint' }, 'Nobody here yet. Add people one at a time, import a spreadsheet (CSV), connect Google Contacts, or connect PSS admin in Settings to bring in your website’s leads.')];
+    // Nobody yet: Leads' column still shows (Lists, Lead gen), with how to fill it.
+    if (!all.length && !(CT.lg && amAdmin())) { const empty = [tools, h('p', { class: 'day-hint' }, 'Nobody here yet. Add people one at a time, import a spreadsheet (CSV), connect Google Contacts, or connect PSS admin in Settings to bring in your website’s leads.')]; return document.body.classList.contains('wide') ? [h('div', { class: 'ct-layout ld-layout' }, ldRail(all, false), h('div', { class: 'ct-main' }, ...empty))] : [ldRail(all, true), ...empty]; }
     const q = h('input', { type: 'search', value: CT.q, placeholder: 'Search name, company, phone, email, city', 'aria-label': 'Search contacts' });
     const kind = CT_KINDS.some(([k]) => k === CT.kind) ? CT.kind : 'all';
     const inKind = all.filter((x) => ctKindOk(kind, x));
-    const kinds = h('div', { class: 'seg ct-kinds', role: 'tablist', 'aria-label': 'Who' }, CT_KINDS.map(([k, l]) => h('button', { type: 'button', role: 'tab', 'data-kind': k, 'aria-selected': String(kind === k), class: kind === k ? 'on' : null,
-      onclick: () => { CT.kind = k; CT.source = ''; CT.picked.clear(); store.set('ctKind', k); renderTool(); } }, l, ' ', h('small', {}, String(all.filter((x) => ctKindOk(k, x)).length)))));
     const srcs = [...new Map(inKind.filter((x) => x.source).map((x) => [x.source, inKind.filter((y) => y.source === x.source).length])).entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: 'base' }));
     if (CT.source && !srcs.some(([v]) => v === CT.source)) CT.source = '';
     const source = srcs.length ? h('select', { class: 'ct-source', 'aria-label': 'Where they came from' }, h('option', { value: '' }, 'All sources'), srcs.map(([v, n]) => h('option', { value: v, selected: CT.source === v }, `${v} · ${n}`))) : null;
@@ -14002,13 +14239,63 @@
     stage?.addEventListener('change', show);
     source?.addEventListener('change', show);
     show();
-    const main = [tools, h('div', { class: 'ct-kinds-row' }, kinds, clientsMap), h('div', { class: 'contacts-bar' }, ...[q, source, stage].filter(Boolean)), count, box, bar];
-    return document.body.classList.contains('wide') ? [h('div', { class: 'ct-layout' }, ctGroupsRail(all, false), h('div', { class: 'ct-main' }, ...main))] : [ctGroupsRail(all, true), ...main];
+    if (clientsMap) tools.append(clientsMap);
+    const main = CT.lg && amAdmin() ? [ctLeadGen(all)] : [tools, h('div', { class: 'contacts-bar' }, ...[q, source, stage].filter(Boolean)), count, box, bar];
+    return document.body.classList.contains('wide') ? [h('div', { class: 'ct-layout ld-layout' }, ldRail(all, false), h('div', { class: 'ct-main' }, ...main))] : [ldRail(all, true), ...main];
+  }
+  // ----- Leads' own column (the owner, 2026-11-29: "a slim side bar … a tab for leads, a tab for clients, a + for … any
+  // custom contact list … and a page … called Lead gen"): Leads, Clients, Everyone, the team's lists (+), Lead gen. -----
+  function ldPick(v) {
+    CT.source = ''; CT.picked.clear();
+    if (v === 'leadgen') CT.lg = true;
+    else if (v.startsWith('g:')) { CT.lg = false; CT.kind = 'all'; CT.group = v.slice(2); store.set('ctGroup', CT.group); }
+    else { CT.lg = false; CT.kind = v; CT.group = ''; store.set('ctGroup', ''); store.set('ctKind', v); }
+    renderTool();
+  }
+  function ldRail(all, chips) {
+    if (CT.group && !cgroupById(CT.group)) CT.group = '';
+    const view = CT.lg && amAdmin() ? 'leadgen' : CT.group ? 'g:' + CT.group : CT.kind || 'leads';
+    const cnt = (f) => all.filter(f).length;
+    const item = (v, ic, label, n, cls = '') => h('button', { type: 'button', class: 'ld-item' + cls + (view === v ? ' on' : ''), ...(v.startsWith('g:') ? { 'data-group': v.slice(2) } : { 'data-view': v }), 'aria-pressed': String(view === v), title: label, onclick: () => ldPick(v) },
+      h('span', { class: 'ld-ic', 'aria-hidden': 'true' }, ic), h('span', { class: 'ld-l' }, label), n != null ? h('small', { class: 'ld-c' }, String(n)) : null);
+    const lists = cgroups().map((g) => h('div', { class: 'ld-row' }, item('g:' + g.id, g.icon || '•', g.name, cnt((x) => (x.groups || []).includes(g.id)), ' ld-list'),
+      amAdmin() && !chips ? h('button', { type: 'button', class: 'ld-more', 'aria-label': `${g.name}: options`, onclick: (e) => ctGroupOptions(e.currentTarget, g) }, '⋯') : null));
+    return h('nav', { class: 'ld-rail' + (chips ? ' ld-chips' : ''), 'aria-label': 'Leads' },
+      item('leads', '🎯', 'Leads', cnt(ctIsLead)), item('clients', '⭐', 'Clients', cnt(ctIsClient)), item('all', '👥', 'Everyone', all.length),
+      h('div', { class: 'ld-sec' }, h('span', {}, 'Lists'), amAdmin() ? h('button', { type: 'button', class: 'ld-add', 'aria-label': 'New list', title: 'New list', onclick: () => ctNewGroupSheet() }, '+') : null),
+      ...lists,
+      amAdmin() ? h('div', { class: 'ld-foot' }, item('leadgen', '⚡', 'Lead gen', null, ' ld-gen-btn')) : null);
+  }
+  // Lead gen (owners and admins): where leads come from, how many became clients, and the ways leads come in.
+  function ctLeadGen(all) {
+    const now = Date.now(), d30 = now - 30 * 864e5;
+    const by = new Map();
+    for (const x of all) { const k = x.source || 'Added by hand'; const r = by.get(k) || { n: 0, won: 0, recent: 0 }; r.n++; if (ctIsClient(x)) r.won++; if ((x.createdAt || 0) >= d30) r.recent++; by.set(k, r); }
+    const rows = [...by.entries()].sort((a, b) => b[1].n - a[1].n);
+    const sourced = all.filter((x) => x.source);
+    const won = sourced.filter(ctIsClient).length;
+    const stat = (n, label, cls = '') => h('div', { class: 'ld-stat ' + cls }, h('b', {}, String(n)), h('small', {}, label));
+    const way = (ic, name, sub, on, act, run) => h('div', { class: 'ld-way' + (on ? ' on' : '') }, h('span', { class: 'ld-way-ic', 'aria-hidden': 'true' }, ic), h('div', { class: 'ld-way-t' }, h('b', {}, name), h('small', {}, sub)),
+      h('button', { type: 'button', class: 'btn small' + (on ? '' : ' primary-btn'), onclick: run }, act));
+    return h('div', { class: 'ld-gen' },
+      h('p', { class: 'ld-gen-lede' }, 'Where your leads come from, how many become clients, and every way to bring more in.'),
+      h('div', { class: 'ld-stats' }, stat(all.filter((x) => (x.createdAt || 0) >= d30).length, 'new in 30 days'), stat(all.filter(ctIsLead).length, 'leads open'), stat(won, 'became clients'), stat(sourced.length ? Math.round((won / sourced.length) * 100) + '%' : '—', 'win rate', 'ld-rate')),
+      h('section', { class: 'ld-card' }, h('div', { class: 'ld-card-h' }, 'Where leads come from'),
+        rows.length ? h('div', { class: 'ld-src' }, h('div', { class: 'ld-src-row ld-src-h' }, h('span', {}, 'Source'), h('span', {}, 'People'), h('span', {}, 'Clients'), h('span', {}, 'Win rate'), h('span', {}, 'Last 30 days')),
+          rows.map(([k, r]) => h('button', { type: 'button', class: 'ld-src-row', 'data-src': k, onclick: () => { CT.lg = false; CT.kind = 'all'; CT.group = ''; CT.source = k === 'Added by hand' ? '' : k; renderTool(); } },
+            h('span', { class: 'ld-s' }, k), h('span', { class: 'ld-n' }, String(r.n)), h('span', { class: 'ld-won' }, String(r.won)), h('span', {}, h('i', { class: 'ld-bar', style: `--w:${Math.round((r.won / r.n) * 100)}%` }), `${Math.round((r.won / r.n) * 100)}%`), h('span', {}, String(r.recent)))))
+          : h('p', { class: 'day-hint' }, 'No one yet. Turn on a way below and your first leads land here.')),
+      h('section', { class: 'ld-card' }, h('div', { class: 'ld-card-h' }, 'Ways leads come in'),
+        h('div', { class: 'ld-ways' },
+          way('🌐', 'Your website’s forms', APPS.leads?.on ? 'On: every form on your site sends leads here.' : 'Any form on your site, or a funnel or form tool, sends its leads straight here.', !!APPS.leads?.on, APPS.leads?.on ? 'Open' : 'Set up', () => openApps('leads')),
+          way('🪪', 'Your business card', 'A link and QR code; whoever saves your card can leave their details.', false, 'Open', () => openTool('cards')),
+          way('📅', 'Bookings', 'Calendly or Cal.com: whoever books is a lead, with their booking.', false, 'Set up', () => openApps('calendly')),
+          way('📱', 'Your phone and spreadsheets', 'Bring in the people you already know.', false, 'Import', () => ctImportSheet()))));
   }
   // ----- contact groups: vendors, inspectors, a lawyer, partners, mentors… (2026-11-19) -----
   const CG_START = [['🧾', 'Customers'], ['🚚', 'Vendors & suppliers'], ['🛠️', 'Subcontractors'], ['🔍', 'Inspectors'], ['🤝', 'Partners'], ['🧭', 'Mentors & advisors'], ['⚖️', 'Legal & accounting'], ['🏠', 'Personal']];
   const ctGroupChips = (x) => ((x.groups || []).length ? h('span', { class: 'ct-gchips' }, (x.groups || []).map((id) => cgroupById(id)).filter(Boolean).map((g) => h('span', { class: 'ct-gchip' }, cgLabel(g)))) : null);
-  const ctPick = (g) => { CT.group = g; CT.picked.clear(); store.set('ctGroup', g); renderTool(); };
+  const ctPick = (g) => { CT.group = g; CT.lg = false; if (g) CT.kind = 'all'; CT.picked.clear(); store.set('ctGroup', g); renderTool(); };
   async function ctNewGroup(name, icon, then) {
     try {
       const g = await api('POST', '/contact-groups', { name, ...(icon ? { icon } : {}) });
@@ -14110,6 +14397,8 @@
     ].filter(Boolean), look ? null : async () => {
       const body = Object.fromEntries(Object.entries(f).filter(([, el]) => !el.disabled).map(([k, el]) => [k, el.value]));
       Object.assign(body, { tags: tags.value, dne: dne.checked, groups: [...inGroups].filter((id) => cgroupById(id)) });
+      // Added from Leads it's a lead; from Clients, a client (so it shows where it was added).
+      if (!x && !body.stage && !CT.group && !CT.lg && toolOpen === 'contacts') { if (CT.kind === 'leads') body.stage = 'New'; else if (CT.kind === 'clients') body.stage = 'Client'; }
       const y = x ? await api('PATCH', '/contacts/' + x.id, body) : await api('POST', '/contacts', body);
       S.contacts = [...(S.contacts || []).filter((z) => z.id !== y.id), y];
       renderTool();
@@ -15263,7 +15552,7 @@
   }
 
   // ---------- tools: small apps that open in a drawer, so the tabs stay as they are ----------
-  const TOOLS = { agents: { name: 'Your team', render: agentsTool }, hq: { name: 'Company HQ', render: hqTool }, sidekick: { name: 'Sidekick', render: sidekickTool }, docs: { name: 'Folders & Docs', render: docsTool }, bills: { name: 'Money', render: financeTool }, contacts: { name: 'Contacts', render: contactsTool }, email: { name: 'Email', render: emailTool }, meetings: { name: 'Meeting notes', render: meetingsTool }, planner: { name: 'Planner', render: plannerTool }, folders: { name: 'Folders & Docs', render: foldersTool }, map: { name: 'Map', render: mapTool }, signs: { name: 'Signatures', render: signsTool }, cards: { name: 'Business card', render: cardTool }, templates: { name: 'Templates', render: () => templatesTool() }, inventory: { name: 'Inventory', render: () => inventoryTool() }, automations: { name: 'Automations', render: () => automationsTool() }, jobs: { name: 'Jobs', render: () => jobsTool() }, money: { name: 'Money', render: financeTool }, column: { name: 'Stacks', render: () => [stacksInSplit()] }, chat: { name: 'Chat', render: () => [chatInSplit()] }, tools: { name: 'Tools', render: toolsPage }, vault: { name: 'Vault', render: vaultTool }, news: { name: 'News', render: () => NEWS.render() } };
+  const TOOLS = { agents: { name: 'Your team', render: agentsTool }, hq: { name: 'Company HQ', render: hqTool }, sidekick: { name: 'Sidekick', render: sidekickTool }, docs: { name: 'Folders & Docs', render: docsTool }, bills: { name: 'Money', render: financeTool }, contacts: { name: 'Leads', render: contactsTool }, email: { name: 'Email', render: emailTool }, meetings: { name: 'Meeting notes', render: meetingsTool }, planner: { name: 'Planner', render: plannerTool }, folders: { name: 'Folders & Docs', render: foldersTool }, map: { name: 'Map', render: mapTool }, signs: { name: 'Signatures', render: signsTool }, cards: { name: 'Business card', render: cardTool }, templates: { name: 'Templates', render: () => templatesTool() }, inventory: { name: 'Inventory', render: () => inventoryTool() }, automations: { name: 'Automations', render: () => automationsTool() }, jobs: { name: 'Jobs', render: () => jobsTool() }, money: { name: 'Money', render: financeTool }, column: { name: 'Stacks', render: () => [stacksInSplit()] }, chat: { name: 'Chat', render: () => [chatInSplit()] }, tools: { name: 'Tools', render: toolsPage }, vault: { name: 'Vault', render: vaultTool }, news: { name: 'News', render: () => NEWS.render() } };
   let toolOpen = null;
   // The split (the owner, 2026-11-16): Tools, and every tool in it or in Settings → Business, opens in a panel on the
   // right of whatever page is showing, wherever it's opened from (a link, Home, Sidekick, Settings), with a button to
@@ -16687,7 +16976,9 @@
     // Folders & Docs: one tool, a switch between the two sides when both are on for the team.
     const both = (toolOpen === 'docs' || toolOpen === 'folders') && toolOn('docs') && toolOn('folders');
     const dfSwitch = both ? h('div', { class: 'seg df-switch', role: 'tablist' }, [['docs', 'Docs'], ['folders', 'Folders']].map(([k, l]) => h('button', { class: toolOpen === k ? 'on' : null, role: 'tab', 'aria-selected': String(toolOpen === k), 'data-df': k, onclick: () => toolOpen !== k && openTool(k) }, l))) : null;
-    el.replaceChildren(...[h('h2', {}, TOOLS[toolOpen].name, h('button', { class: 'icon-btn', html: I.close, 'aria-label': 'Close', onclick: closeTool })), dfSwitch, ...TOOLS[toolOpen].render()].filter(Boolean));
+    // No title across the top of a page (the owner, 2026-11-29: "all the titles on all the pages can go"): the name is
+    // kept for screen readers (.tool-title, hidden by CSS at full size), and ✕ stays.
+    el.replaceChildren(...[h('h2', {}, h('span', { class: 'tool-title' }, TOOLS[toolOpen].name), h('button', { class: 'icon-btn', html: I.close, 'aria-label': 'Close', onclick: closeTool })), dfSwitch, ...TOOLS[toolOpen].render()].filter(Boolean));
     el.scrollTop = keep;
   }
 
@@ -20506,7 +20797,10 @@
 
   // The team's schedule is Calendar → Crew (the owner, 2026-11-29: "remove the schedule sub tab from Jobs tab"); its week is this.
   const jbSunday = (k) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d.toISOString().slice(0, 10); };
-  function jbWeek(host, redraw = jbRender) {
+  // opts.direct (Calendar → Crew, the owner 2026-11-29: "the card doesnt pop up when you drag a job onto the schedule"):
+  // a job dropped on a person and day is booked there and then, after their last visit that day (else 9am), an hour,
+  // with Undo. Otherwise it opens the visit sheet on that day.
+  function jbWeek(host, redraw = jbRender, opts = {}) {
     const week = jbSunday(JB.day);
     if (!JB.wk || JB.wk.week !== week) {
       if (!JB.wkBusy) { JB.wkBusy = true; api('GET', '/schedule?week=' + week).then((y) => { JB.wk = y; }).catch((e) => toast(e.message)).finally(() => { JB.wkBusy = false; redraw(); }); }
@@ -20517,6 +20811,16 @@
     const book = (memberId, day, item) => {
       const p = projById(item.projectId);
       if (!p) return;
+      if (opts.direct) {
+        const i = JB.wk.days.indexOf(day);
+        const cells = JB.wk.people.find((x) => x.id === memberId)?.cells?.[i] || [];
+        const after = Math.max(0, ...cells.map((v) => v.end ?? (v.start != null ? v.start + 60 : 0)));
+        const start = Math.min(after ? Math.ceil(after / 15) * 15 : 540, 23 * 60 - 60);
+        const who = JB.wk.people.find((x) => x.id === memberId)?.name || '';
+        const again = () => { JB.wk = null; TS.data = null; redraw(); };
+        cbBook(item, { kind: 'Visit', date: day, start, end: start + 60, memberIds: [memberId] }, `Booked ${item.label}: ${dayName(day).split(',')[0]} ${fmtTime(start)}, ${who}`, again).then(again, (er) => toast(er.message));
+        return;
+      }
       (async () => { if (!PR.records.has(p.id)) PR.records.set(p.id, (await prCall('GET', `/projects/${p.id}/records`)) || []); const r = recById(p.id, item.recordId); if (r) visitSheet(p, prType(p, r.typeId), r, null, { date: day, start: 540, end: 600, memberIds: [memberId] }); })();
     };
     const head = h('div', { class: 'jw-row jw-head' }, h('div', { class: 'jw-name' }), ...JB.wk.days.map((d) => h('div', { class: 'jw-day' + (d === todayKey() ? ' today' : '') }, dayName(d).split(',')[0])));
@@ -28237,9 +28541,10 @@
       : [scopeSeg(), ...(wide ? [h('div', { class: 'fin-dash' }, h('section', { class: 'fin-col' }, ...overviewTab().filter(Boolean)), h('section', { class: 'fin-col' }, h('h3', {}, 'Bills'), ...billsTab().filter(Boolean)))] : overviewTab()),
         ...(amAdmin() ? [h('section', { class: 'fin-reports' }, h('h3', {}, 'Reports'), ...finReportsTab().filter(Boolean))] : [])];
     // A template open in the designer takes the whole page.
-    if (FIN.design && FIN.tab === 'look' && DZ.tpl) return designerPage();
+    if (FIN.design && FIN.tab === 'look' && DZ.tpl && !inSplitRender) return designerPage();
     // A quote open in its builder takes the whole page too.
-    if (FIN.qb && FIN.tab === 'quotes' && QB.pid) return quoteBuilderPage();
+    if (FIN.qb && FIN.tab === 'quotes' && QB.pid && !inSplitRender) return quoteBuilderPage();
+    if (FIN.ib && FIN.tab === 'invoices' && IB.inv && !inSplitRender) return invoiceBuilderPage();
     // Full size (not in the split): a sidebar of Money's pages beside the page (the owner, 2026-11-29); else tabs on top.
     if (wide && !inSplitRender) return [h('div', { class: 'mn-layout' }, moneySide(allowed, tab), h('div', { class: 'mn-page' }, ...body.filter(Boolean)))];
     return [moneyTabsBar(allowed, tab), ...body];
@@ -28657,6 +28962,168 @@
     QB.drawn = true;
   }
 
+  // ----- The invoice builder (step 4 of the owner's quote & invoice builder, 2026-11-29). An invoice opens from Money →
+  // Invoices as a page of its own: who it's to, when it's due, its lines, a note, a payment schedule, payments, sending
+  // (its link, email it or a reminder, and reminders by themselves), with the invoice as the customer sees it beside. -----
+  const IB = { el: null, inv: null, timer: null };
+  async function openInvoice(inv) {
+    try { IB.inv = await api('GET', `/invoices/${inv.id || inv}`); } catch (e) { return toast(e.message); }
+    IB.el = null;
+    FIN.tab = 'invoices';
+    FIN.ib = true;
+    if (!['money', 'bills'].includes(toolOpen)) openTool('money');
+    else renderTool(true);
+  }
+  function closeInvoice() {
+    FIN.ib = false;
+    IB.el = null;
+    FIN.invoices = null;
+    renderTool(true);
+  }
+  function invoiceBuilderPage() {
+    if (!IB.inv) { FIN.ib = false; return invoicesPage(); }
+    if (!IB.el) { IB.el = h('div', { class: 'qb ib' }); ibDraw(); }
+    return [IB.el];
+  }
+  // Saves a change to the invoice, then redraws the page (unless told not to, while typing) and its preview.
+  async function ibPatch(body, redraw = true) {
+    try {
+      IB.inv = await api('PATCH', `/invoices/${IB.inv.id}`, body);
+      if (redraw) ibDraw(); else { ibTotals?.(); ibPreview(); }
+      return true;
+    } catch (e) { toast(e.message); return false; }
+  }
+  let ibTotals = null;
+  async function ibPreview() {
+    const box = IB.el?.querySelector('.qb-sheet');
+    if (!box) return;
+    try { box.innerHTML = (await api('GET', `/money-templates/invoice-sheet/${IB.inv.id}`)).html; } catch (e) { box.replaceChildren(h('p', { class: 'day-hint' }, e.message)); }
+  }
+  function ibDraw() {
+    const inv = IB.inv;
+    if (!IB.el || !inv) return;
+    const locked = inv.status === 'void';
+    const paidSome = (inv.payments || []).length > 0;
+    const card = (title, ...kids) => h('section', { class: 'qb-card' }, h('div', { class: 'mn-h' }, title), ...kids.filter(Boolean));
+    const field = (label, el) => h('label', { class: 'dz-f' }, h('small', {}, label), el);
+    const inp = (val, attrs, on) => { const i = h('input', { value: val ?? '', ...attrs, disabled: locked || null }); i.addEventListener('change', () => on(i.value)); return i; };
+    // Top: its number and title, its state, PDF, and void or delete.
+    const title = inp(inv.title, { class: 'qb-name', maxlength: 200, 'data-ib': 'title', 'aria-label': 'Invoice title' }, (v) => ibPatch({ title: v }, false));
+    const top = h('div', { class: 'qb-top' },
+      h('button', { class: 'btn small', 'data-act': 'ib-back', onclick: closeInvoice }, '‹ Invoices'),
+      h('div', { class: 'qb-title' }, h('b', {}, inv.number), title, h('span', { class: 'pj-inv-st s-' + inv.status + (inv.overdue ? ' late' : ''), 'data-ib': 'status' }, inv.overdue ? 'Overdue' : INV_LABEL[inv.status])),
+      h('span', { class: 'dz-gap' }),
+      h('button', { class: 'btn small', 'data-act': 'ib-pdf', onclick: () => pdfBlob(`/invoices/${inv.id}/pdf`, null, inv.number).catch((e) => toast(e.message)) }, 'PDF'),
+      inv.recordId && inv.projectId ? h('button', { class: 'btn small', onclick: () => { closeTool(); openJob(inv.projectId, inv.recordId); } }, 'Open job') : null,
+      inv.status === 'draft' ? h('button', { class: 'btn small danger', 'data-act': 'ib-delete', onclick: (e) => confirmClick(e.currentTarget, async () => { try { await api('DELETE', `/invoices/${inv.id}`); toast(`${inv.number} deleted`); closeInvoice(); } catch (er) { toast(er.message); } }) }, 'Delete draft')
+        : !paidSome && !locked ? h('button', { class: 'btn small danger', 'data-act': 'ib-void', onclick: (e) => confirmClick(e.currentTarget, async () => { try { IB.inv = await api('POST', `/invoices/${inv.id}/void`); ibDraw(); } catch (er) { toast(er.message); } }) }, 'Void') : null);
+    // Who it's to, and when it's due.
+    const to = inv.to || {};
+    const who = card('Bill to', h('div', { class: 'docs-grid' },
+      ...[['name', 'Name'], ['email', 'Email'], ['phone', 'Phone'], ['address', 'Address']].map(([k, l]) => inp(to[k], { placeholder: l, 'data-ib': 'to-' + k, 'aria-label': l }, (v) => ibPatch({ to: { [k]: v } }, false)))),
+      h('div', { class: 'row2' }, field('Due', inp(inv.due, { type: 'date', 'data-ib': 'due' }, (v) => ibPatch({ due: v || null }))), inv.issued ? field('Issued', h('span', {}, dueLabel(inv.issued))) : h('span')));
+    // The lines: typed, or from the price list; a discount and tax. Saved a moment after each change.
+    const v = JSON.parse(JSON.stringify(inv.lines || { rows: [] }));
+    v.rows ||= [];
+    let tm = null;
+    const saveLines = () => { clearTimeout(tm); tm = setTimeout(() => ibPatch({ lines: { rows: v.rows.map((x) => ({ id: x.id, desc: x.desc, qty: x.qty, unit: x.unit, price_cents: x.price || 0, ...(x.taxable === false ? { taxable: false } : {}) })), taxRate: v.taxRate || 0, discount: v.discount ? { ...v.discount, cents: v.discount.type === 'amount' } : null } }, false), 600); };
+    const tbody = h('tbody');
+    const sums = h('div', { class: 'pj-it-sums' });
+    const lineIn = (x, k, ph, num) => { const i = h('input', { class: 'pj-it-in ' + k, value: num ? (k === 'price' ? dollars(x.price) : x[k] ?? '') : x[k] ?? '', placeholder: ph, inputmode: num ? 'decimal' : null, disabled: locked || paidSome || null }); i.addEventListener('input', () => { if (k === 'price') x.price = toCents(i.value) || 0; else if (k === 'qty') x.qty = Number(i.value) || 0; else x[k] = i.value; ibTotals(); saveLines(); }); return i; };
+    const drawRows = () => tbody.replaceChildren(...v.rows.map((x, i) => h('tr', {},
+      h('td', {}, lineIn(x, 'desc', 'What it is')), h('td', {}, lineIn(x, 'qty', '1', true)), h('td', {}, lineIn(x, 'unit', 'unit')), h('td', {}, lineIn(x, 'price', '0.00', true)),
+      h('td', { class: 'pj-num' }, money2(Math.round((x.qty || 0) * (x.price || 0)))),
+      h('td', {}, locked || paidSome ? null : h('button', { class: 'pj-it-x', 'aria-label': 'Remove line', onclick: () => { v.rows.splice(i, 1); drawRows(); ibTotals(); saveLines(); } }, '×')))));
+    ibTotals = () => {
+      const s2 = itemsTotals(v);
+      [...tbody.children].forEach((tr, i) => { const c = tr.children[4]; if (c && v.rows[i]) c.textContent = money2(Math.round((v.rows[i].qty || 0) * (v.rows[i].price || 0))); });
+      sums.querySelector('.ib-sub')?.replaceChildren(money2(s2.subtotal));
+      sums.querySelector('.ib-tot')?.replaceChildren(money2(s2.total));
+      const bal = IB.inv; sums.querySelector('.ib-bal')?.replaceChildren(bal.payments?.length ? money2(Math.max(0, s2.total - bal.paid)) : '');
+    };
+    drawRows();
+    const disc = h('input', { class: 'pj-it-in small', value: v.discount ? (v.discount.type === 'percent' ? v.discount.value : dollars(v.discount.value)) : '', placeholder: '0', disabled: locked || paidSome || null, 'aria-label': 'Discount' });
+    const discT = h('select', { class: 'pj-it-sel', disabled: locked || paidSome || null }, h('option', { value: 'amount' }, '$'), h('option', { value: 'percent' }, '%'));
+    discT.value = v.discount?.type || 'amount';
+    const setDisc = () => { const n = Number(String(disc.value).replace(/[$,%\s]/g, '')); v.discount = !disc.value || !(n > 0) ? null : discT.value === 'percent' ? { type: 'percent', value: Math.min(100, n) } : { type: 'amount', value: Math.round(n * 100) }; ibTotals(); saveLines(); };
+    disc.addEventListener('input', setDisc); discT.addEventListener('change', setDisc);
+    const tax = h('input', { class: 'pj-it-in small', value: v.taxRate || '', placeholder: '0', disabled: locked || paidSome || null, 'aria-label': 'Tax %' });
+    tax.addEventListener('input', () => { v.taxRate = Math.max(0, Math.min(100, Number(tax.value) || 0)); ibTotals(); saveLines(); });
+    sums.append(...[h('div', {}, h('span', {}, 'Subtotal'), h('b', { class: 'pj-num ib-sub' })), h('div', {}, h('span', {}, 'Discount ', discT, disc)), h('div', {}, h('span', {}, 'Tax % ', tax)),
+      h('div', { class: 'pj-it-total' }, h('span', {}, 'Total'), h('b', { class: 'pj-num ib-tot' })), inv.payments?.length ? h('div', {}, h('span', {}, 'Left to pay'), h('b', { class: 'pj-num ib-bal' })) : null].filter(Boolean));
+    ibTotals();
+    const fromList = async (e) => {
+      const anchor = e.currentTarget;
+      const items = await loadPrices();
+      if (!items.length) return toast('Your price list is empty. Add items in Money → Items.');
+      openMenu(anchor, items.slice(0, 120).map((x) => ({ label: h('span', { class: 'mfile' }, h('span', { class: 'mfile-name' }, x.name), h('small', { class: 'mfile-when' }, x.price != null ? money2(x.price) + (x.unit ? ' / ' + x.unit : '') : '')), run: () => { v.rows.push({ id: Math.random().toString(36).slice(2, 8), desc: x.name, qty: 1, unit: x.unit || '', price: x.price || 0 }); drawRows(); ibTotals(); saveLines(); } })));
+    };
+    const lines = card('Lines',
+      h('div', { class: 'pj-it-wrap' }, h('table', { class: 'pj-it' }, h('thead', {}, h('tr', {}, h('th', {}, 'Description'), h('th', {}, 'Qty'), h('th', {}, 'Unit'), h('th', {}, 'Price'), h('th', { class: 'pj-num' }, 'Amount'), h('th'))), tbody)),
+      locked || paidSome ? h('p', { class: 'day-hint' }, paidSome ? 'It has payments, so its lines stay as they are. Void it and make a new one to change them.' : 'This invoice was voided.')
+        : h('div', { class: 'pj-it-add' }, h('button', { class: 'pj-newrow', 'data-act': 'ib-add-line', onclick: () => { v.rows.push({ id: Math.random().toString(36).slice(2, 8), desc: '', qty: 1, unit: '', price: 0 }); drawRows(); setTimeout(() => tbody.querySelector('tr:last-child .desc')?.focus()); } }, '+ Add a line'), h('button', { class: 'pj-newrow', onclick: fromList }, '+ From the price list')),
+      sums);
+    const note = h('textarea', { rows: 2, maxlength: 2000, placeholder: 'Thanks for your business!', 'data-ib': 'note', disabled: locked || null }, inv.note || '');
+    note.addEventListener('change', () => ibPatch({ note: note.value }, false));
+    // A payment schedule: installments, each an amount or a percent, with its due day.
+    const sch = (inv.schedule || []).map((r) => ({ ...r, amount: r.amount != null ? dollars(r.amount) : '', pct: r.pct ?? '' }));
+    const schNow = inv.scheduleNow || [];
+    const schBox = h('div', { class: 'ib-sched' });
+    const drawSch = () => schBox.replaceChildren(...[
+      ...sch.map((r, i) => {
+        const now = schNow.find((x) => x.id === r.id);
+        const set = (k) => (e) => { r[k] = e.target.value; if (k === 'pct' && r.pct) r.amount = ''; if (k === 'amount' && r.amount) r.pct = ''; };
+        return h('div', { class: 'ib-sch-row', 'data-sch': i },
+          h('input', { value: r.label || '', placeholder: `Payment ${i + 1}`, onchange: set('label'), 'aria-label': 'Label' }),
+          h('input', { type: 'date', value: r.due || '', onchange: set('due'), 'aria-label': 'Due' }),
+          h('input', { value: r.amount, placeholder: '$', inputmode: 'decimal', class: 'ib-sch-amt', onchange: set('amount'), 'aria-label': 'Amount ($)' }),
+          h('input', { value: r.pct, placeholder: '%', inputmode: 'decimal', class: 'ib-sch-pct', onchange: set('pct'), 'aria-label': 'Percent' }),
+          h('small', { class: 'muted' }, now ? (now.done ? '✓ paid' : `${money2(now.amount)}${now.paid ? ' · ' + money2(now.paid) + ' paid' : ''}`) : ''),
+          h('button', { class: 'pj-it-x', 'aria-label': 'Remove payment', onclick: () => { sch.splice(i, 1); drawSch(); } }, '×'));
+      }),
+      h('div', { class: 'btns' },
+        h('button', { class: 'btn small', 'data-act': 'ib-sch-add', onclick: () => { sch.push({ label: '', due: '', amount: '', pct: sch.length ? '' : 50 }); if (sch.length === 1) sch.push({ label: '', due: '', amount: '', pct: 50 }); drawSch(); } }, sch.length ? '+ Add a payment' : 'Split into payments'),
+        sch.length ? h('button', { class: 'btn small primary-btn', 'data-act': 'ib-sch-save', onclick: () => ibPatch({ schedule: sch.map((r) => ({ id: r.id, label: r.label, due: r.due || null, ...(r.pct !== '' && r.pct != null ? { pct: r.pct } : { amount: r.amount }) })) }) }, 'Save schedule') : null,
+        inv.schedule?.length ? h('button', { class: 'btn small', onclick: () => ibPatch({ schedule: null }) }, 'No schedule') : null),
+      inv.payNow != null && inv.status !== 'paid' ? h('p', { class: 'day-hint' }, `Their Pay button takes ${money2(inv.payNow)} now.`) : null].filter(Boolean));
+    drawSch();
+    // Payments: recorded by hand, or paid by card on their page.
+    const pAmt = h('input', { inputmode: 'decimal', placeholder: dollars(inv.payNow ?? inv.balance), 'aria-label': 'Amount ($)', 'data-ib': 'pay-amount' });
+    const pHow = h('select', { 'aria-label': 'How' }, PAY_METHODS.map(([k, l]) => h('option', { value: k }, l)));
+    const pays = card('Payments',
+      (inv.payments || []).length ? h('div', { class: 'fin-list' }, inv.payments.map((p) => h('div', { class: 'fin-row' },
+        h('span', { class: 'fin-row-t' }, h('b', {}, money2(p.amount)), h('small', {}, [(PAY_METHODS.find(([k]) => k === p.method) || [, p.method])[1], p.day && dueLabel(p.day), p.note].filter(Boolean).join(' · '))),
+        !p.session && !p.ref ? h('button', { class: 'btn small', onclick: async () => { try { IB.inv = await api('DELETE', `/invoices/${inv.id}/payments/${p.id}`); ibDraw(); } catch (e) { toast(e.message); } } }, 'Remove') : null))) : h('p', { class: 'day-hint' }, 'None yet.'),
+      !locked && inv.balance > 0 ? h('div', { class: 'ib-pay' }, pAmt, pHow, h('button', { class: 'btn small', 'data-act': 'ib-pay', onclick: async () => {
+        try { IB.inv = await api('POST', `/invoices/${inv.id}/payments`, { amount: pAmt.value || dollars(inv.payNow ?? inv.balance), method: pHow.value }); ibDraw(); toast(IB.inv.status === 'paid' ? `${inv.number} is paid in full` : `${money2(IB.inv.balance)} left`); } catch (e) { toast(e.message); }
+      } }, 'Record a payment')) : null);
+    // Sending: its link, email it or a reminder (shown before it goes), and reminders by themselves.
+    const email = async (kind) => {
+      try {
+        const out = await sendOk('POST', `/invoices/${inv.id}/email`, { kind });
+        if (!out) return;
+        IB.inv = await api('GET', `/invoices/${inv.id}`);
+        ibDraw();
+        toast(out.emailed || out.texted ? (kind === 'reminder' ? 'Reminder sent' : 'Invoice sent') : out.blocked || out.failed || 'Nothing was sent');
+      } catch (e) { toast(e.message); }
+    };
+    const RDAYS = [[0, 'On the due day'], [3, '3 days late'], [7, '7 days late'], [14, '14 days late'], [30, '30 days late']];
+    const remind = new Set(inv.remind || []);
+    const send = card('Send',
+      h('div', { class: 'btns' },
+        locked ? null : inv.token ? [h('button', { class: 'btn small primary-btn', 'data-act': 'ib-email', onclick: () => email('invoice') }, '✉️ Email it'), h('button', { class: 'btn small', onclick: () => { copyText(invUrl(inv)); toast('Link copied'); } }, '🔗 Copy link'), h('button', { class: 'btn small', onclick: () => open(invUrl(inv), '_blank', 'noopener') }, 'Open as the customer sees it'),
+          inv.balance > 0 ? h('button', { class: 'btn small', 'data-act': 'ib-remind', onclick: () => email('reminder') }, 'Email a reminder') : null]
+          : [h('button', { class: 'btn small primary-btn', 'data-act': 'ib-email', onclick: () => email('invoice') }, '✉️ Email it'), h('button', { class: 'btn small', 'data-act': 'ib-link', onclick: async () => { try { IB.inv = await api('POST', `/invoices/${inv.id}/send`); copyText(invUrl(IB.inv)); toast('Link copied. Send it to your customer.'); ibDraw(); } catch (e) { toast(e.message); } } }, '🔗 Get its link')]),
+      locked ? null : h('div', { class: 'ib-remind' }, h('small', { class: 'muted' }, 'Remind them by themselves while it’s owed:'),
+        ...RDAYS.map(([d, l]) => h('label', { class: 'pick small' }, h('input', { type: 'checkbox', checked: remind.has(d), 'data-remind': d, onchange: (e) => { if (e.target.checked) remind.add(d); else remind.delete(d); ibPatch({ remind: [...remind] }); } }), l)),
+        !inv.due ? h('small', { class: 'day-hint' }, 'Give it a due day for these.') : null),
+      (inv.emails || []).length ? h('ul', { class: 'ib-log' }, inv.emails.slice(-6).reverse().map((x) => h('li', {}, `${x.kind === 'reminder' ? 'Reminder' : 'Invoice'} ${x.ok ? 'sent' : 'not sent'}${x.to ? ' to ' + x.to : ''} · ${x.auto ? 'by itself' : x.by || ''} · ${ago(x.at)}`))) : null);
+    const editor = h('div', { class: 'qb-edit' }, who, lines, card('Note', note), card('Payment schedule', schBox), pays, send);
+    const preview = h('div', { class: 'qb-preview' }, h('div', { class: 'mn-h' }, 'What your customer sees'), h('div', { class: 'qb-sheet', style: 'container-type:inline-size' }, h('p', { class: 'day-hint' }, 'Drawing…')));
+    IB.el.replaceChildren(top, h('div', { class: 'qb-body' }, editor, preview));
+    ibPreview();
+  }
+
   function quotesPage() {
     return [h('div', { class: 'btns fin-new' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-quote', onclick: (e) => newQuote(e.currentTarget) }, '+ New quote')), ...finQuotesTab()];
   }
@@ -28683,22 +29150,11 @@
     });
   }
   // A new invoice for a customer, with no job: its lines, saved as a draft to check and send.
-  function newInvoiceSheet() { pickContact((c) => newInvoiceFor(c)); }
-  function newInvoiceFor(who) {
-    const whoBtn = h('b', { class: 'ni-who' }, who.name || who.company || who.email || 'Customer');
-    const title = h('input', { class: 'ni-title', placeholder: 'Service call', maxlength: 200, 'aria-label': 'What it’s for' });
-    const rows = h('div', { class: 'ni-rows' });
-    const addRow = () => rows.append(h('div', { class: 'row2 ni-row' }, h('input', { class: 'ni-desc', placeholder: 'What', 'aria-label': 'Line' }), h('input', { class: 'ni-qty', value: '1', inputmode: 'decimal', 'aria-label': 'Qty', style: 'max-width:70px' }), h('input', { class: 'ni-price', placeholder: '0.00', inputmode: 'decimal', 'aria-label': 'Price ($)', style: 'max-width:110px' })));
-    addRow();
-    sheet('New invoice', [h('label', {}, 'For', whoBtn), h('label', {}, 'What it’s for', title), h('small', { class: 'muted' }, 'Lines'), rows, h('button', { type: 'button', class: 'linkish', onclick: addRow }, '+ Add a line')], async () => {
-      const lines = { rows: [...rows.querySelectorAll('.ni-row')].map((x) => ({ desc: x.querySelector('.ni-desc').value.trim(), qty: Number(x.querySelector('.ni-qty').value) || 1, price: x.querySelector('.ni-price').value.replace(/[$,\s]/g, '') })).filter((x) => x.desc || Number(x.price)) };
-      if (!lines.rows.length) throw new Error('Add what you’re billing for.');
-      const inv = await api('POST', '/invoices', { contactId: who.id, title: title.value.trim(), lines });
-      FIN.invoices = null;
-      renderTool();
-      toast(`${inv.number} saved as a draft. Check it, then send it.`);
-      setTimeout(() => invoiceSheet(inv), 50);
-    }, 'Save draft');
+  // + New invoice: pick the customer, and its draft opens in the invoice builder (step 4, 2026-11-29).
+  function newInvoiceSheet() {
+    pickContact(async (c) => {
+      try { const inv = await api('POST', '/invoices', { contactId: c.id }); FIN.invoices = null; await openInvoice(inv); toast(`${inv.number} for ${inv.to?.name || 'them'}: add its lines, then send it.`); } catch (e) { toast(e.message); }
+    });
   }
   function budgetsPage() {
     const ym = FIN.month;
@@ -28733,7 +29189,7 @@
     const sum = (xs, f) => xs.reduce((n, x) => n + (f(x) || 0), 0);
     const f = FIN.invFilter || 'open';
     const shown = f === 'open' ? open : f === 'late' ? late : f === 'draft' ? list.filter((x) => x.status === 'draft') : f === 'paid' ? list.filter((x) => x.status === 'paid') : FIN.invoices;
-    const row = (x) => h('button', { class: 'fin-row fin-inv', 'data-inv': x.id, onclick: () => invoiceSheet(x) },
+    const row = (x) => h('button', { class: 'fin-row fin-inv', 'data-inv': x.id, onclick: () => openInvoice(x) },
       h('span', { class: 'fin-row-t' }, h('b', {}, x.number), h('small', {}, [...new Set([x.to?.name, ...String(x.title || '').split(' · ')].map((y) => (y || '').trim()).filter(Boolean))].join(' · '))), // a job's title can end with the client's name: once
       h('span', { class: 'pj-inv-st s-' + x.status + (x.overdue ? ' late' : '') }, x.overdue ? 'Overdue' : INV_LABEL[x.status]),
       h('span', { class: 'fin-row-n' }, h('b', { class: 'pj-num' }, money2(x.total)), x.balance && x.status !== 'draft' && x.status !== 'void' ? h('small', {}, `${money2(x.balance)} left${x.due ? ' · due ' + dueLabel(x.due).toLowerCase() : ''}`) : null));

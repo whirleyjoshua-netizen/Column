@@ -69,8 +69,7 @@ try {
   await A.ev(`[...document.querySelectorAll('#split .fin-inv-f button')].find((b) => b.textContent === 'All').click(); true`);
   ok(await A.until(`[...document.querySelectorAll('#split .fin-inv')].some((r) => r.textContent.includes(${JSON.stringify(inv.number)}))`), 'the job’s invoice is listed');
   await A.ev(`document.querySelector('#split .fin-inv').click(); true`);
-  ok(await A.until(`!document.querySelector('#sheet').classList.contains('hidden') && document.querySelector('#sheet').textContent.includes(${JSON.stringify(inv.number)})`), 'and opens');
-  await A.ev(`document.querySelector('#sheet').classList.add('hidden'); true`);
+  ok(await A.until(`!!document.querySelector('#tool .ib') && document.querySelector('#tool .ib .qb-title').textContent.includes(${JSON.stringify(inv.number)})`), 'and opens in the invoice builder');
   await A.ev(`document.querySelector('#split .fin-tabs [data-fin=quotes]').click(); true`);
   ok(await A.until(`[...document.querySelectorAll('#split .fin-q')].some((r) => r.textContent.includes('Showroom tint') && r.textContent.includes('Waiting') && r.textContent.includes('200.00'))`), 'Quotes lists the sent quote, waiting, $200');
   ok(await A.ev(`[...document.querySelectorAll('#split .fin-card')].some((c) => c.textContent.startsWith('Win rate'))`), 'with the win rate');

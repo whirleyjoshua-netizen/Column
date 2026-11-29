@@ -89,8 +89,8 @@ try {
 
   // Clients are in Contacts now (2026-11-29): Contacts → Clients.
   await A.ev(`document.querySelector('#workTabs [data-tab=contacts]').click(); true`);
-  await A.until(`!!document.querySelector('#tool .ct-kinds [data-kind=clients]')`, 8000);
-  await A.ev(`document.querySelector('#tool .ct-kinds [data-kind=clients]').click(); true`);
+  await A.until(`!!document.querySelector('#tool .ld-rail [data-view=clients]')`, 8000);
+  await A.ev(`document.querySelector('#tool .ld-rail [data-view=clients]').click(); true`);
   ok(await A.until(`[...document.querySelectorAll('#tool .contact-row')].some((r) => /Dana/.test(r.textContent) && /owed/.test(r.textContent))`, 8000), 'Contacts → Clients: Dana, with what she owes');
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
   await A.until(`!!document.querySelector('#tool [data-jb=jobs]')`);
@@ -101,7 +101,7 @@ try {
   await A.ev(`document.querySelector('#day .day-modes [data-view=crew]').click(); true`);
   ok(await A.until(`!document.querySelector('#day').classList.contains('hidden') && document.querySelector('#day .day-modes [data-view=crew]')?.classList.contains('on')`), 'Calendar → Crew');
   await A.ev(`document.querySelector('#day .crew-seg [data-sched=day]')?.click(); true`);
-  ok(await A.until(`!!document.querySelector('#day .ts .ts-visit') && /Today clean/.test(document.querySelector('#day .ts').textContent)`), 'Schedule, by day: Sam’s lane has today’s visit');
+  ok(await A.until(`!!document.querySelector('#day .cb .cb-tile') && /Today clean/.test(document.querySelector('#day .cb-row[data-person="${samId}"]')?.textContent || '')`), 'Schedule, by day (the dispatch board): Sam’s lane has today’s visit');
   await A.ev(`document.querySelector('#day .crew-seg [data-sched=week]').click(); true`);
   ok(await A.until(`!!document.querySelector('#day .jw') && /Today clean/.test(document.querySelector('#day .jw-row[data-person="${samId}"]')?.textContent || '')`), 'by week: Sam’s row has the visit on its day');
   ok(await A.until(`[...document.querySelectorAll('#day .ts-wait')].some((x) => /Ruiz clean/.test(x.textContent))`), 'the week has Jobs to schedule (the job at its Book step)');
@@ -116,9 +116,11 @@ try {
     cell.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
     return cell.dataset.day;
   })()`);
-  ok(!!dropped && await A.until(`!!document.querySelector('.sheet input[type=date]') && [...document.querySelectorAll('.sheet input[type=date]')].some((x) => x.value === ${JSON.stringify(dropped)})`), 'dragging it onto Sam and a day opens the visit sheet on that day: ' + dropped);
-  for (const type of ['keyDown', 'keyUp']) await A.cmd('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  ok(await A.until(`!document.querySelector('.sheet input[type=date]')`, 5000), '(the visit sheet closes, nothing booked)');
+  // Booked there and then, with no sheet (the owner, 2026-11-29), and Undo takes it back.
+  ok(!!dropped && await A.until(`[...document.querySelectorAll('.toast')].some((x) => /^Booked Ruiz clean/.test(x.textContent)) && !document.querySelector('#sheet:not(.hidden)')`, 8000), 'dragging it onto Sam and a day books it there, no sheet');
+  ok(await A.until(`/Ruiz clean/.test(document.querySelector('#day .jw-row[data-person="${samId}"] .jw-cell[data-day="${dropped}"]')?.textContent || '')`, 8000), '(it’s in Sam’s row on that day)');
+  await A.ev(`[...document.querySelectorAll('.toast')].find((x) => /^Booked Ruiz clean/.test(x.textContent)).querySelector('button').click(); true`);
+  ok(await A.until(`!/Ruiz clean/.test(document.querySelector('#day .jw-row[data-person="${samId}"] .jw-cell[data-day="${dropped}"]')?.textContent || '')`, 8000), 'Undo takes it back');
 
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
   await A.until(`!!document.querySelector('#tool [data-jb=jobs]')`);
