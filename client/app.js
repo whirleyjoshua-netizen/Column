@@ -2058,7 +2058,7 @@
   // run by the server as whoever sends it.
   const FM = { list: null };
   const FORM_TYPES = [['text', 'Short answer'], ['long', 'Long answer'], ['number', 'Number'], ['date', 'Date'], ['yesno', 'Yes or no'], ['choice', 'Pick one'], ['member', 'Teammate'], ['job', 'Job'], ['equipment', 'Equipment'], ['place', 'Inventory place'], ['stock', 'Stock item + how many'], ['photo', 'Photos'], ['signature', 'Signature'], ['contact', 'Contact']];
-  const FORM_DOES = [['save', 'Just save the answers'], ['checkout', 'Check out equipment'], ['return', 'Bring equipment back'], ['use', 'Use stock (on a job)'], ['move', 'Move stock'], ['task', 'Make a task']];
+  const FORM_DOES = [['save', 'Just save the answers'], ['checkout', 'Check out equipment'], ['return', 'Bring equipment back'], ['use', 'Use stock (on a job)'], ['move', 'Move stock'], ['request', 'Ask Inventory for stock'], ['money', 'Log company money spent'], ['timeoff', 'Ask for time off'], ['stage', 'Move a job to a stage'], ['task', 'Make a task']];
   // Ready-made starts for a new form; everything in them can be changed.
   const FORM_STARTS = [
     { name: 'Equipment checkout', cmd: 'checkout', icon: '🧰', action: { kind: 'checkout' }, fields: [{ label: 'Equipment', type: 'equipment', required: true }, { label: 'Who’s taking it', type: 'member', hint: 'Leave it empty for yourself' }, { label: 'Job', type: 'job' }, { label: 'Back by', type: 'date' }, { label: 'Condition', type: 'choice', options: ['Good', 'Worn', 'Damaged'] }, { label: 'Note', type: 'long' }] },
@@ -2068,6 +2068,10 @@
     { name: 'Restock the truck', cmd: 'restock', icon: '🚚', action: { kind: 'move' }, fields: [{ label: 'Item', type: 'stock', required: true }, { label: 'From', type: 'place', required: true }, { label: 'To', type: 'place', required: true }] },
     { name: 'Job photos', cmd: 'photos', icon: '📷', action: { kind: 'save' }, fields: [{ label: 'Job', type: 'job', required: true }, { label: 'Photos', type: 'photo', required: true }, { label: 'What they show', type: 'text' }] },
     { name: 'Customer sign-off', cmd: 'signoff', icon: '✍️', action: { kind: 'save' }, fields: [{ label: 'Job', type: 'job', required: true }, { label: 'Customer', type: 'contact' }, { label: 'Work done', type: 'long', required: true }, { label: 'Customer’s signature', type: 'signature', required: true }] },
+    { name: 'Fuel', cmd: 'fuel', icon: '⛽', action: { kind: 'money', category: 'Fuel' }, fields: [{ label: 'Amount', type: 'number', required: true }, { label: 'Job', type: 'job' }, { label: 'Where', type: 'text' }, { label: 'Receipt', type: 'photo' }] },
+    { name: 'Time off', cmd: 'timeoff', icon: '🌴', action: { kind: 'timeoff' }, fields: [{ label: 'First day', type: 'date', required: true }, { label: 'Last day', type: 'date', hint: 'Leave it empty for one day' }, { label: 'Why', type: 'text' }] },
+    { name: 'Job done', cmd: 'jobdone', icon: '✅', action: { kind: 'stage', to: 'Done' }, fields: [{ label: 'Job', type: 'job', required: true }, { label: 'What got done', type: 'long' }, { label: 'Photos', type: 'photo' }] },
+    { name: 'Need parts', cmd: 'needparts', icon: '📦', action: { kind: 'request' }, fields: [{ label: 'Item', type: 'stock', required: true }, { label: 'Another item', type: 'stock' }, { label: 'Job', type: 'job' }, { label: 'Need by', type: 'date' }, { label: 'Note', type: 'text' }] },
     { name: 'Fix request', cmd: 'fixit', icon: '🔧', action: { kind: 'task', text: 'Fix {What needs fixing}' }, fields: [{ label: 'What needs fixing', type: 'text', required: true }, { label: 'Who should fix it', type: 'member' }, { label: 'By', type: 'date' }, { label: 'Job', type: 'job' }] },
   ];
   const formDoes = (f) => (FORM_DOES.find((x) => x[0] === f.action?.kind) || FORM_DOES[0])[1];
@@ -2262,11 +2266,17 @@
     const does = h('select', { class: 'fm-does-sel' }, FORM_DOES.map(([k, l]) => h('option', { value: k, selected: k === (src.action?.kind || 'save') }, l)));
     const ttext = h('input', { value: src.action?.text || '', placeholder: 'Fix {What needs fixing}', class: 'fm-ttext' });
     const tlab = h('label', { class: 'fm-tlab' }, 'The task says', ttext, h('small', { class: 'hint' }, 'Put a field’s name in { } for its answer. A Teammate field says who it’s for and a Date field when it’s due.'));
+    const mcat = h('input', { value: src.action?.category || '', placeholder: 'Fuel', class: 'fm-mcat' });
+    const mlab = h('label', { class: 'fm-mlab' }, 'Category in Finance', mcat);
+    const sto = h('input', { value: src.action?.to || '', placeholder: 'Done', class: 'fm-sto' });
+    const slab = h('label', { class: 'fm-slab' }, 'Move it to the stage', sto, h('small', { class: 'hint' }, 'The stage’s name on the job’s board (like Done or Invoiced).'));
     const doesHint = h('small', { class: 'hint fm-does-hint' });
     const list = h('div', { class: 'fm-fields' });
     const syncDoes = () => {
       tlab.classList.toggle('hidden', does.value !== 'task');
-      doesHint.textContent = { use: 'Needs a Stock field and a Place field for where it came from. A Job field says which job it was used on.', move: 'Needs a Stock field and two Place fields: where from, then where to.', checkout: 'Needs an Equipment field. A Teammate field says who’s taking it (else whoever sends it), a Job field what it’s for.', return: 'Needs an Equipment field and a Place field for where it goes.', task: '', save: 'The answers are kept on the card in the chat, and in Answers.' }[does.value];
+      mlab.classList.toggle('hidden', does.value !== 'money');
+      slab.classList.toggle('hidden', does.value !== 'stage');
+      doesHint.textContent = { money: 'Needs a Number field for how much. A Job field puts it on that job, a Date field is the day (else today). From anyone but owners and admins, it waits for an OK.', timeoff: 'Needs a Date field for the first day; a second Date field is the last. It waits for an owner’s or admin’s OK, then goes on their availability.', stage: 'Needs a Job field. Moves that job to the stage named below, as moving it on the board does.', request: 'Needs a Stock field (more than one asks for each). A Job field and a Date field say what it’s for and when it’s needed. The office decides it in Inventory → Requests.', use: 'Needs a Stock field and a Place field for where it came from. A Job field says which job it was used on.', move: 'Needs a Stock field and two Place fields: where from, then where to.', checkout: 'Needs an Equipment field. A Teammate field says who’s taking it (else whoever sends it), a Job field what it’s for.', return: 'Needs an Equipment field and a Place field for where it goes.', task: '', save: 'The answers are kept on the card in the chat, and in Answers.' }[does.value];
     };
     does.addEventListener('change', syncDoes);
     const draw = () => {
@@ -2290,9 +2300,9 @@
     sheet(f ? `Edit ${f.name}` : 'New form', [h('div', { class: 'fm-edit' },
       h('div', { class: 'row2' }, h('label', {}, 'Name', name), h('label', {}, 'Icon', icon)),
       h('label', {}, 'Command', h('span', { class: 'fm-cmdwrap' }, '/', cmd), h('small', { class: 'hint' }, 'What people type in chat. Letters and digits.')),
-      h('div', { class: 'row2' }, h('label', {}, 'Who can send it', who), h('label', {}, 'Sending it will', does)), doesHint, tlab,
+      h('div', { class: 'row2' }, h('label', {}, 'Who can send it', who), h('label', {}, 'Sending it will', does)), doesHint, tlab, mlab, slab,
       h('h4', {}, 'Fields'), list, del)], async () => {
-      const body = { name: name.value, cmd: cmd.value, icon: icon.value, who: who.value, action: { kind: does.value, ...(does.value === 'task' ? { text: ttext.value } : {}) }, fields: D.fields };
+      const body = { name: name.value, cmd: cmd.value, icon: icon.value, who: who.value, action: { kind: does.value, ...(does.value === 'task' ? { text: ttext.value } : {}), ...(does.value === 'money' ? { category: mcat.value } : {}), ...(does.value === 'stage' ? { to: sto.value } : {}) }, fields: D.fields };
       await api(f ? 'PATCH' : 'POST', f ? '/forms/' + f.id : '/forms', body);
       await loadForms();
       if (!$('#settings').classList.contains('hidden')) renderSettings();

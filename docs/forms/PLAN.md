@@ -88,7 +88,34 @@ fixed once a photo is added, since the photos are uploaded into that chat.
 
 Nothing changed on the server: the send checks the picked unit as before. Test: tests/forms3_ui.mjs (5564/9772).
 
+## Step 4 (built 2026-11-29)
+
+Four more things sending can do. Each goes through its tool's own request, as the sender.
+
+- **Log company money spent** (`money`; a number field, with an optional job and date, and a category set on the
+  form). This is Finance's `POST /api/money` with scope business. Owner, 2026-11-29: *"Company money, needs OK"*.
+  - From anyone but owners and admins it waits for an OK. That holds however they ask (server/index.js, via
+    `RULES.keep`), so a crew member asking Finance itself waits too.
+  - Before this, crew money marked as company money was quietly logged as their own personal money. Finance's screen
+    never offered crew the choice.
+  - Approving it logs it, as theirs. Automations log as before.
+- **Ask for time off** (`timeoff`; a first date field, and an optional second one for the last day). This uses
+  `POST /api/availability/me/off`, a new request that adds one stretch. Owner: *"Wait for an OK"*.
+  - It always waits for an owner's or admin's OK, unless they approve requests themselves.
+  - Setting time off on one's own availability page is unchanged.
+- **Move a job to a stage** (`stage`; a job field, and the stage name set on the form). This is the board's own
+  `PATCH /api/records/:id`, so a locked job stays locked. A stage the job's board doesn't have is refused.
+- **Ask Inventory for stock** (`request`; each stock field becomes one line, with an optional job and date). This is
+  Inventory's own request, which the office decides and hands out.
+
+A card waiting for an OK changes by itself once it's decided: "… OK’d by Rico", "Rico said no: …", or "OK’d, but it
+couldn't be done" (`rules.js decided` → `forms.js decided`). That covers step 1's holds too.
+
+**New starts:** Fuel, Time off, Job done, Need parts. A Fuel form's receipt photo stays on the card; it isn't copied
+onto the Finance entry.
+
+**Tests:** tests/forms4.mjs (5565, CI) and tests/forms4_ui.mjs (5566/9773). tests/finance_view.mjs now expects a
+member's company money to wait.
+
 ## Later steps (not built yet)
-4. More actions: Finance (money out, waiting for an OK over an amount), time off (shifts), move a job's stage,
-   inventory request.
 5. A public link for a form (customers, subs), and one builder for sign-off forms and campaign question lists.

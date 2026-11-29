@@ -6990,7 +6990,7 @@ function applyMoney(x, body, auth) {
     }
     if (x.jobs.reduce((n, j) => n + j.amount, 0) > x.amount) throw badRequest('The jobs’ shares add up to more than the amount. Change the split too.');
   }
-  if (body.scope !== undefined) x.scope = body.scope === 'business' && isAdmin(auth) ? 'business' : 'personal';
+  if (body.scope !== undefined) x.scope = body.scope === 'business' && (isAdmin(auth) || auth.spendOk) ? 'business' : 'personal';
   if (x.jobs?.length && x.scope !== 'business') throw badRequest('Only business money goes on a job. Make it business money first.');
   // A money goal brings its campaign with it. Either has to be one you can see.
   if (body.goalId !== undefined || body.campaignId !== undefined) {
@@ -10192,6 +10192,15 @@ async function api(req, res, url) {
     }
     if (m === 'POST' && !b) {
       const body = await readJson(req, 20_000);
+      // Company money from someone who isn't an owner or admin waits for an OK, however it's asked for (a form, Finance,
+      // a step); approving it logs it as theirs (the owner, 2026-11-29). An automation's is as before.
+      if (body.scope === 'business' && !isAdmin(auth) && !auth.flow) {
+        const n = cents(body.amount);
+        if (!n) return send(res, 400, { error: 'Enter the amount, like 142.50' });
+        const kept = RULES.keep(ws, auth, 'spend', { summary: `Company money: $${(n / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${body.category ? ' ' + cleanText(body.category, 40) : ''}${body.note ? ' · ' + cleanText(body.note, 120) : ''}`, req: { method: 'POST', path: '/api/money', body } });
+        if (kept) return send(res, kept.status, kept.body);
+        auth.spendOk = true;
+      }
       const step = stepOf(ws, auth, body.taskId);
       // Logged from a step: it counts toward that step's campaign unless tagged otherwise.
       if (step && body.goalId == null && body.campaignId == null) body.campaignId = taskCamp(db.tasks[step])?.id || null;
@@ -13457,7 +13466,7 @@ async function agentEmail(ws, memberId, { name, email, subject, text }) {
 // Postiz (postiz.js): social posting through the team's own Postiz account.
 const POSTIZ = postizModule({ bind: OAUTH_BIND, db, save, broadcast, cleanText, readJson, send, seal, unseal, isAdmin, rid, alarm, allowLocal: process.env.ALLOW_LOCAL_WEBHOOKS === '1', cloudUrl: process.env.POSTIZ_URL || undefined });
 // Work shifts, usual hours and time off (shifts.js): the Team page's Shifts.
-const SHIFTS = shiftsModule({ db, save, broadcast, readJson, send, isAdmin, rid, cleanText, notify: (...a) => notify(...a), memberMay, memberOff, isDay, addDays, teamDay });
+const SHIFTS = shiftsModule({ db, save, broadcast, readJson, send, isAdmin, rid, cleanText, notify: (...a) => notify(...a), memberMay, memberOff, isDay, addDays, teamDay, keep: (...a) => RULES.keep(...a) });
 const TC = timeClockModule({ db, save, broadcast, rid, send, readJson, isAdmin, teamDay, PJ, jobLabel, cleanText, isDay });
 // Calendly and Cal.com (bookings.js): bookings land on contacts, and on a job's visits or the host's day.
 const visitKindFor = (title) => VISIT_KINDS.find((k) => k !== 'Visit' && new RegExp(`\\b${k}\\b`, 'i').test(title)) || 'Visit';
@@ -13579,7 +13588,7 @@ const STANDUP = standupModule({ db, save, broadcast, rid, cleanText, readJson, s
     return t;
   } });
 // An automation's send that a person OK'd goes out as the automation, and sets nothing off.
-RULES = rulesModule({ db, save, broadcast, rid, cleanText, readJson, send, notify, replay: (ws, memberId, id, req) => {
+RULES = rulesModule({ db, save, broadcast, rid, cleanText, readJson, send, notify, decided: (x) => FORMS.decided(x), replay: (ws, memberId, id, req) => {
   const ap = db.approvals[id];
   if (!ap?.flow) return replayAs(ws, memberId, id, req);
   return FLOWING.run({ autoId: ap.flow }, () => replayAs(ws, memberId, id, req, null, { id: ap.flow, name: db.automations[ap.flow]?.name || 'Automation' }));
@@ -13665,7 +13674,7 @@ const FORMS = formsModule({ db, save, broadcast, rid, cleanText, readJson, send,
   canSeeItem: (auth, it) => canSee(auth, 'item', it), recordAt: (id, wsId, memberId) => PJ.recordAt(id, wsId, memberId), recordName: (at) => PJ.recName(at.p, at.rec),
   inventoryOk: (ws, auth) => !!toolsOf(ws).inventory && memberMay(ws, auth, 'inventory'), automate: (...a) => automate(...a), audience: (ws, it) => placeAudience(ws, topItem(it)),
   contactOk: (ws, auth) => !!toolsOf(ws).contacts && memberMay(ws, auth, 'contacts'), contactIn: (ws, id) => { const c = db.contacts[id]; return c && c.wsId === ws.id ? c : null; },
-  dropItem: (id) => deleteItem(id), publicItem });
+  dropItem: (id) => deleteItem(id), publicItem, today: (wsId) => teamDay(wsId) });
 const ANALYTICS = analyticsModule({ db, save, rid, readJson, cleanText, notifyAdmins: (...a) => notifyAdmins(...a), automate: (...a) => automate(...a), offline, send, isAdmin, isDay, addDays, teamDay, memberMay, memberOff, taskDoers, canSee, INV, PJ });
 // Goals and alerts are checked every 15 minutes (and whenever one is set).
 setInterval(() => { try { ANALYTICS.checkAll(); } catch (e) { alarm('Checking goals and alerts failed', e); } }, Number(process.env.KPI_WATCH_MS) || 15 * 60_000).unref?.();
