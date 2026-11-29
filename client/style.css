@@ -5665,3 +5665,22 @@ body:not(.wide) .app-dock { box-shadow: 0 -10px 24px -18px rgba(80, 50, 200, .35
 .cal-layer.l-todo.on i { color: #f59e0b; } .cal-layer.l-work.on i { color: #ec4899; } .cal-layer.l-money.on i { color: #16a34a; }
 .cal-layer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 body:not(.wide) .cal-layer { min-height: 36px; padding: 4px 10px; }
+/* Calendar → Crew on a phone: each person's visits as a list. */
+.crew-h { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
+.crew-h small { margin-left: auto; color: var(--muted); font-weight: 400; }
+.crew-visit { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 4px; background: none; border: 0; border-top: 1px solid var(--line); text-align: left; color: var(--text); cursor: pointer; }
+.crew-visit.done { opacity: .55; }
+.crew-t { flex: none; width: 104px; color: var(--muted); font-size: 13px; }
+.crew-l { display: flex; flex-direction: column; min-width: 0; }
+.crew-l b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crew-l small { color: var(--muted); }
+.crew-free { margin: 4px 16px 12px; }
+.crew-seg { display: inline-grid; margin: 0 0 10px; }
+/* Your own calendar layers. */
+.cal-layer.l-u.c-violet.on i { color: #7c5cf0; } .cal-layer.l-u.c-blue.on i { color: #3b82f6; } .cal-layer.l-u.c-green.on i { color: #16a34a; }
+.cal-layer.l-u.c-amber.on i { color: #f59e0b; } .cal-layer.l-u.c-rose.on i { color: #e11d48; }
+.cal-layer-add { border-style: dashed; color: var(--muted); }
+.cl-rows { display: flex; flex-direction: column; gap: 8px; }
+.cl-row { display: flex; align-items: center; gap: 8px; }
+.cl-row input { flex: 1; min-width: 0; }
+.cl-add { align-self: flex-start; }
