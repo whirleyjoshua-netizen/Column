@@ -15,7 +15,7 @@ const METHODS = ['cash', 'check', 'card', 'bank', 'other'];
 const DUE_DAYS = 14;
 const CHECK_MS = Number(process.env.INVOICE_CHECK_MS) || 5 * 60_000;
 
-export function invoicesModule({ docsOf = null, bizHtml = () => '', onInvoice = () => {}, bindInvoice = () => {}, flowDueDays = () => null, proofUrl = () => null, stockCost = () => 0, jobMoney = () => ({ expenses: 0, income: 0, committed: 0, entries: [] }), jobBack = () => {}, onPaymentGone = () => {}, notifyAdmins = null, db, save, broadcast, rid, hold = null, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, addMoney, dropMoneyId, publicUrl, emit = () => {} }) {
+export function invoicesModule({ clockMinutes = () => null, docsOf = null, bizHtml = () => '', onInvoice = () => {}, bindInvoice = () => {}, flowDueDays = () => null, proofUrl = () => null, stockCost = () => 0, jobMoney = () => ({ expenses: 0, income: 0, committed: 0, entries: [] }), jobBack = () => {}, onPaymentGone = () => {}, notifyAdmins = null, db, save, broadcast, rid, hold = null, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, addMoney, dropMoneyId, publicUrl, emit = () => {} }) {
   db.invoices ||= {};
   db.payKeys ||= {};
   const money = (c) => ((c || 0) / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -201,6 +201,13 @@ export function invoicesModule({ docsOf = null, bizHtml = () => '', onInvoice = 
     const rates = ws.laborRates || {};
     const rate = ws.laborRate || 0;
     let minutes = 0, labor = 0, unpriced = 0;
+    // Time clocked on the job (the time clock, step 7) is what it took; a job with none counts its visits' length.
+    const clock = clockMinutes(rec.id);
+    if (clock) for (const [memberId, len] of clock) {
+      minutes += len;
+      const r = rates[memberId] || rate;
+      if (r) labor += Math.round((len / 60) * r); else unpriced += len;
+    }
     const seen = new Map();
     for (const e of Object.values(db.entries)) if (e.recordId === rec.id && e.visitId) (seen.get(e.visitId) || seen.set(e.visitId, []).get(e.visitId)).push(e);
     let visits = 0;
@@ -208,7 +215,7 @@ export function invoicesModule({ docsOf = null, bizHtml = () => '', onInvoice = 
       if (!list.every((e) => e.done)) continue;
       visits++;
       const e = list[0];
-      if (!(e.start != null && e.end != null && e.end > e.start)) continue;
+      if (clock || !(e.start != null && e.end != null && e.end > e.start)) continue;
       const len = e.end - e.start;
       for (const x of list) {
         minutes += len;
@@ -225,7 +232,7 @@ export function invoicesModule({ docsOf = null, bizHtml = () => '', onInvoice = 
     const hasActual = direct > 0;
     const pct = (n) => (price ? Math.round((n / price) * 1000) / 10 : 0);
     return { expenses: fin.expenses, income: fin.income, received: paid + fin.income, committed: fin.committed, entries: fin.entries, price, billed, paid,
-      quoted: quoted?.total || 0, materials, fromStock: stock, hours: Math.round((minutes / 60) * 100) / 100, unpricedHours: Math.round((unpriced / 60) * 100) / 100, visits, laborRate: rate, labor, overheadPct, overhead, cost,
+      quoted: quoted?.total || 0, materials, fromStock: stock, hours: Math.round((minutes / 60) * 100) / 100, hoursFrom: clock ? 'clock' : 'visits', unpricedHours: Math.round((unpriced / 60) * 100) / 100, visits, laborRate: rate, labor, overheadPct, overhead, cost,
       hasActual, margin: hasActual ? price - cost : null, marginPct: hasActual ? pct(price - cost) : null,
       estimatedCost, estimatedMargin: estimatedCost ? price - estimatedCost : null, estimatedMarginPct: estimatedCost ? pct(price - estimatedCost) : null,
       rates: { team: rate, people: rates, overheadPct } };

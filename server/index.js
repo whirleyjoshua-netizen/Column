@@ -54,6 +54,7 @@ import { qrSvg } from './qr.js';
 import { agentsModule, AGENTS, AGENT_LIST, agentDef } from './agents.js';
 import { bookingsModule } from './bookings.js';
 import { shiftsModule } from './shifts.js';
+import { timeClockModule } from './timeclock.js';
 import { analyticsModule } from './analytics.js';
 import { postizModule } from './postiz.js';
 import { integrationsModule } from './integrations.js';
@@ -80,7 +81,7 @@ fs.mkdirSync(FILES_DIR, { recursive: true });
 // Everything lives in memory; save() hands the whole thing to the store a moment later.
 const IMPORT_PATH = path.join(DATA_DIR, 'import-pending.json');
 const store = await openStore({ url: process.env.DATABASE_URL, file: DB_PATH, importFile: IMPORT_PATH });
-let db = { workspaces: {}, tokens: {}, items: {}, entries: {}, tasks: {}, uploads: {}, campaigns: {}, goals: {}, attempts: {}, lists: {}, templates: {}, msgTemplates: {}, calendars: {}, ai: {}, pss: {}, sends: {}, bills: {}, meetings: {}, money: {}, budgets: {}, plans: {}, sidekick: {}, vaults: {}, vaultItems: {}, signs: {}, signatures: {}, trips: {}, pins: {}, zones: {}, comments: {}, users: {}, resets: {}, invites: {}, exports: {}, contacts: {}, optouts: {}, unsubs: {}, gcontacts: {}, automations: {}, notices: {}, calfeeds: {}, pushSubs: {}, keys: {}, mileage: {}, trash: {}, docTemplates: {}, flowWaits: {}, vaultDrops: {}, flowSecrets: {}, contactGroups: {}, proofs: {} };
+let db = { punches: {}, workspaces: {}, tokens: {}, items: {}, entries: {}, tasks: {}, uploads: {}, campaigns: {}, goals: {}, attempts: {}, lists: {}, templates: {}, msgTemplates: {}, calendars: {}, ai: {}, pss: {}, sends: {}, bills: {}, meetings: {}, money: {}, budgets: {}, plans: {}, sidekick: {}, vaults: {}, vaultItems: {}, signs: {}, signatures: {}, trips: {}, pins: {}, zones: {}, comments: {}, users: {}, resets: {}, invites: {}, exports: {}, contacts: {}, optouts: {}, unsubs: {}, gcontacts: {}, automations: {}, notices: {}, calfeeds: {}, pushSubs: {}, keys: {}, mileage: {}, trash: {}, docTemplates: {}, flowWaits: {}, vaultDrops: {}, flowSecrets: {}, contactGroups: {}, proofs: {} };
 const loaded = await store.load();
 if (loaded.db) db = { ...db, ...loaded.db };
 if (loaded.fromFile) console.log(`Moving ${path.basename(loaded.fromFile)} into Postgres.`);
@@ -7073,12 +7074,14 @@ function workload(ws, week) {
 function hoursWeek(ws, week) {
   const wl = workload(ws, week);
   const caps = SHIFTS.capacity(ws, wl.days);
+  const clocked = TC.clockedOn(ws.id, wl.days); // what was clocked (the time clock), beside the plan
   const people = wl.people.map((p) => {
     const cap = caps.get(p.id) || [];
-    const days = wl.days.map((k, i) => ({ day: k, cap: cap[i]?.min ?? 0, from: cap[i]?.from || 'assumed', note: cap[i]?.note || null, booked: p.perDay[i].min, due: p.perDay[i].due }));
+    const ck = clocked.get(p.id) || wl.days.map(() => 0);
+    const days = wl.days.map((k, i) => ({ day: k, cap: cap[i]?.min ?? 0, from: cap[i]?.from || 'assumed', note: cap[i]?.note || null, booked: p.perDay[i].min, due: p.perDay[i].due, clocked: ck[i] }));
     const available = cap.reduce((n, c) => n + (c?.week ?? 0), 0);
     const from = [...new Set(cap.map((c) => c?.from).filter((f) => f && f !== 'off'))];
-    return { id: p.id, name: p.name, role: p.role, available, booked: p.bookedMin, free: Math.max(0, available - p.bookedMin), over: Math.max(0, p.bookedMin - available), dueWeek: p.dueWeek, offDays: cap.filter((c) => c?.from === 'off').length, from: from.length === 1 ? from[0] : from.length ? 'mixed' : 'off', days };
+    return { id: p.id, name: p.name, role: p.role, clocked: ck.reduce((n, x) => n + x, 0), available, booked: p.bookedMin, free: Math.max(0, available - p.bookedMin), over: Math.max(0, p.bookedMin - available), dueWeek: p.dueWeek, offDays: cap.filter((c) => c?.from === 'off').length, from: from.length === 1 ? from[0] : from.length ? 'mixed' : 'off', days };
   });
   const short = [];
   for (const p of people) for (const d of p.days) if (d.booked > d.cap) short.push({ memberId: p.id, name: p.name, day: d.day, cap: d.cap, booked: d.booked, from: d.from });
@@ -9412,6 +9415,8 @@ async function api(req, res, url) {
     if (!isDay(week || '')) return send(res, 400, { error: 'Pick a week.' });
     return send(res, 200, workload(ws, week));
   }
+  // The time clock (the team audit, step 7): clock in and out, timesheets, fixing a punch.
+  if (a === 'clock') return TC.route(req, res, ws, auth, b, c);
   if (a === 'hours' && m === 'GET') {
     if (!memberMay(ws, auth, 'teamSchedule')) return send(res, 403, { error: memberOff('teamSchedule') });
     const week = new URL(req.url, 'http://x').searchParams.get('week');
@@ -13289,6 +13294,7 @@ async function agentEmail(ws, memberId, { name, email, subject, text }) {
 const POSTIZ = postizModule({ bind: OAUTH_BIND, db, save, broadcast, cleanText, readJson, send, seal, unseal, isAdmin, rid, alarm, allowLocal: process.env.ALLOW_LOCAL_WEBHOOKS === '1', cloudUrl: process.env.POSTIZ_URL || undefined });
 // Work shifts, usual hours and time off (shifts.js): the Team page's Shifts.
 const SHIFTS = shiftsModule({ db, save, broadcast, readJson, send, isAdmin, rid, cleanText, notify: (...a) => notify(...a), memberMay, memberOff, isDay, addDays, teamDay });
+const TC = timeClockModule({ db, save, broadcast, rid, send, readJson, isAdmin, teamDay, PJ, jobLabel, cleanText, isDay });
 // Calendly and Cal.com (bookings.js): bookings land on contacts, and on a job's visits or the host's day.
 const visitKindFor = (title) => VISIT_KINDS.find((k) => k !== 'Visit' && new RegExp(`\\b${k}\\b`, 'i').test(title)) || 'Visit';
 const contactField = (rec) => { const p = db.projects[rec.projectId]; return typeOfP(p, rec.typeId)?.fields.find((f) => f.type === 'contact') || null; };
@@ -13478,7 +13484,7 @@ const JF = jobFlowsModule({ jobChat: { ensure: (ws, rec) => jobChatEnsure(ws, re
   geocode: (addr) => (routesOn() ? geocodeOnce(addr, 5000) : Promise.resolve(undefined)), mapsOn: () => routesOn(),
   presetsOf: (wsId) => presetsOf(wsId), templateFor: (ws, auth, id) => { const t = db.templates[id]; return t && t.wsId === ws.id && seesTemplate(t, auth.memberId) ? t : null; },
   campaignFromSnapshot: (...a) => campaignFromSnapshot(...a), stockMove: (...a) => STOCK.move(...a) });
-const INV = invoicesModule({ docsOf, bizHtml, onInvoice: (inv) => { JF.invoiceNews(inv); stepsSoon(inv.wsId); }, flowDueDays: (rec) => JF.dueDaysFor(rec), bindInvoice: (rec, inv, stepId) => JF.bindInvoice(rec, inv, stepId), proofUrl: (ws) => pagesProof(ws), stockCost: (recId) => STOCK.stockCost(recId), jobMoney: (recId) => jobMoney(recId), notifyAdmins: (...a) => notifyAdmins(...a), jobBack: (rec) => jobBack(rec), onPaymentGone: (...a) => QB.paymentGone(...a), db, save, broadcast, rid, hold, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall: stripe.callWith, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, publicUrl: PUBLIC_URL, emit: (...a) => { PJ.emit(...a); QB.soon(a[0]); try { eventFromHook(a[0], a[1], a[2], a[3]); } catch (e) { alarm('An automation event failed to build', e); } },
+const INV = invoicesModule({ clockMinutes: (recId) => TC.jobMinutes(recId), docsOf, bizHtml, onInvoice: (inv) => { JF.invoiceNews(inv); stepsSoon(inv.wsId); }, flowDueDays: (rec) => JF.dueDaysFor(rec), bindInvoice: (rec, inv, stepId) => JF.bindInvoice(rec, inv, stepId), proofUrl: (ws) => pagesProof(ws), stockCost: (recId) => STOCK.stockCost(recId), jobMoney: (recId) => jobMoney(recId), notifyAdmins: (...a) => notifyAdmins(...a), jobBack: (rec) => jobBack(rec), onPaymentGone: (...a) => QB.paymentGone(...a), db, save, broadcast, rid, hold, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall: stripe.callWith, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, publicUrl: PUBLIC_URL, emit: (...a) => { PJ.emit(...a); QB.soon(a[0]); try { eventFromHook(a[0], a[1], a[2], a[3]); } catch (e) { alarm('An automation event failed to build', e); } },
   // A payment is money in on the business's Finance, under the team's owner.
   addMoney: (ws, { amount, day, note, invoiceId = null }) => {
     const owner = ws.members.find((m) => m.role === 'owner') || ws.members[0];
@@ -14301,6 +14307,10 @@ async function buildExport(x) {
     sheet('Bills', data.bills);
     sheet('Budgets', data.budgets);
     sheet('Calendar', data.entries);
+    // The time clock: a team's export has everyone's time (owners); your own export, yours.
+    const punchName = (id) => ws.members.find((m) => m.id === id)?.name || 'Someone who left';
+    sheet('Timesheets', Object.values(db.punches || {}).filter((y) => y.wsId === ws.id && (!mineOnly || y.memberId === me.id)).sort((a, b) => a.in - b.in)
+      .map((y) => ({ person: punchName(y.memberId), in: new Date(y.in).toISOString(), out: y.out ? new Date(y.out).toISOString() : '', hours: (Math.max(0, (y.out || Date.now()) - y.in) / 3600e3).toFixed(2), job: y.recordId && db.records[y.recordId] ? jobLabel(db.records[y.recordId]) : '', note: y.note || '', fixedBy: y.editedBy || '' })));
     for (const l of data.lists) {
       const rows = (l.rows || []).map((row) => Object.fromEntries([...l.columns.map((c, i) => [c || `Column ${i + 1}`, row.cells?.[i] ?? '']), ['stage', row.stage ?? ''], ['note', row.note ?? '']]));
       sheet(`Lists/${fileName(l.name, 'List')}`, rows);

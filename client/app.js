@@ -623,6 +623,9 @@
       if (S.teams) api('GET', '/teams').then((y) => { S.teams = y; $('#settings .tm-sec, #apps .tm-sec')?.replaceWith(teamsSection()); }).catch(() => {});
     } else if (msg.type === 'companycam') {
       if (S.companycam) api('GET', '/companycam').then((y) => { S.companycam = y; $('#settings .cc-sec, #apps .cc-sec')?.replaceWith(companycamSection()); }).catch(() => {});
+    } else if (msg.type === 'clock') {
+      // Someone clocked in or out (owners and admins hear it): the timesheets open are fetched again.
+      if (TM.open && TM.tab === 'time') { TSH.at = 0; teamSoon(); }
     } else if (msg.type === 'shifts') {
       shiftsStale();
     } else if (msg.type === 'presets') {
@@ -7266,7 +7269,7 @@
       renderHome();
     });
   }
-  const WIDGET_NAMES = { next: 'Next job', biz: 'Today’s business', start: 'Get started', notes: 'For you', needs: 'Needs you', today: 'Today', steps: 'Your steps', camps: 'Your campaigns', came: 'What came in', code: 'Code', news: 'News', bills: 'Bills this week' };
+  const WIDGET_NAMES = { next: 'Next job', biz: 'Today’s business', clock: 'Time clock', start: 'Get started', notes: 'For you', needs: 'Needs you', today: 'Today', steps: 'Your steps', camps: 'Your campaigns', came: 'What came in', code: 'Code', news: 'News', bills: 'Bills this week' };
   function homeData() {
     const me = S.me?.memberId;
     const today = todayKey();
@@ -7325,6 +7328,50 @@
     HM.busy = false;
     renderHome();
   }
+  // ----- The time clock (the team audit, step 7): clock in and out, on a job or just on the clock -----
+  const CK = { data: null, at: 0, busy: false, tick: 0 };
+  function clockLoad(force) {
+    if (CK.busy || (!force && Date.now() - CK.at < 60_000)) return CK.data;
+    CK.busy = true;
+    api('GET', '/clock').then((y) => { CK.data = y; }).catch(() => {}).finally(() => { CK.at = Date.now(); CK.busy = false; homeSoon(); clockRedraw(); });
+    return CK.data;
+  }
+  const clockOn = () => !!CK.data?.open;
+  const clockMins = (x) => Math.max(0, Math.round(((x.out || Date.now()) - x.in) / 60000));
+  const clockText = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
+  const clockToday = () => (CK.data?.today || []).reduce((n, x) => n + clockMins(x), 0);
+  async function clockIn(recordId = null, visitId = null) {
+    try { CK.data = await api('POST', '/clock/in', { ...(recordId ? { recordId } : {}), ...(visitId ? { visitId } : {}) }); CK.at = Date.now(); toast(recordId ? 'On the clock for this job' : 'On the clock'); } catch (e) { toast(e.message); }
+    homeSoon(); clockRedraw();
+  }
+  async function clockOut() {
+    try { CK.data = await api('POST', '/clock/out'); CK.at = Date.now(); toast('Off the clock · ' + clockText(clockToday()) + ' today'); } catch (e) { toast(e.message); }
+    homeSoon(); clockRedraw();
+  }
+  // What shows the clock, drawn again when it changes: an open job, the Team page's timesheets.
+  function clockRedraw() {
+    if (PR.panel && !$('#projects')?.classList.contains('hidden')) renderProjects();
+    if (TM.open && TM.tab === 'time') { TSH.at = 0; teamRedraw(); }
+  }
+  // While someone is on the clock, Home's count goes up each minute.
+  setInterval(() => { if (clockOn()) homeSoon(); }, 60_000);
+  // A job's Start / Stop (the Next job card, a job's Work tab).
+  function clockBtn(recordId, visitId, cls = 'btn') {
+    const on = CK.data?.open;
+    if (on && on.recordId === recordId) return h('button', { class: cls + ' ck-stop', 'data-act': 'clock-stop', onclick: clockOut }, `■ Stop the clock · ${clockText(clockMins(on))}`);
+    return h('button', { class: cls + ' ck-start', 'data-act': 'clock-start', onclick: () => clockIn(recordId, visitId) }, on ? '▶ Switch the clock to this job' : '▶ Start the clock');
+  }
+  function clockCard(card) {
+    if (!hasJobLists()) return null;
+    const d = clockLoad();
+    if (!d) return null;
+    const on = d.open, today = clockToday();
+    return card('clock', 'Time clock', null, canTeam() ? ['Timesheets', () => openTeam('time')] : null,
+      h('div', { class: 'ck-card' },
+        h('b', { class: 'ck-now' }, on ? `On the clock · ${clockText(clockMins(on))}` : 'Off the clock'),
+        h('small', { class: 'muted' }, [on?.job ? 'on ' + on.job : on ? 'shop time' : '', today ? clockText(today) + ' today' : ''].filter(Boolean).join(' · ') || 'Clock in when you start work.'),
+        h('div', { class: 'btns' }, on ? h('button', { class: 'btn ck-out', 'data-act': 'clock-out', onclick: clockOut }, 'Clock out') : h('button', { class: 'btn primary-btn ck-in', 'data-act': 'clock-in', onclick: () => clockIn() }, 'Clock in'))));
+  }
   // Today's business (the team audit, step 6): an owner's or admin's Home has the crew's visits today, what's owed and
   // quotes waiting (it said "Today: nothing on your schedule" while three crews were out). Fetched at most once a
   // minute, outside the drawing; Home is drawn again when it comes.
@@ -7361,6 +7408,7 @@
         h('b', { class: 'nj-name' }, v.text),
         h('div', { class: 'btns' },
           h('button', { class: 'btn primary-btn', 'data-act': 'next-open', onclick: () => openJob(v.projectId, v.recordId, v.visitId) }, 'Open job'),
+          CK.data ? clockBtn(v.recordId, v.visitId) : null,
           jbChatOff() ? null : h('button', { class: 'btn', 'data-act': 'next-chat', onclick: () => jbOpenChat(v.recordId, null) }, '💬 Chat'))));
   }
   function homeView() {
@@ -7394,6 +7442,7 @@
       h('div', { class: 'home-grid' },
         nextJobCard(card, d),
         bizCard(card),
+        clockCard(card),
         startCard(card),
         notes.length ? card('notes wide', 'For you', notes.length, ['Clear all', () => clearNote(null)],
           h('div', {}, notes.slice(0, 8).map((n) => h('div', { class: 'note-row' },
@@ -18095,6 +18144,7 @@
     // Work: visits, the campaigns and tasks, the field forms (checklist, measurements, readings, signature, permit),
     // and the equipment on it.
     const work = () => [
+      job && clockLoad() ? h('div', { class: 'btns pj-clock' }, clockBtn(r.id, null, 'btn small')) : null,
       custFields.length ? prVisits(p, t, r) : null,
       prActivity(p, t, r, 'work'),
       !camps.length && !jobTasks.length ? h('p', { class: 'day-hint' }, 'No campaign or tasks yet. Start one with + Campaign on the Overview, and its steps show here.') : null,
@@ -21449,7 +21499,7 @@
 
   const canTeam = () => memberMay('teamSchedule');
   const TM = { open: false, tab: store.get('teamTab', 'week'), date: null };
-  const TEAM_TABS = [['shifts', 'Shifts'], ['hours', 'Hours'], ['week', 'This week'], ['ahead', 'Weeks ahead'], ['visits', 'Visits']];
+  const TEAM_TABS = [['shifts', 'Shifts'], ['hours', 'Hours'], ['time', 'Timesheets'], ['week', 'This week'], ['ahead', 'Weeks ahead'], ['visits', 'Visits']];
   function openTeam(tab) {
     if (!canTeam()) return toast('An owner or admin decides who sees the team.');
     if (tab) TM.tab = tab;
@@ -21472,7 +21522,7 @@
     const box = $('#sheet .tm');
     if (!box) { TM.open = false; return; }
     TM.detail = false;
-    const tabs = TEAM_TABS.filter(([k]) => k !== 'visits' || toolOn('projects'));
+    const tabs = TEAM_TABS.filter(([k]) => (k !== 'visits' && k !== 'time') || toolOn('projects')); // the time clock is for teams with jobs
     if (!tabs.some(([k]) => k === TM.tab)) TM.tab = 'week';
     const k = TM.date || todayKey(), today = todayKey();
     const week = weekStart(k), last = addDays(week, 6);
@@ -21495,6 +21545,7 @@
     if (TM.tab === 'week') body.append(teamWeekView(k));
     else if (TM.tab === 'shifts') body.append(shiftsView(k));
     else if (TM.tab === 'hours') body.append(hoursView(k));
+    else if (TM.tab === 'time') body.append(timesheetView(k));
     else if (TM.tab === 'ahead') body.append(forecastSection());
     else {
       if (toolOn('projects')) body.append(h('p', { class: 'day-hint tm-jobs-link' }, 'Job visits are in the Jobs tab now too: ', h('button', { type: 'button', class: 'linkish', 'data-act': 'to-jobs-schedule', onclick: () => { closeSheet(); JB.tab = 'schedule'; store.set('jbTab', 'schedule'); openTool('jobs'); } }, 'Jobs → Schedule ›')));
@@ -21629,7 +21680,7 @@
       h('div', { class: 'hr-bar', title: `${fmtHrs(p.booked)} booked of ${fmtHrs(p.available)}` },
         h('span', { class: 'hr-cap', style: `width:${Math.round((p.available / max) * 100)}%` }),
         h('span', { class: 'hr-fill', style: `width:${Math.round((Math.min(p.booked, Math.max(p.available, p.booked)) / max) * 100)}%` })),
-      h('div', { class: 'hr-nums' }, h('b', {}, p.over ? `${fmtHrs(p.over)} over` : `${fmtHrs(p.free)} free`), h('small', {}, `${fmtHrs(p.booked)} of ${fmtHrs(p.available)}${p.offDays ? ` · ${p.offDays} day${p.offDays === 1 ? '' : 's'} off` : ''}`)),
+      h('div', { class: 'hr-nums' }, h('b', {}, p.over ? `${fmtHrs(p.over)} over` : `${fmtHrs(p.free)} free`), h('small', {}, `${fmtHrs(p.booked)} of ${fmtHrs(p.available)}${p.offDays ? ` · ${p.offDays} day${p.offDays === 1 ? '' : 's'} off` : ''}${p.clocked ? ` · ${fmtHrs(p.clocked)} clocked` : ''}`)),
       h('small', { class: 'hr-from hr-' + p.from }, HR_FROM[p.from] || ''));
     const people = [...d.people].sort((a, b) => b.over - a.over || a.free - b.free || a.name.localeCompare(b.name));
     return h('div', { class: 'hr' },
@@ -21639,6 +21690,57 @@
         ...d.short.map((x) => h('button', { class: 'need-row late hr-srow', 'data-member': x.memberId, 'data-day': x.day, onclick: () => hoursPersonSheet(d.people.find((p) => p.id === x.memberId)) },
           h('span', { class: 'need-ic' }, '!'), h('span', { class: 'need-text' }, h('b', {}, `${x.name} · ${dayName(x.day)}`), h('small', {}, `${fmtHrs(x.booked)} booked, ${x.from === 'off' ? 'on time off' : `${fmtHrs(x.cap)} to work (${HR_FROM[x.from]})`}`))))) : null,
       h('p', { class: 'day-hint' }, 'Hours come from each person’s sent shifts that week, else their usual hours, else an assumed 8-hour weekday; time off is none. Booked is job visits and timed appointments. Tasks have no length, so they’re counted, not added in. Weeks ahead uses the same hours.'));
+  }
+  // Timesheets (the time clock, step 7): the week's clocked time, by person and day; owners and admins fix a punch
+  // (a forgotten clock-out) and download the week for payroll.
+  const TSH = { week: null, data: null, at: 0, loading: null };
+  function timesheetView(k) {
+    const week = weekStart(k), last = addDays(week, 6);
+    if ((TSH.week !== week || Date.now() - TSH.at > 30_000) && !TSH.loading) {
+      TSH.loading = api('GET', `/clock/sheet?from=${week}&to=${last}`).then((x) => { TSH.week = week; TSH.data = x; TSH.at = Date.now(); }).catch((e) => toast(e.message)).finally(() => { TSH.loading = null; teamRedraw(); });
+    }
+    const d = TSH.data;
+    if (!d || TSH.week !== week) return h('p', { class: 'day-hint' }, 'Loading the week’s time…');
+    const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
+    const total = d.people.reduce((n, p) => n + p.minutes, 0);
+    const csv = async () => {
+      try {
+        const res = await fetch(`/api/clock/sheet?from=${week}&to=${last}&csv=1`, { headers: { Authorization: 'Bearer ' + S.token, 'X-Time-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone } });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Couldn’t make the file');
+        const a = h('a', { href: URL.createObjectURL(await res.blob()), download: `timesheet-${week}-to-${last}.csv` });
+        document.body.append(a); a.click(); a.remove();
+      } catch (e) { toast(e.message); }
+    };
+    const row = (p) => h('button', { class: 'tsh-row', 'data-member': p.id, onclick: () => timesheetPerson(p) },
+      h('div', { class: 'wl-who' }, avatar(p.id), h('span', {}, p.name), p.running ? h('small', { class: 'ck-live' }, 'on the clock') : null),
+      h('div', { class: 'tsh-days' }, days.map((x) => h('span', { class: 'tsh-day' + (x === todayKey() ? ' today' : ''), title: dayName(x) }, p.days[x] ? fmtHrs(p.days[x]) : '·'))),
+      h('b', { class: 'tsh-total' }, fmtHrs(p.minutes)));
+    return h('div', { class: 'tsh' },
+      h('div', { class: 'wl-sum' }, h('div', { class: 'wl-stat' }, h('b', {}, fmtHrs(total)), h('small', {}, 'clocked this week')), h('div', { class: 'wl-stat' }, h('b', {}, String(d.people.filter((p) => p.running).length)), h('small', {}, 'on the clock now'))),
+      h('div', { class: 'tsh-head' }, h('span'), h('div', { class: 'tsh-days' }, days.map((x) => h('small', {}, keyDate(x).toLocaleDateString(undefined, { weekday: 'short' })))), h('small', {}, 'Week')),
+      h('div', { class: 'tsh-rows' }, d.people.map(row)),
+      amAdmin() ? h('div', { class: 'btns' }, h('button', { class: 'btn small tsh-csv', onclick: csv }, '⬇ Download for payroll (CSV)')) : null,
+      h('p', { class: 'day-hint' }, 'Each person clocks in and out on Home (and a job’s Start the clock). A job’s cost counts the time clocked on it.'));
+  }
+  function timesheetPerson(p) {
+    const at = (t) => (t ? new Date(t).toTimeString().slice(0, 5) : '');
+    const fix = (x) => {
+      const inp = h('input', { type: 'time', value: at(x.in), 'aria-label': 'In' }), outp = h('input', { type: 'time', value: at(x.out), 'aria-label': 'Out' });
+      const note = h('input', { value: x.note || '', placeholder: 'Why (optional)', 'aria-label': 'Note' });
+      const ms = (base, hm) => { const d = new Date(base); const [hh, mm] = hm.split(':').map(Number); d.setHours(hh, mm, 0, 0); return d.getTime(); };
+      sheet(`${p.name} · ${dayName(x.day)}`, [h('div', { class: 'row2' }, h('label', {}, 'In', inp), h('label', {}, 'Out', outp)), h('label', {}, 'Note', note)], async () => {
+        const body = { in: ms(x.in, inp.value), out: outp.value ? ms(x.in, outp.value) : null, note: note.value };
+        if (body.out && body.out <= body.in) body.out += 864e5; // past midnight
+        await api('PATCH', '/clock/' + x.id, body);
+        TSH.at = 0;
+        teamRedraw();
+      }, 'Save');
+    };
+    teamSheet(`${p.name}’s time`, [
+      p.punches.length ? h('div', { class: 'tsh-punches' }, p.punches.map((x) => h('div', { class: 'srow tsh-punch', 'data-punch': x.id },
+        h('span', {}, `${dayName(x.day)} · ${at(x.in)}–${x.out ? at(x.out) : 'now'}`, h('small', {}, [fmtHrs(x.minutes), x.job || 'shop time', x.editedBy ? `fixed by ${x.editedBy}` : '', x.note].filter(Boolean).join(' · '))),
+        amAdmin() ? h('button', { class: 'btn small tsh-fix', onclick: () => fix(x) }, 'Fix') : null))) : h('p', { class: 'day-hint' }, 'No time clocked this week.'),
+    ]);
   }
   function hoursPersonSheet(p) {
     if (!p) return;

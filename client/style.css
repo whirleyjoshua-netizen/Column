@@ -5401,6 +5401,19 @@ body:not(.wide).not-home #confirmBar { display: none; }
 .nj-name { font-size: 17px; }
 .next-job .btns { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .home-card.next { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.ck-card { display: flex; flex-direction: column; gap: 4px; }
+.ck-now { font-size: 17px; }
+.ck-card .btns .btn, .ck-start, .ck-stop { min-height: 44px; }
+.ck-stop { color: var(--danger, #c0392b); }
+.ck-live { color: #2f9e5b; font-weight: 600; margin-left: 6px; }
+.pj-clock { margin: 0 0 8px; }
+.tsh-head, .tsh-row { display: grid; grid-template-columns: minmax(120px, 1.2fr) minmax(0, 3fr) 60px; gap: 8px; align-items: center; }
+.tsh-head { color: var(--muted); padding: 0 8px; }
+.tsh-row { width: 100%; min-height: 44px; padding: 6px 8px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.tsh-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; font-variant-numeric: tabular-nums; font-size: 13px; }
+.tsh-day.today { font-weight: 600; }
+.tsh-total { text-align: right; font-variant-numeric: tabular-nums; }
+.tsh-punch small { display: block; }
 .biz-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .biz-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .biz-tile b { font-size: 20px; font-variant-numeric: tabular-nums; }

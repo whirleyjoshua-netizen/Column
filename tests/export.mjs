@@ -51,6 +51,7 @@ const waitReady = async (C, kind) => {
     await sleep(250);
   }
 };
+await J('POST', '/clock/in', {}); await J('POST', '/clock/out'); // a moment on the time clock (step 7)
 r = await J('POST', '/exports', { kind: 'team' });
 ok(r.status === 200 && r.body.exports[0].status === 'building', 'the owner starts a team export');
 const ex = await waitReady(J, 'team');
@@ -77,6 +78,7 @@ ok(read('files/Smith job/plans.txt') === 'JO-FILE-BYTES the plans', 'uploaded fi
 const tasks = read('sheets/Tasks.csv');
 ok(tasks.includes('JO-TASK') && tasks.includes(`"'=HYPERLINK(`), 'tasks are a spreadsheet, and a formula is defused');
 ok(read('sheets/Money.csv').includes('900.00'), 'money is in dollars');
+ok(list.includes('sheets/Timesheets.csv') && /^person,in,out,hours/m.test(read('sheets/Timesheets.csv')) && read('sheets/Timesheets.csv').includes('Jo'), 'the time clock is in it, as Timesheets');
 const data = JSON.parse(read('data.json'));
 ok(data.team.members.length === 2 && !('salt' in data.team.members[0]), 'the team and its people, without passwords');
 for (const mark of ['JO-PERSONAL-MONEY', 'JO-BUSINESS-MONEY', 'KEN-SHARED-DOC']) ok(raw.includes(mark), `${mark} is in it`);
