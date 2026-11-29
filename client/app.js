@@ -15834,6 +15834,7 @@
     markTabs();
   }
   function openSplit(name) {
+    $('#docview')?.classList.remove('over-split'); // what's opened last is on top
     // Another tool from inside Stacks in the split (/vault in a stack, say): the stacks become the page on the left,
     // and the tool takes the split beside them.
     if (splitOpen === 'column' && name !== 'column') {
@@ -22164,6 +22165,9 @@
     closeDoc();
     const view = $('#docview') || document.body.appendChild(h('div', { id: 'docview', class: 'docview' }));
     view.classList.remove('hidden');
+    // Over a split that covers the screen (a phone, or full size: Make it a doc from a file in Stacks), not under it,
+    // where its bar (All docs, Close) couldn't be tapped. A split opened after it goes on top again (openSplit).
+    view.classList.add('over-split');
     view.replaceChildren(h('p', { class: 'day-hint dv-loading' }, 'Opening…'));
     let d;
     try {
@@ -22504,6 +22508,8 @@
   function docsLibrary() {
     closeDoc();
     DK.q = '';
+    // A split covering the screen (a phone, or full size) would sit over the list: All docs is where you go now.
+    if (splitOpen && (!document.body.classList.contains('wide') || document.body.classList.contains('split-full'))) closeSplit();
     openTool('docs');
   }
   function docSoon(x) {

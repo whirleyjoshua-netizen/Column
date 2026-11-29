@@ -1708,6 +1708,7 @@ body.viewer .preview .wd { max-width: 900px; }
 
 /* ---------- docs (dockit.js): a page of blocks ---------- */
 .docview { position: fixed; inset: 0; z-index: 45; background: var(--bg); display: flex; flex-direction: column; }
+.docview.over-split { z-index: 48; } /* above a split that covers the screen (47), under sheets and menus */
 .dv-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex: none; }
 .dv-bar { padding-top: max(8px, env(safe-area-inset-top)); }
 body.desktop .dv-bar { -webkit-app-region: drag; min-height: 44px; }
