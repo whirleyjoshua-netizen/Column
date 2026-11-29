@@ -52,8 +52,31 @@ and {record} when it has a job field.
 **Where it's made**: Settings → Forms (owners and admins), and `/forms` in chat opens the list. Typing `/` in chat or
 a stack lists the team's forms with the built-in commands.
 
+## Step 2 (built 2026-11-29)
+
+**New fields:**
+- **Photos** (up to 10) and a **signature** (drawn on the form).
+- A **contact** (needs Contacts, as Contacts does: members only when the team gives them Contacts).
+- A **stock item and how many** (anything not tracked one by one; the picker says how many are where).
+
+A photo or a signature is an image the sender uploads first (`PUT /api/upload?form=1`), into the chat or stack the
+card goes to (a thread's, for a reply). It waits (`formOf: 'pending'`), out of the feed. A form takes only the sender's
+own waiting images from that same chat, each once. They're held while the action runs and wait again if it's refused.
+Once sent, a photo belongs to the card (`formOf: <card id>`): it shows on the card, is seen by whoever sees that chat,
+and is deleted with the card. One never sent is cleared after a day (`FORM_PENDING_MS`).
+
+**New actions:**
+- **Use stock (on a job)** needs a stock field and a place it came from, and takes a job field.
+- **Move stock** needs a stock field and two place fields: from, then to.
+
+Both are Inventory's own `POST /api/inventory/moves` as the sender, so its rules hold: it can't take more than is
+there, it can't move to the same place, equipment goes one by one, and a tool switched off stays off.
+
+**New starts:** Materials used, Restock the truck, Job photos, Customer sign-off.
+
+**Tests:** tests/forms2.mjs (5562, CI) and tests/forms2_ui.mjs (5563/9771).
+
 ## Later steps (not built yet)
-2. Photo and signature fields; inventory item + quantity (used on a job, moved); a pick-a-contact field.
 3. QR labels: scanning an equipment label offers the team's checkout form with the unit already picked.
 4. More actions: Finance (money out, waiting for an OK over an amount), time off (shifts), move a job's stage,
    inventory request.

@@ -1468,12 +1468,13 @@
     const th = viewThread(view);
     if (th) return S.items.filter((x) => x.id === th || x.parentId === th).sort((a, b) => a.createdAt - b.createdAt);
     const ch = viewChannel(view);
-    let list = S.items.filter((x) => (x.channelId || null) === ch && !x.parentId && !x.dirId && !x.underId);
+    // A form's photos (x.formOf) show on its card, not in the feed.
+    let list = S.items.filter((x) => (x.channelId || null) === ch && !x.parentId && !x.dirId && !x.underId && !x.formOf);
     if (tab === 'files' || tab === 'all') {
       // A feed's Files: its own things that aren't messages, then its stack's; All adds the chat. Each once.
       const chatPart = tab === 'all' ? (ch ? list : list.filter((x) => x.type === 'message')) : [];
       const st = ch && feedStackOf(view);
-      const fromStack = st ? S.items.filter((x) => x.stackId === st.id && !x.channelId && !x.parentId && !x.dirId && !x.underId) : [];
+      const fromStack = st ? S.items.filter((x) => x.stackId === st.id && !x.channelId && !x.parentId && !x.dirId && !x.underId && !x.formOf) : [];
       const seen = new Set();
       list = [...chatPart, ...list.filter((x) => x.type !== 'message'), ...fromStack].filter((x) => !seen.has(x.id) && seen.add(x.id));
     } else if (view === 'files') list = list.filter((x) => x.type !== 'message');
@@ -2056,13 +2057,17 @@
   // posted there as a card with its answers. What it does (check out, bring back, a task) is the tool's own request,
   // run by the server as whoever sends it.
   const FM = { list: null };
-  const FORM_TYPES = [['text', 'Short answer'], ['long', 'Long answer'], ['number', 'Number'], ['date', 'Date'], ['yesno', 'Yes or no'], ['choice', 'Pick one'], ['member', 'Teammate'], ['job', 'Job'], ['equipment', 'Equipment'], ['place', 'Inventory place']];
-  const FORM_DOES = [['save', 'Just save the answers'], ['checkout', 'Check out equipment'], ['return', 'Bring equipment back'], ['task', 'Make a task']];
+  const FORM_TYPES = [['text', 'Short answer'], ['long', 'Long answer'], ['number', 'Number'], ['date', 'Date'], ['yesno', 'Yes or no'], ['choice', 'Pick one'], ['member', 'Teammate'], ['job', 'Job'], ['equipment', 'Equipment'], ['place', 'Inventory place'], ['stock', 'Stock item + how many'], ['photo', 'Photos'], ['signature', 'Signature'], ['contact', 'Contact']];
+  const FORM_DOES = [['save', 'Just save the answers'], ['checkout', 'Check out equipment'], ['return', 'Bring equipment back'], ['use', 'Use stock (on a job)'], ['move', 'Move stock'], ['task', 'Make a task']];
   // Ready-made starts for a new form; everything in them can be changed.
   const FORM_STARTS = [
     { name: 'Equipment checkout', cmd: 'checkout', icon: '🧰', action: { kind: 'checkout' }, fields: [{ label: 'Equipment', type: 'equipment', required: true }, { label: 'Who’s taking it', type: 'member', hint: 'Leave it empty for yourself' }, { label: 'Job', type: 'job' }, { label: 'Back by', type: 'date' }, { label: 'Condition', type: 'choice', options: ['Good', 'Worn', 'Damaged'] }, { label: 'Note', type: 'long' }] },
     { name: 'Equipment return', cmd: 'checkin', icon: '📦', action: { kind: 'return' }, fields: [{ label: 'Equipment', type: 'equipment', required: true }, { label: 'Where it’s going', type: 'place', required: true }, { label: 'Condition', type: 'choice', options: ['Good', 'Needs cleaning', 'Damaged'], required: true }, { label: 'Note', type: 'long' }] },
     { name: 'Daily job report', cmd: 'dailyreport', icon: '📝', action: { kind: 'save' }, fields: [{ label: 'Job', type: 'job', required: true }, { label: 'Crew on site', type: 'number' }, { label: 'What got done', type: 'long', required: true }, { label: 'Problems', type: 'long' }, { label: 'Done for good', type: 'yesno' }] },
+    { name: 'Materials used', cmd: 'used', icon: '🧻', action: { kind: 'use' }, fields: [{ label: 'Item', type: 'stock', required: true }, { label: 'Taken from', type: 'place', required: true }, { label: 'Job', type: 'job' }, { label: 'Note', type: 'text' }] },
+    { name: 'Restock the truck', cmd: 'restock', icon: '🚚', action: { kind: 'move' }, fields: [{ label: 'Item', type: 'stock', required: true }, { label: 'From', type: 'place', required: true }, { label: 'To', type: 'place', required: true }] },
+    { name: 'Job photos', cmd: 'photos', icon: '📷', action: { kind: 'save' }, fields: [{ label: 'Job', type: 'job', required: true }, { label: 'Photos', type: 'photo', required: true }, { label: 'What they show', type: 'text' }] },
+    { name: 'Customer sign-off', cmd: 'signoff', icon: '✍️', action: { kind: 'save' }, fields: [{ label: 'Job', type: 'job', required: true }, { label: 'Customer', type: 'contact' }, { label: 'Work done', type: 'long', required: true }, { label: 'Customer’s signature', type: 'signature', required: true }] },
     { name: 'Fix request', cmd: 'fixit', icon: '🔧', action: { kind: 'task', text: 'Fix {What needs fixing}' }, fields: [{ label: 'What needs fixing', type: 'text', required: true }, { label: 'Who should fix it', type: 'member' }, { label: 'By', type: 'date' }, { label: 'Job', type: 'job' }] },
   ];
   const formDoes = (f) => (FORM_DOES.find((x) => x[0] === f.action?.kind) || FORM_DOES[0])[1];
@@ -2074,7 +2079,7 @@
   }
   // A search box and the matches from the server (jobs the person can see, the team's equipment or places).
   function formPicker(kind, pre = '') {
-    const q = h('input', { type: 'search', class: 'fm-q', value: pre, placeholder: { job: 'Search jobs', equipment: 'Search equipment', place: 'Search places' }[kind], 'aria-label': 'Search' });
+    const q = h('input', { type: 'search', class: 'fm-q', value: pre, placeholder: { job: 'Search jobs', equipment: 'Search equipment', place: 'Search places', stock: 'Search stock', contact: 'Search contacts' }[kind], 'aria-label': 'Search' });
     const sel = h('select', { class: 'fm-sel' }, h('option', { value: '' }, 'Loading…'));
     let n = 0, t = null;
     const load = async () => {
@@ -2083,13 +2088,64 @@
         const x = await api('GET', `/forms/pick?kind=${kind}&q=${encodeURIComponent(q.value.trim())}`);
         if (my !== n) return;
         const st = (o) => (o.status && o.status !== 'available' ? ` (${o.status === 'repair' ? 'in repair' : o.status})` : '');
-        sel.replaceChildren(h('option', { value: '' }, x.options.length ? 'Pick one' : 'Nothing matches'), ...x.options.map((o) => h('option', { value: o.id }, o.label + (o.sub ? ' · ' + o.sub : '') + st(o))));
+        // Stock says how many are where.
+        const where = (o) => (o.places ? ' · ' + (o.places.length ? o.places.map((y) => `${(+y.n).toLocaleString()} at ${y.name}`).join(', ') : 'none in stock') : '');
+        sel.replaceChildren(h('option', { value: '' }, x.options.length ? 'Pick one' : 'Nothing matches'), ...x.options.map((o) => h('option', { value: o.id }, o.label + (o.sub ? ' · ' + o.sub : '') + st(o) + where(o))));
         if (x.options.length && q.value.trim()) sel.value = x.options[0].id; // only what they searched for is picked for them
       } catch (e) { if (my === n) sel.replaceChildren(h('option', { value: '' }, e.message)); }
     };
     q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
     load();
     return { el: h('div', { class: 'fm-pick' }, q, sel), value: () => sel.value };
+  }
+  // Where a form's photos are uploaded: the chat or stack its card goes to (a thread's, for a reply).
+  const formFilesDest = (view) => {
+    const d = destOf(view);
+    if (!d.parentId) return d;
+    const par = S.items.find((x) => x.id === d.parentId);
+    return { stackId: par?.stackId || null, channelId: par?.channelId || null };
+  };
+  // An image put up for a form: it waits, out of the feed, until the form is sent (forms.js).
+  async function formUpload(blob, name, view) {
+    const d = formFilesDest(view);
+    const qs = new URLSearchParams({ name, type: blob.type || 'image/png', form: '1', ...(d.stackId ? { stackId: d.stackId } : {}), ...(d.channelId ? { channelId: d.channelId } : {}) });
+    const it = await put('/api/upload?' + qs, blob, () => {});
+    upsert(it);
+    return it;
+  }
+  // Photos: taken or picked, uploaded as they're added, shown small, each can be taken off.
+  function formPhotos(view) {
+    const ids = [], wrap = h('div', { class: 'fm-photos' });
+    const input = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden' });
+    const add = h('button', { type: 'button', class: 'btn small fm-addph', onclick: () => input.click() }, '📷 Add photos');
+    const draw = () => wrap.replaceChildren(...ids.map((x) => h('span', { class: 'fm-th' }, h('img', { src: x.url, alt: x.name }),
+      h('button', { type: 'button', class: 'fm-th-x', 'aria-label': 'Take off ' + x.name, onclick: () => { ids.splice(ids.indexOf(x), 1); draw(); } }, '×'))), ...(ids.length < 10 ? [add] : []), input);
+    input.addEventListener('change', async () => {
+      const files = [...input.files].filter((y) => /^image\//.test(y.type)).slice(0, 10 - ids.length);
+      input.value = '';
+      add.disabled = true; add.textContent = 'Uploading…';
+      try { for (const file of files) { const it = await formUpload(file, file.name || 'Photo.jpg', view); ids.push({ id: it.id, name: it.name, url: URL.createObjectURL(file) }); } }
+      catch (e) { toast(e.message); }
+      add.disabled = false; add.textContent = '📷 Add photos';
+      draw();
+    });
+    draw();
+    return { el: wrap, value: () => ids.map((x) => x.id) };
+  }
+  // A signature, drawn here. Uploaded when the form is sent (again if it's redrawn).
+  function formSignature(view) {
+    const sp = signPad();
+    let up = null, dirty = true;
+    sp.pad.addEventListener('pointerdown', () => (dirty = true));
+    const clear = h('button', { type: 'button', class: 'btn small', onclick: () => { sp.clear(); up = null; dirty = true; } }, 'Clear');
+    return { el: h('div', { class: 'fm-sigwrap' }, sp.pad, h('div', { class: 'fm-sigbar' }, h('small', { class: 'hint' }, 'Sign with a finger, pen or mouse.'), clear)),
+      value: async () => {
+        if (!sp.inked()) return '';
+        if (up && !dirty) return up;
+        const blob = await new Promise((r) => sp.pad.toBlob(r, 'image/png'));
+        up = (await formUpload(blob, 'Signature.png', view)).id; dirty = false;
+        return up;
+      } };
   }
   // Filling one in. The words typed after the command go in its first field.
   function formSendSheet(f, view, typed = '') {
@@ -2108,21 +2164,39 @@
       } else if (fd.type === 'member') {
         el = h('select', {}, h('option', { value: '' }, fd.required ? 'Pick someone' : 'Me'), S.workspace.members.map((m) => h('option', { value: m.id }, m.name)));
         val = () => el.value;
-      } else if (['job', 'equipment', 'place'].includes(fd.type)) { const p = formPicker(fd.type, pre); el = p.el; val = p.value; }
+      } else if (['job', 'equipment', 'place', 'contact'].includes(fd.type)) { const p = formPicker(fd.type, pre); el = p.el; val = p.value; }
+      else if (fd.type === 'stock') {
+        const p = formPicker('stock', pre), n = h('input', { inputmode: 'decimal', class: 'fm-qty', placeholder: 'How many', 'aria-label': 'How many' });
+        el = h('div', { class: 'fm-stock' }, p.el, n);
+        val = () => (p.value() ? { itemId: p.value(), qty: n.value.trim() } : '');
+      } else if (fd.type === 'photo') { const p = formPhotos(view); el = p.el; val = p.value; }
+      else if (fd.type === 'signature') { const p = formSignature(view); el = p.el; val = p.value; }
       else { el = h('input', { value: pre }); val = () => el.value; }
       get[fd.id] = val;
-      return h('label', { class: 'fm-field', 'data-type': fd.type }, fd.label + (fd.required ? ' *' : ''), el, fd.hint ? h('small', { class: 'hint' }, fd.hint) : null);
+      // Fields with buttons in them aren't labels: a click anywhere in a label would press its first button.
+      return h(['photo', 'signature', 'stock'].includes(fd.type) ? 'div' : 'label', { class: 'fm-field', 'data-type': fd.type }, fd.label + (fd.required ? ' *' : ''), el, fd.hint ? h('small', { class: 'hint' }, fd.hint) : null);
     });
     const does = f.action?.kind && f.action.kind !== 'save' ? h('p', { class: 'day-hint fm-does' }, `Sending it will: ${formDoes(f).toLowerCase()}.`) : null;
     sheet(`${f.icon} ${f.name}`, [h('div', { class: 'fm-send' }, does, ...rows)], async () => {
-      const answers = Object.fromEntries(Object.entries(get).map(([k, v]) => [k, v()]));
+      const answers = {};
+      for (const [k, v] of Object.entries(get)) answers[k] = await v();
       await api('POST', `/forms/${f.id}/send`, { answers, ...destOf(view) });
     }, 'Send');
   }
   // The card a sent form is, in the chat.
   function formCardEl(it) {
     const f = it.form, r = f.result || {};
-    const show = (a) => (a.type === 'job' ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); openRecord(a.value); } }, a.show) : String(a.show));
+    const pics = (ids) => h('span', { class: 'fm-pics' }, ids.map((id) => {
+      const x = S.items.find((y) => y.id === id && y.type === 'file');
+      return x ? h('button', { class: 'fm-pic', title: x.name, onclick: () => openPreview(x) }, h('img', { src: fileUrl(x), alt: x.name, loading: 'lazy' })) : h('small', { class: 'hint' }, 'Photo removed');
+    }));
+    const show = (a) => {
+      if (a.type === 'job') return h('a', { href: '#', onclick: (e) => { e.preventDefault(); openRecord(a.value); } }, a.show);
+      if (a.type === 'contact' && toolOn('contacts')) return h('a', { href: '#', onclick: (e) => { e.preventDefault(); const c = (S.contacts || []).find((y) => y.id === a.value); c ? contactSheet(c) : openTool('contacts'); } }, a.show);
+      if (a.type === 'photo') return pics(a.value);
+      if (a.type === 'signature') return h('span', { class: 'fm-signed' }, pics([a.value]), h('small', {}, a.show));
+      return String(a.show);
+    };
     return h('div', { class: 'fm-card' },
       h('div', { class: 'fm-h' }, h('span', { class: 'fm-ic' }, f.icon || '📋'), h('b', {}, f.name), h('small', {}, ' /' + f.cmd)),
       h('dl', { class: 'fm-ans' }, f.answers.flatMap((a) => [h('dt', {}, a.label), h('dd', {}, show(a))])),
@@ -2170,7 +2244,7 @@
     const list = h('div', { class: 'fm-fields' });
     const syncDoes = () => {
       tlab.classList.toggle('hidden', does.value !== 'task');
-      doesHint.textContent = { checkout: 'Needs an Equipment field. A Teammate field says who’s taking it (else whoever sends it), a Job field what it’s for.', return: 'Needs an Equipment field and a Place field for where it goes.', task: '', save: 'The answers are kept on the card in the chat, and in Answers.' }[does.value];
+      doesHint.textContent = { use: 'Needs a Stock field and a Place field for where it came from. A Job field says which job it was used on.', move: 'Needs a Stock field and two Place fields: where from, then where to.', checkout: 'Needs an Equipment field. A Teammate field says who’s taking it (else whoever sends it), a Job field what it’s for.', return: 'Needs an Equipment field and a Place field for where it goes.', task: '', save: 'The answers are kept on the card in the chat, and in Answers.' }[does.value];
     };
     does.addEventListener('change', syncDoes);
     const draw = () => {
@@ -2303,7 +2377,7 @@
   const linksIn = (text) => [...text.matchAll(LINK_RE)].map(([, type, id]) => ({ type, id }));
   const stripLinks = (text) => text.replace(LINK_RE, '').trim();
   const linkedFile = (id) => S.items.find((x) => x.id === id && (x.type === 'file' || x.type === 'folder'));
-  const stackCount = (id) => S.items.filter((x) => x.stackId === id && !x.channelId && !x.underId).length;
+  const stackCount = (id) => S.items.filter((x) => x.stackId === id && !x.channelId && !x.underId && !x.formOf).length;
 
   function linkName({ type, id }) {
     if (type === 'file') return linkedFile(id)?.name || 'Removed file';
@@ -2323,8 +2397,7 @@
     setPanes(p);
   }
   function showTasks() {
-    setTab('day');
-    setSub('tasks');
+    setTab('day', 'todo');
   }
 
   // Where each kind of link opens.
@@ -3424,11 +3497,81 @@
     D.scrolledFor = null;
     renderDay();
   }
-  // Tasks' views. Week and Day are the schedule (D.sub 'schedule', D.view); List is the task list; Team is everyone.
-  const DAY_MODES = [['month', 'Month'], ['week', 'Week'], ['day', 'Day'], ['list', 'List']];
-  const dayMode = () => (D.sub === 'tasks' ? 'list' : monthOn() ? 'month' : weekOn() ? 'week' : 'day');
+  // Calendar's views (the owner, 2026-11-28: Tasks' Month, Week and Day "broken off and made into its own tab in
+  // workspace which is calendar"). The task list is To-do, a sub-tab of Home (D.sub 'tasks'); see homeSubs.
+  const DAY_MODES = [['month', 'Month'], ['week', 'Week'], ['day', 'Day'], ['crew', 'Crew']];
+  // Crew (step 2): everyone's visits, what was Jobs → Schedule, for whoever may use Jobs. A week of people × days at full
+  // size, the team's day on a phone; it shows visits only, so it has no layer switches.
+  const crewOk = () => toolOn('projects') && memberMay('projects');
+  const crewOn = () => D.view === 'crew' && D.sub === 'schedule' && crewOk();
+  const crewWide = () => crewOn() && document.body.classList.contains('wide');
+  const crewWeek = () => crewWide() && JB.sched !== 'day';
+  const todoOn = () => S.tab === 'day' && D.sub === 'tasks';
+  // Home's two sub-tabs: Today (the cards) and To-do (the list, drawn in #day).
+  const homeSubs = (cur) => h('div', { class: 'seg home-subs', role: 'tablist', 'aria-label': 'Home' }, [['today', 'Today'], ['todo', 'To-do']].map(([k, l]) =>
+    h('button', { 'data-sub': k, role: 'tab', 'aria-selected': String(k === cur), class: k === cur ? 'on' : null, onclick: () => (k === cur ? null : k === 'todo' ? showTasks() : goHome()) }, l)));
+  // What's on the calendar: switches this device remembers. Each entry, task and bill belongs to one layer.
+  const CAL_LAYERS = [['plans', 'My plans'], ['visits', 'Job visits'], ['linked', 'Google & Apple'], ['todo', 'To-dos'], ['work', 'Campaign & job steps'], ['camps', 'Campaigns'], ['money', 'Money']];
+  const CAL_DEF = { plans: true, visits: true, linked: true, todo: true, work: true, camps: false, money: false };
+  const calOn = (k) => { const v = store.get('calLayers', null); return v && typeof v[k] === 'boolean' ? v[k] : k in CAL_DEF ? CAL_DEF[k] : true; };
+  // Your own layers (Time off, Truck service…), on your account: 'u:<id>' beside the built-in ones.
+  const myLayers = () => (Array.isArray(S.me?.calLayers) ? S.me.calLayers : []);
+  const rid8 = () => Math.random().toString(36).slice(2, 10);
+  const taskLayer = (t) => (t.goalId || t.recordId ? 'work' : 'todo');
+  const entryLayer = (e) => (e.layer && myLayers().some((l) => l.id === e.layer) ? 'u:' + e.layer : e.cal?.imported ? 'linked' : e.visitId ? 'visits' : e.taskId && taskById(e.taskId) ? taskLayer(taskById(e.taskId)) : 'plans');
+  const calEntriesOn = (k) => entriesOn(k).filter((e) => calOn(entryLayer(e)));
+  const calTask = (t) => calOn(taskLayer(t));
+  const calBills = (k) => (calOn('money') ? billsDueOn(k) : []);
+  // Step 3: what else has a date. Campaigns: the days they start and end. Money, for owners and admins (who see
+  // prices): invoices sent and not paid, on the day they're due, and quotes waiting, on their last day.
+  const CALX = { at: 0, busy: false, inv: [], quotes: [] };
+  function calMoneyLoad() {
+    if (!amAdmin() || !calOn('money') || CALX.busy || Date.now() - CALX.at < 60_000) return;
+    CALX.busy = true;
+    Promise.all([api('GET', '/invoices').catch(() => []), api('GET', '/quotes').then((y) => y.quotes || []).catch(() => [])])
+      .then(([inv, quotes]) => { CALX.inv = Array.isArray(inv) ? inv : []; CALX.quotes = quotes; CALX.at = Date.now(); })
+      .finally(() => { CALX.busy = false; if (S.tab === 'day' && D.sub === 'schedule' && D.scroll) renderDay(); });
+  }
+  function calExtras(k) {
+    const out = [];
+    if (calOn('camps')) for (const c of S.campaigns || []) {
+      if (c.archived) continue;
+      const open = () => { closeTool(); setTab('camps'); openCampaign(c.id); };
+      if (c.start === k) out.push({ text: `🎯 ${c.name} starts`, open });
+      if (c.end === k && c.end !== c.start) out.push({ text: `🏁 ${c.name} ends`, open });
+    }
+    if (calOn('money') && amAdmin()) {
+      for (const x of CALX.inv) if (x.status !== 'draft' && x.status !== 'void' && x.balance > 0 && x.due === k) out.push({ text: `🧾 ${x.number} due · ${x.title} · ${money(x.balance)}`, open: () => finOpenJob(x.recordId) });
+      for (const q of CALX.quotes) if (q.status === 'pending' && q.validUntil === k) out.push({ text: `📝 Quote ${q.number || ''} expires · ${q.title}`.replace('  ', ' '), open: () => finOpenJob(q.recordId) });
+    }
+    return out;
+  }
+  function calLayersBar() {
+    const chip = (k, l, cls) => h('button', { type: 'button', class: 'cal-layer ' + cls + (calOn(k) ? ' on' : ''), 'data-layer': k, 'aria-pressed': String(calOn(k)),
+      onclick: () => { const v = { ...CAL_DEF, ...(store.get('calLayers', null) || {}) }; v[k] = !calOn(k); store.set('calLayers', v); renderDay(); } }, h('i', { 'aria-hidden': 'true' }), l);
+    return [...CAL_LAYERS.map(([k, l]) => chip(k, l, 'l-' + k)), ...myLayers().map((x) => chip('u:' + x.id, x.name, 'l-u c-' + x.color)),
+      h('button', { type: 'button', class: 'cal-layer cal-layer-add', title: 'Add or change your own layers', onclick: calLayersSheet }, myLayers().length ? '✎ Layers' : '+ Layer')];
+  }
+  // Your own layers: a name and a colour each, up to 12. One taken away leaves what was on it on My plans.
+  function calLayersSheet() {
+    const rows = myLayers().map((x) => ({ ...x }));
+    const list = h('div', { class: 'cl-rows' });
+    const draw = () => list.replaceChildren(...[...rows.map((x, i) => h('div', { class: 'cl-row' },
+      h('input', { name: 'layername', value: x.name, maxlength: 30, placeholder: 'Time off', 'aria-label': 'Layer name', oninput: (e) => (x.name = e.target.value) }),
+      h('div', { class: 'swatches' }, COLORS.map((c) => h('button', { type: 'button', class: `sw c-${c}${c === x.color ? ' on' : ''}`, 'aria-label': c, title: c, onclick: () => { x.color = c; draw(); } }))),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remove ' + (x.name || 'layer'), html: I.close, onclick: () => { rows.splice(i, 1); draw(); } }))),
+      rows.length < 12 ? h('button', { type: 'button', class: 'btn small cl-add', onclick: () => { rows.push({ id: rid8(), name: '', color: COLORS[rows.length % COLORS.length] }); draw(); setTimeout(() => list.querySelector('.cl-row:last-of-type input')?.focus(), 30); } }, '+ Add a layer') : null].filter(Boolean));
+    draw();
+    sheet('Your layers', [h('p', { class: 'hint' }, 'Your own things on the calendar, like Time off or Truck service. Put an entry on one when you make it; each has a switch to show or hide it.'), list], async () => {
+      const layers = rows.map((x) => ({ ...x, name: x.name.trim() })).filter((x) => x.name);
+      const y = await api('PUT', '/account/cal-layers', { layers });
+      S.me.calLayers = y.layers;
+      renderDay();
+    });
+  }
+  const dayMode = () => (D.sub === 'tasks' ? 'list' : crewOn() ? 'crew' : monthOn() ? 'month' : weekOn() ? 'week' : 'day');
   function setDayMode(v) {
-    if (v === 'list') return setSub('tasks');
+    if (v === 'list') return showTasks();
     if (v === 'team') return setSub('team');
     D.view = v;
     store.set('dayView', v);
@@ -3456,7 +3599,7 @@
     camps: { label: 'Campaigns', view: true, ok: () => memberMay('camps') },
     agents: { label: 'Agents', ok: () => toolOn('agents'), open: () => agOpen('team') },
     work: { label: 'Workspace', ok: () => workKeys().length > 0, open: () => openBarItem('day') },
-    day: { label: 'Tasks', view: true },
+    day: { label: 'Calendar', view: true },
     // Apps & Integrations (the owner, 2026-11-20): its own page, out of Settings.
     apps: { label: 'Apps & Integrations', view: true },
     sidekick: { label: 'Sidekick', ok: () => toolOn('sidekick'), open: () => { SK.open = null; openTool('sidekick'); } },
@@ -3490,13 +3633,14 @@
   const workOpen = () => {
     if (!$('#projects').classList.contains('hidden') && splitOpen !== 'projects') return 'projects';
     if (toolOpen) return WORK_TABS.find((k) => (BAR_ITEMS[k].on ? BAR_ITEMS[k].on() : toolOpen === k)) || null;
-    return S.tab === 'camps' || S.tab === 'day' ? S.tab : S.tab === 'column' ? 'tools' : null;
+    return S.tab === 'camps' || (S.tab === 'day' && !todoOn()) ? S.tab : S.tab === 'column' ? 'tools' : null;
   };
   const TAB_IC = {
     home: svg('<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>'),
     plus: svg('<path d="M12 5v14M5 12h14"/>'),
     more: svg('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>'),
     day: svg('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>'),
+    todo: svg('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12l2.5 2.5 4.5-5"/>'),
     column: svg('<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>'),
     whiteboard: svg('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M7 9h4M7 12h7M12 17l-3 4M12 17l3 4"/>'),
     chat: svg('<path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 3V6a1 1 0 0 1 1-1z"/>'),
@@ -3706,7 +3850,7 @@
       const k = b.dataset.tab;
       if (!k) continue;
       const it = BAR_ITEMS[k];
-      b.classList.toggle('on', k === 'tools' ? work === 'tools' || (!!splitOpen && !SPLIT_PAGES[splitOpen]) : k === 'work' ? !!work : WORK_TABS.includes(k) ? work === k : it && !it.view ? toolOpen === k : !jobs && !work && k === S.tab);
+      b.classList.toggle('on', k === 'tools' ? work === 'tools' || (!!splitOpen && !SPLIT_PAGES[splitOpen]) : k === 'work' ? !!work : WORK_TABS.includes(k) ? work === k : it && !it.view ? toolOpen === k : !jobs && !work && k === (todoOn() ? 'home' : S.tab));
     }
   }
   // Your pins: one job, project, campaign, feed, stack or doc each, after the tabs. Reorder, unpin or add one here.
@@ -3763,6 +3907,8 @@
     if (tab === 'chat' && splitOpen === 'chat') closeSplit();
     if (S.tab && tab !== S.tab && !NAVB.going) { NAVB.tabs.push(S.tab); if (NAVB.tabs.length > 30) NAVB.tabs.shift(); }
     if (tab === 'camps' && splitOpen === 'camps') closeSplit(); // Campaigns from the tabs: back from the split, as the page
+    // #day is Calendar, and Home's To-do (how 'todo'): Calendar from anywhere else is the calendar, not the list.
+    if (tab === 'day') { const sub = how === 'todo' ? 'tasks' : D.sub === 'tasks' ? 'schedule' : D.sub; if (sub !== D.sub) { D.sub = sub; store.set('daySub', sub); D.scrolledFor = null; } }
     S.tab = tab;
     markTabs();
     $('#home').classList.toggle('hidden', tab !== 'home');
@@ -3882,7 +4028,7 @@
     return [
       ['Workspace', WORK_TABS.filter((k) => k !== 'tools' && itemOk(k)).map(tab)],
       ['Tools', rows.map((k) => ({ go: 'tool:' + k, name: ROWS[k].name, ic: TAB_IC[k] || TAB_IC.tools }))],
-      ['More', [itemOk('agents') ? tab('agents') : null, toolOn('sidekick') ? { go: 'go:sidekick', name: 'Sidekick', ic: TAB_IC.sidekick } : null, tab('apps'),
+      ['More', [{ go: 'go:todo', name: 'To-do', ic: TAB_IC.todo }, itemOk('agents') ? tab('agents') : null, toolOn('sidekick') ? { go: 'go:sidekick', name: 'Sidekick', ic: TAB_IC.sidekick } : null, tab('apps'),
         { go: 'go:settings', name: 'Settings', ic: $('#gearBtn').innerHTML }, { go: 'go:help', name: 'Help', ic: HELP_IC }].filter(Boolean)],
       ['Pinned', pinsShown().map((x) => ({ go: 'pin:' + x.go, name: pinLabel(x) || PIN_KINDS[pinParts(x.go)[0]].name, emoji: PIN_KINDS[pinParts(x.go)[0]].icon }))],
     ];
@@ -3923,6 +4069,7 @@
     if (kind === 'tool') { const { ROWS } = toolRows(); if (toolOpen !== k) clearCovers(); return ROWS[k]?.run ? ROWS[k].run() : openTool(k); }
     if (kind === 'pin') return openPin(k);
     if (k === 'home') return goHome();
+    if (k === 'todo') { clearCovers(); return showTasks(); }
     if (k === 'more') return openMenuPage();
     if (k === 'new') return newSheet();
     if (k === 'settings') return openSettingsPage();
@@ -3932,7 +4079,9 @@
   function appOn(go) {
     const i = go.indexOf(':'), kind = go.slice(0, i), k = go.slice(i + 1);
     const covered = toolOpen || splitOpen || !$('#projects').classList.contains('hidden') || !$('#settings').classList.contains('hidden');
-    if (k === 'home') return S.tab === 'home' && !covered;
+    if (k === 'home') return (S.tab === 'home' || todoOn()) && !covered;
+    if (k === 'todo') return todoOn() && !covered;
+    if (kind === 'tab' && k === 'day' && todoOn()) return false;
     if (k === 'more') return S.tab === 'menu' && !covered;
     if (kind === 'tab' && k === 'jobs' && jobSolo() && !$('#projects').classList.contains('hidden')) return true; // a job opened from Jobs
     if (kind === 'tab') return k === 'projects' ? !$('#projects').classList.contains('hidden') && !jobSolo() : BAR_ITEMS[k]?.view || k === 'apps' ? S.tab === k && !covered : toolOpen === k;
@@ -3943,7 +4092,8 @@
   // More (the redesign, 2026-11-28): every place this person may open, as a list you can search, grouped by what people
   // do rather than by how Kloomie is built. Anything not named below lands in More tools; pins come last.
   const MORE_GROUPS = [
-    ['Run jobs', ['tab:jobs', 'tab:projects', 'tab:day', 'tool:map', 'tool:inventory', 'tab:automations']],
+    ['Your day', ['tab:day', 'go:todo']],
+    ['Run jobs', ['tab:jobs', 'tab:projects', 'tool:map', 'tool:inventory', 'tab:automations']],
     ['Sell', ['tab:contacts', 'tab:camps', 'tool:email']],
     ['Talk', ['tool:chat', 'tool:meetings', 'tool:whiteboard']],
     ['Files', ['tab:docs', 'tool:column', 'tool:templates', 'tool:vault']],
@@ -3996,8 +4146,8 @@
   // (Function declarations: the tab bar draws while the app starts, before Jobs' and Boards' state further down exists.)
   function hasJobLists() { return (S.projects || []).some((p) => (p.types || []).some((t) => !!t.trade || t.key === 'jobs')); }
   function jobSolo() { try { return !!PR.solo; } catch { return false; } }
-  const BAR_SHORT = { 'go:home': 'Home', 'go:new': 'New', 'go:more': 'More', 'tab:jobs': 'Jobs', 'tab:day': 'Tasks', 'tool:chat': 'Chat', 'tab:contacts': 'Contacts' };
-  const BAR_TIP = { 'go:new': 'New job, task, message or contact', 'go:more': 'Everything else, and Settings' };
+  const BAR_SHORT = { 'go:home': 'Home', 'go:new': 'New', 'go:more': 'More', 'tab:jobs': 'Jobs', 'tab:day': 'Calendar', 'tool:chat': 'Chat', 'tab:contacts': 'Contacts' };
+  const BAR_TIP = { 'go:new': 'New job, to-do, message or contact', 'go:more': 'Everything else, and Settings' };
   function renderAppDock() {
     const nav = $('#appDock');
     if (!nav) return;
@@ -4010,7 +4160,7 @@
   function newSheet() {
     const can = [
       itemOk('jobs') && hasJobLists() ? ['job', 'New job', TAB_IC.jobs, () => { if (toolOpen !== 'jobs') { clearCovers(); openBarItem('jobs'); } let n = 0; const go = () => (JB.flows || ++n > 40 ? jbNewJob() : setTimeout(go, 150)); jbLoad(); go(); }] : null,
-      ['task', 'New task', TAB_IC.day, () => newTaskSheet()],
+      ['task', 'New to-do', TAB_IC.todo, () => newTaskSheet()],
       memberMay('chat') ? ['message', 'Message', TAB_IC.chat, () => { clearCovers(); openChat(); setTimeout(() => $('.chat-pane textarea, .chat-pane input.composer, #chat textarea')?.focus(), 300); }] : null,
       itemOk('contacts') ? ['contact', 'New contact', TAB_IC.contacts, () => contactSheet(null)] : null,
     ].filter(Boolean);
@@ -4019,11 +4169,11 @@
   function newTaskSheet() {
     const text = h('input', { name: 'tasktext', placeholder: 'Call Sam at 3pm', maxlength: 500 });
     const due = h('input', { type: 'date', name: 'taskdue', value: todayKey() });
-    sheet('New task', [h('label', {}, 'What', text), h('label', {}, 'Due', due)], async () => {
+    sheet('New to-do', [h('label', {}, 'What', text), h('label', {}, 'Due', due)], async () => {
       if (!text.value.trim()) throw new Error('Say what the task is.');
       const t = parseTask(text.value.trim());
       upsertTask(await api('POST', '/tasks', { ...t, ...(due.value && !t.due ? { due: due.value } : {}) }));
-      toast('Task added');
+      toast('To-do added');
     }, 'Add');
     setTimeout(() => text.focus(), 50);
   }
@@ -4070,8 +4220,10 @@
     D.shelf = h('div', { class: 'sv-shelf hidden' });
     D.scroll.addEventListener('dragover', (ev) => { if (MO.drag?.preset) ev.preventDefault(); });
     D.scroll.addEventListener('drop', (ev) => dropPreset(ev));
+    D.top = h('div', { class: 'day-top' }, D.seg, D.svBtn);
+    D.layers = h('div', { class: 'cal-layers', role: 'group', 'aria-label': 'Show on the calendar' });
     root.append(
-      h('div', { class: 'day-top' }, D.seg, D.svBtn),
+      D.top,
       D.shelf,
       D.head = h('div', { class: 'day-head' },
         D.prevBtn = h('button', { class: 'icon-btn', 'aria-label': 'Previous day', html: I.left, onclick: () => goDay(dayStep(-1)) }),
@@ -4079,6 +4231,7 @@
         D.todayBtn,
         D.nextBtn = h('button', { class: 'icon-btn', 'aria-label': 'Next day', html: I.right, onclick: () => goDay(dayStep(1)) }),
       ),
+      D.layers,
       D.scroll,
       dayComposer()
     );
@@ -4175,9 +4328,14 @@
     renderShelf();
     // Team has its own page now (2026-11-20), from the workspace menu: a Tasks left on Team opens it there, once.
     if (D.sub === 'team') { D.sub = 'schedule'; store.set('daySub', 'schedule'); if (canTeam()) setTimeout(() => openTeam(), 0); }
-    for (const b of D.seg.children) b.classList.toggle('on', b.dataset.view === dayMode());
+    for (const b of D.seg.children) { b.classList.toggle('on', b.dataset.view === dayMode()); if (b.dataset.view === 'crew') b.classList.toggle('hidden', !crewOk()); }
+    // To-do (Home's sub-tab) has Home's Today | To-do where Calendar has its views, and no dates or layers.
+    D.top.replaceChildren(D.sub === 'tasks' ? homeSubs('todo') : D.seg, D.svBtn);
+    $('#day').classList.toggle('is-todo', D.sub === 'tasks');
     D.head.classList.toggle('hidden', D.sub === 'tasks');
-    D.input.placeholder = D.sub === 'tasks' ? 'Add a task…' : 'Add to your day… “Call Sam at 3pm”';
+    D.layers.classList.toggle('hidden', D.sub === 'tasks' || crewOn());
+    if (D.sub !== 'tasks' && !crewOn()) D.layers.replaceChildren(...calLayersBar());
+    D.input.placeholder = D.sub === 'tasks' ? 'Add a to-do…' : 'Add to your day… “Call Sam at 3pm”';
     if (D.sub === 'tasks') return renderTasks();
     const k = D.date;
     const isToday = k === todayKey();
@@ -4186,13 +4344,15 @@
     D.pick.value = k;
     D.todayBtn.classList.toggle('hidden', isToday);
     const week = weekOn();
-    const unit = monthOn() ? 'month' : week ? 'week' : 'day';
+    const unit = monthOn() ? 'month' : week || crewWeek() ? 'week' : 'day';
     D.prevBtn.ariaLabel = 'Previous ' + unit;
     D.nextBtn.ariaLabel = 'Next ' + unit;
+    if (crewOn()) return renderCrew(k);
+    calMoneyLoad();
     if (monthOn()) return renderMonth(k);
     if (week) return renderWeek(k);
 
-    const entries = entriesOn(k);
+    const entries = calEntriesOn(k);
     const anytime = entries.filter((e) => e.start == null).sort((a, b) => a.done - b.done || a.createdAt - b.createdAt);
     const blocks = entries.filter((e) => e.start != null && e.end != null).sort((a, b) => a.start - b.start || b.end - a.end);
     const pins = entries.filter((e) => e.start != null && e.end == null).sort((a, b) => a.start - b.start);
@@ -4204,13 +4364,15 @@
 
     // Tasks due this day (plus overdue ones, carried over to today) that aren't on the schedule yet.
     const onDay = new Set(entries.map((e) => e.taskId).filter(Boolean));
-    const due = S.tasks.filter((t) => !t.done && forMe(t) && !onDay.has(t.id) && (t.due === k || (isToday && isOverdue(t)))).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : byPrio(a, b)));
-    const bills = billsDueOn(k);
-    const tight = isToday ? budgetAlerts() : [];
+    const due = S.tasks.filter((t) => !t.done && forMe(t) && calTask(t) && !onDay.has(t.id) && (t.due === k || (isToday && isOverdue(t)))).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : byPrio(a, b)));
+    const bills = calBills(k);
+    const tight = isToday && calOn('money') ? budgetAlerts() : [];
+    const extras = calExtras(k);
     if (due.length || bills.length || tight.length) {
       const late = due.filter(isOverdue);
       parts.push(h('div', { class: 'anytime tasks' }, h('div', { class: 'any-h' }, 'Due', late.length ? moveToToday(late) : null), due.map(taskRow), bills.map(billDayRow), tight.map(budgetDayRow)));
     }
+    if (extras.length) parts.push(h('div', { class: 'anytime cal-extras' }, h('div', { class: 'any-h' }, 'Also on this day'), extras.map((x) => h('button', { type: 'button', class: 'any-row cal-x', onclick: x.open }, h('span', { class: 'p-text' }, x.text)))));
 
     if (anytime.length || (!entries.length && !due.length)) {
       const sec = h('div', { class: 'anytime' }, h('div', { class: 'any-h' }, 'Anytime'));
@@ -4293,11 +4455,47 @@
     } else D.scroll.scrollTop = keep;
   }
 
+  // ----- Crew: everyone's visits (the people × days week from Jobs, or the team's day on a phone) -----
+  function renderCrew(k) {
+    const host = h('div', { class: 'cal-crew' });
+    const redraw = () => { if (S.tab === 'day' && crewOn() && D.scroll) renderDay(); };
+    if (crewWeek()) D.title.replaceChildren(h('b', {}, 'Week of'), ' ', h('span', {}, dayName(jbSunday(k))));
+    if (!crewWide()) crewDay(k, host, redraw);
+    else if (crewWeek()) { JB.day = k; jbWeek(host, redraw); }
+    else teamVisits(k, host, redraw);
+    // At full size: the week (people × days) or the day hour by hour, as Jobs → Schedule had (this device remembers).
+    const seg = crewWide() ? h('div', { class: 'seg jb-sched-seg crew-seg', role: 'tablist' }, [['week', 'Week'], ['day', 'Day']].map(([v, l]) =>
+      h('button', { 'data-sched': v, class: (crewWeek() ? 'week' : 'day') === v ? 'on' : null, onclick: () => { JB.sched = v; store.set('jbSched', v); renderDay(); } }, l))) : null;
+    D.scroll.replaceChildren(...[seg, host].filter(Boolean));
+  }
+  // A phone: each person's visits that day, one person under another (an hour grid doesn't fit), then who's free and
+  // the jobs still to schedule. Tapping a visit or a job opens the job.
+  function crewDay(k, host, redraw) {
+    if (!TS.data || TS.date !== k || TS.data.date !== k) {
+      TS.date = k;
+      if (!TS.loading) TS.loading = api('GET', '/schedule?date=' + k).then((x) => { TS.data = x; }).catch((e) => toast(e.message)).finally(() => { TS.loading = null; redraw(); });
+      return host.replaceChildren(h('p', { class: 'day-hint' }, 'Loading the team’s day…'));
+    }
+    const { visits = [], waiting = [], members = [] } = TS.data;
+    const when = (v) => (v.start != null ? fmtTime(v.start) + (v.end != null ? ' – ' + fmtTime(v.end) : '') : 'Anytime');
+    const busy = members.filter((m) => visits.some((v) => v.memberIds.includes(m.id)));
+    const free = members.filter((m) => !busy.includes(m));
+    host.replaceChildren(...[
+      ...busy.map((m) => { const mine = visits.filter((v) => v.memberIds.includes(m.id)).sort((a, b) => (a.start ?? -1) - (b.start ?? -1));
+        return h('section', { class: 'anytime crew-person' }, h('div', { class: 'any-h crew-h' }, avatar(m.id), h('b', {}, m.name), h('small', {}, plural(mine.length, 'visit'))),
+          mine.map((v) => h('button', { type: 'button', class: 'crew-visit' + (v.done ? ' done' : ''), onclick: () => openJob(v.projectId, v.recordId, v.id) },
+            h('span', { class: 'crew-t' }, when(v)), h('span', { class: 'crew-l' }, h('b', {}, v.label), h('small', {}, v.kind))))); }),
+      busy.length ? null : h('p', { class: 'day-hint' }, 'No visits booked for anyone this day.'),
+      free.length ? h('p', { class: 'day-hint crew-free' }, 'Free: ' + free.map((m) => m.name).join(', ')) : null,
+      h('section', { class: 'anytime tasks ts-waiting' }, h('div', { class: 'any-h' }, `Jobs to schedule · ${waiting.length}`),
+        waiting.length ? waiting.map((w) => h('button', { type: 'button', class: 'crew-visit', onclick: () => openJob(w.projectId, w.recordId) }, h('span', { class: 'crew-t' }, w.icon || '🧰'), h('span', { class: 'crew-l' }, h('b', {}, w.label), w.stage ? h('small', {}, w.stage) : null)))
+          : h('p', { class: 'day-hint' }, 'Every open job has a visit booked.'))].filter(Boolean));
+  }
   // ----- the month: whole weeks, Sunday first, each day with what's on it -----
   const monthOn = () => D.view === 'month' && D.sub === 'schedule';
   // The arrows: a day, a week or a month (the same day of the month, or its last day).
   function dayStep(dir) {
-    if (weekOn()) return addDays(D.date, 7 * dir);
+    if (weekOn() || crewWeek()) return addDays(D.date, 7 * dir);
     if (!monthOn()) return addDays(D.date, dir);
     const d = keyDate(D.date);
     const to = new Date(d.getFullYear(), d.getMonth() + dir, 1);
@@ -4335,12 +4533,13 @@
       return b;
     };
     const cells = days.map((d) => {
-      const entries = entriesOn(d).sort((a, b) => (a.start ?? 9999) - (b.start ?? 9999) || a.createdAt - b.createdAt);
-      const due = S.tasks.filter((t) => !t.done && forMe(t) && t.due === d && !entries.some((e) => e.taskId === t.id));
+      const entries = calEntriesOn(d).sort((a, b) => (a.start ?? 9999) - (b.start ?? 9999) || a.createdAt - b.createdAt);
+      const due = S.tasks.filter((t) => !t.done && forMe(t) && calTask(t) && t.due === d && !entries.some((e) => e.taskId === t.id));
       const list = [
         ...entries.map((e) => ({ text: e.text, start: e.start, done: e.done, color: e.start != null && e.end != null ? e.color || 'violet' : null, open: () => openSheet(e), move: !e.repeat && !e.visitId ? { entry: e, from: d } : null })),
         ...due.map((t) => ({ text: t.text, task: true, open: () => openSheet({ text: t.text, taskId: t.id, date: d }), move: { task: t, from: d } })),
-        ...billsDueOn(d).map((b) => ({ text: '💵 ' + b.name, open: () => openTool('bills') })),
+        ...calBills(d).map((b) => ({ text: '💵 ' + b.name, open: () => openTool('bills') })),
+        ...calExtras(d),
       ];
       const kd = keyDate(d);
       const cell = h('div', { class: 'mo-cell' + (d === today ? ' today' : '') + (d < first || d > last ? ' out' : '') + (kd.getDay() === 0 || kd.getDay() === 6 ? ' wkend' : ''), 'data-date': d },
@@ -4544,7 +4743,7 @@
       h('span', {}, `${fmt(first, { month: 'short', day: 'numeric' })} – ${fmt(last, keyDate(first).getMonth() === keyDate(last).getMonth() ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}`));
     D.todayBtn.classList.toggle('hidden', days.includes(today));
     const per = days.map((d) => {
-      const entries = entriesOn(d);
+      const entries = calEntriesOn(d);
       return { d, entries, blocks: entries.filter((e) => e.start != null && e.end != null).sort((a, b) => a.start - b.start || b.end - a.end), pins: entries.filter((e) => e.start != null && e.end == null).sort((a, b) => a.start - b.start), any: entries.filter((e) => e.start == null) };
     });
     const timed = per.flatMap((p) => [...p.blocks, ...p.pins]);
@@ -4553,9 +4752,9 @@
     const keep = D.scroll.scrollTop;
     // Each day's name (opens that day) and what's not on the clock: due tasks, bills, anytime notes.
     const head = h('div', { class: 'wk-head' }, h('div', { class: 'wk-gut' }), per.map((p) => {
-      const due = S.tasks.filter((t) => !t.done && forMe(t) && (t.due === p.d || (p.d === today && isOverdue(t))) && !p.entries.some((e) => e.taskId === t.id));
-      const bills = billsDueOn(p.d);
-      const extra = [...p.any.map((e) => ({ text: e.text, done: e.done, open: () => openSheet(e) })), ...due.map((t) => ({ text: t.text, task: true, open: () => openSheet({ text: t.text, taskId: t.id, date: p.d }) })), ...bills.map((b) => ({ text: '💵 ' + b.name, open: () => openTool('bills') }))];
+      const due = S.tasks.filter((t) => !t.done && forMe(t) && calTask(t) && (t.due === p.d || (p.d === today && isOverdue(t))) && !p.entries.some((e) => e.taskId === t.id));
+      const bills = calBills(p.d);
+      const extra = [...p.any.map((e) => ({ text: e.text, done: e.done, open: () => openSheet(e) })), ...due.map((t) => ({ text: t.text, task: true, open: () => openSheet({ text: t.text, taskId: t.id, date: p.d }) })), ...bills.map((b) => ({ text: '💵 ' + b.name, open: () => openTool('bills') })), ...calExtras(p.d)];
       return h('div', { class: 'wk-day' },
         h('button', { class: 'wk-dh' + (p.d === today ? ' today' : ''), 'data-date': p.d, title: 'Open ' + dayName(p.d), onclick: () => { D.view = 'day'; store.set('dayView', 'day'); goDay(p.d); } },
           h('small', {}, fmt(p.d, { weekday: 'short' })), h('b', {}, fmt(p.d, { day: 'numeric' }))),
@@ -5583,10 +5782,13 @@
       });
     }
     const clearTime = h('button', { type: 'button', class: 'link', onclick: () => { start.value = ''; end.value = ''; } }, 'Clear time');
+    // Which of your own layers it's on (none: My plans). Visits and calendar events keep theirs.
+    const layerSel = myLayers().length && !entry.visitId && !entry.cal ? h('select', { name: 'layer' }, h('option', { value: '' }, 'My plans'), myLayers().map((x) => h('option', { value: x.id }, x.name))) : null;
+    if (layerSel) layerSel.value = myLayers().some((x) => x.id === entry.layer) ? entry.layer : '';
 
     const save = async () => {
       err.textContent = '';
-      const body = { text: text.value.trim(), date: date.value, start: fromHM(start.value), end: start.value ? fromHM(end.value) : null, color, taskId: taskSel ? taskSel.value || null : entry.taskId || null, repeat: repeat.value || null };
+      const body = { text: text.value.trim(), date: date.value, start: fromHM(start.value), end: start.value ? fromHM(end.value) : null, color, taskId: taskSel ? taskSel.value || null : entry.taskId || null, repeat: repeat.value || null, ...(layerSel ? { layer: layerSel.value || null } : {}) };
       if (!body.text) return void (err.textContent = 'Write something first.');
       if (!body.date) return void (err.textContent = 'Pick a day.');
       if (body.end != null && body.end <= body.start) return void (err.textContent = 'End time must be after the start.');
@@ -5641,6 +5843,7 @@
       h('div', { class: 'row2' }, h('label', {}, entry.repeat ? 'Starts' : 'Day', date), h('label', {}, 'Repeat', repeat)),
       h('div', { class: 'row2' }, h('label', {}, 'Time', start), h('label', {}, 'Until (optional)', end)),
       h('div', { class: 'sheet-tip' }, h('span', {}, 'No time = anytime note. Add an end time to block out time.'), clearTime),
+      layerSel ? h('label', {}, 'Layer', layerSel) : null,
       h('label', {}, 'Color', sw),
       err,
       btns
@@ -7269,7 +7472,7 @@
       renderHome();
     });
   }
-  const WIDGET_NAMES = { next: 'Next job', biz: 'Today’s business', clock: 'Time clock', start: 'Get started', notes: 'For you', needs: 'Needs you', today: 'Today', steps: 'Your steps', camps: 'Your campaigns', came: 'What came in', code: 'Code', news: 'News', bills: 'Bills this week' };
+  const WIDGET_NAMES = { todo: 'To-do', next: 'Next job', biz: 'Today’s business', clock: 'Time clock', start: 'Get started', notes: 'For you', needs: 'Needs you', today: 'Today', steps: 'Your steps', camps: 'Your campaigns', came: 'What came in', code: 'Code', news: 'News', bills: 'Bills this week' };
   function homeData() {
     const me = S.me?.memberId;
     const today = todayKey();
@@ -7398,6 +7601,14 @@
         h('span', { class: 'biz-when' }, x.start != null ? fmtTime(x.start) : 'Today'), h('span', {}, x.job), h('small', {}, x.who.join(', '))))) : null);
   }
   // Next job (the redesign, step 3): your next visit today, first on Home, with the job and its chat a tap away.
+  // To-do on Today: your open to-dos (not campaign or job steps), what's late or due first; the list is Home → To-do.
+  function todoCard(card, row) {
+    const today = todayKey();
+    const xs = S.tasks.filter((t) => !t.done && forMe(t) && taskLayer(t) === 'todo').sort((a, b) => (a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : a.createdAt - b.createdAt);
+    return card('todo', 'To-do', xs.length, ['All to-dos', showTasks],
+      xs.length ? h('div', {}, xs.slice(0, 5).map((t) => row(t.due && t.due < today ? '!' : '✓', t.due && t.due < today ? 'late' : 'todo-r', t.text, t.due ? dueLabel(t.due) : '', () => taskWindow(t))))
+        : h('p', { class: 'day-hint' }, 'Nothing to do. Add one with +, or in To-do.'));
+  }
   function nextJobCard(card, d) {
     const v = d.next.find((e) => e.visitId && e.recordId && e.projectId);
     if (!v) return null;
@@ -7420,7 +7631,8 @@
       h('div', { class: 'hc-h' }, h('b', {}, title), n ? h('span', { class: 'hc-n' }, String(n)) : null, action ? h('button', { class: 'linkish hc-go', onclick: action[1] }, action[0]) : null), ...body);
     const row = (ic, cls, title, sub, run) => h('button', { class: 'need-row ' + cls, onclick: run }, h('span', { class: 'need-ic' }, ic), h('span', { class: 'need-text' }, h('b', {}, title), sub ? h('small', {}, sub) : null));
     const ICON = { sign: '✓', stuck: '⏳', role: '👤', late: '!', nobody: '?', checkin: '🩺', auto: '⚙', approve: '✋', review: '🎯', learned: '✎', agent: '👥' };
-    const steps = [...d.up, ...d.late, ...d.dueToday].slice(0, 8);
+    // Your steps: campaign and job steps; your own to-dos have the To-do card.
+    const steps = [...d.up, ...d.late, ...d.dueToday].filter((t) => taskLayer(t) === 'work').slice(0, 8);
     const notes = (S.notices || []).filter((n) => !n.kind); // from automations; the rest live in the bell
     const clearNote = (n) => { const gone = n ? [n] : notes; S.notices = (S.notices || []).filter((y) => !gone.includes(y)); renderHome(); drawBell(); for (const x of gone) api('DELETE', '/notices/' + x.id).catch(() => {}); };
     const needsN = d.needs.length + (d.late.length ? 1 : 0);
@@ -7433,6 +7645,7 @@
       ...d.sends.slice(0, 3).map((x) => row('✉', 'chat', `“${shortText(x.subject, 50)}”`, x.status === 'sending' ? `going out · ${x.sent} of ${x.total} sent` : `sent to ${x.sent} · ${ago(x.doneAt)}`, () => openTool('email'))),
     ].filter(Boolean);
     return h('div', { class: 'home' },
+      homeSubs('today'),
       h('div', { class: 'home-top' },
         h('div', { class: 'home-hello' }, h('img', { class: 'home-mascot', src: '/mascot.webp', alt: '' }),
           h('div', {}, h('h1', {}, `${hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'}, ${first}`),
@@ -7454,11 +7667,12 @@
           needsN ? h('div', {}, d.late.length ? row('!', 'late', `${plural(d.late.length, 'of your tasks')} overdue`, d.late.slice(0, 3).map((t) => shortText(t.text, 30)).join(' · '), () => (d.late.length === 1 && d.late[0].goalId ? showStep(d.late[0]) : showTasks())) : null,
             d.needs.slice(0, 12).map((n) => row(ICON[n.kind], n.kind, n.text, n.sub, n.run)))
             : h('p', { class: 'day-hint' }, 'Nothing needs you right now: no sign-offs waiting, nothing stuck or overdue.')),
-        card('today', 'Today', d.next.length, ['Open Day', () => homeOpenDay(d.today)],
+        card('today', 'Today', d.next.length, ['Calendar', () => homeOpenDay(d.today)],
           d.sched.length ? h('div', { class: 'home-sched' }, d.sched.slice(0, 8).map((e) => h('button', { class: 'hs-row' + (e.done ? ' done' : '') + (d.next.includes(e) ? '' : ' past'), onclick: () => homeOpenDay(d.today) },
             h('span', { class: 'hs-t' }, e.start != null ? fmtTime(e.start) : 'Anytime'), h('span', {}, e.text))))
             : h('p', { class: 'day-hint' }, 'Nothing on your schedule today.')),
-        card('steps', 'Your steps', steps.length, ['All tasks', showTasks],
+        todoCard(card, row),
+        card('steps', 'Your steps', steps.length, ['All steps', showTasks],
           steps.length ? h('div', { class: 'home-steps' }, steps.map((t) => taskRow(t, {}))) : h('p', { class: 'day-hint' }, 'No steps due or waiting on you.')),
         d.camps.length ? card('camps', 'Your campaigns', d.camps.length, ['Overview', () => { K.overview = true; store.set('campsOverview', true); setTab('camps'); openCampaign(null); }],
           h('div', {}, d.camps.slice(0, 6).map(({ c, hl, forMe }) => h('button', { class: 'home-camp c-' + c.color, onclick: () => openCampaign(c.id) },
@@ -18164,7 +18378,7 @@
     // Work: visits, the campaigns and tasks, the field forms (checklist, measurements, readings, signature, permit),
     // and the equipment on it.
     const work = () => [
-      job && clockLoad() ? h('div', { class: 'btns pj-clock' }, clockBtn(r.id, null, 'btn small')) : null,
+      job ? h('div', { class: 'btns pj-clock' }, clockLoad() ? clockBtn(r.id, null, 'btn small') : null, h('button', { class: 'btn small pj-payhere', 'data-act': 'payhere', onclick: () => payHere(r) }, '💳 Let the customer pay')) : null,
       custFields.length ? prVisits(p, t, r) : null,
       prActivity(p, t, r, 'work'),
       !camps.length && !jobTasks.length ? h('p', { class: 'day-hint' }, 'No campaign or tasks yet. Start one with + Campaign on the Overview, and its steps show here.') : null,
@@ -18807,8 +19021,10 @@
 
   // ----- line items, and quotes sent to customers -----
   // The same sums as the server (projects.js itemsTotals), in cents.
+  // As the server counts them: an optional line (an add-on) counts once the customer takes it.
   function itemsTotals(v) {
-    const rows = v?.rows || [];
+    const all = v?.rows || [];
+    const rows = all.filter((r) => !r.optional || r.on);
     const line = (r) => Math.round((r.qty || 0) * (r.price || 0));
     const subtotal = rows.reduce((n, r) => n + line(r), 0);
     const discount = !v?.discount ? 0 : v.discount.type === 'percent' ? Math.round((subtotal * v.discount.value) / 100) : Math.min(subtotal, v.discount.value);
@@ -18817,7 +19033,8 @@
     const tax = Math.round(taxable * share * ((v?.taxRate || 0) / 100));
     const costed = rows.some((r) => r.cost != null);
     const cost = rows.reduce((n, r) => n + Math.round((r.qty || 0) * (r.cost || 0)), 0);
-    return { subtotal, discount, tax, total: subtotal - discount + tax, ...(costed ? { cost, margin: subtotal - discount - cost, marginPct: subtotal - discount ? Math.round(((subtotal - discount - cost) / (subtotal - discount)) * 1000) / 10 : 0 } : {}) };
+    const options = all.filter((r) => r.optional && !r.on).reduce((n, r) => n + line(r), 0);
+    return { subtotal, discount, tax, total: subtotal - discount + tax, ...(options ? { options } : {}), ...(costed ? { cost, margin: subtotal - discount - cost, marginPct: subtotal - discount ? Math.round(((subtotal - discount - cost) / (subtotal - discount)) * 1000) / 10 : 0 } : {}) };
   }
   // Line items always show cents, like an invoice.
   const money2 = (c) => (c / 100).toLocaleString(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2 });
@@ -18853,8 +19070,10 @@
     // Anything about to read the lines (a quote from a bid, a job, sending, a PDF) saves them first.
     (PR.flush ||= new Map()).set(r.id, async () => { if (timer) { clearTimeout(timer); timer = null; saving = write(); } await saving; });
     const write = async () => {
-        const body = { rows: v.rows.map((x) => ({ id: x.id, desc: x.desc, qty: x.qty, unit: x.unit, price_cents: x.price || 0, ...(x.cost != null ? { cost_cents: x.cost } : {}), ...(x.taxable === false ? { taxable: false } : {}), ...(x.from ? { from: x.from } : {}) })),
-          taxRate: v.taxRate || 0, discount: v.discount ? { type: v.discount.type, value: v.discount.value, cents: v.discount.type === 'amount' } : null };
+        const body = { rows: v.rows.map((x) => ({ id: x.id, desc: x.desc, qty: x.qty, unit: x.unit, price_cents: x.price || 0, ...(x.cost != null ? { cost_cents: x.cost } : {}), ...(x.taxable === false ? { taxable: false } : {}), ...(x.optional ? { optional: true } : {}), ...(x.from ? { from: x.from } : {}) })),
+          taxRate: v.taxRate || 0, discount: v.discount ? { type: v.discount.type, value: v.discount.value, cents: v.discount.type === 'amount' } : null,
+          ...(v.photos ? { photos: true } : {}),
+          ...(v.deposit ? { deposit: v.deposit.none ? { none: true } : { type: v.deposit.type, value: v.deposit.value, cents: v.deposit.type === 'amount' } } : {}) };
         // Saved without redrawing, so typing isn't interrupted.
         const y = await prCall('PATCH', '/records/' + r.id, { values: { [f.id]: body } });
         if (y) { prUpsertRecord(y); r.values = y.values; }
@@ -18915,6 +19134,7 @@
         showCost ? h('td', {}, inp(dollars(x.cost), 'cost', (s) => { const c = toCents(s); if (c == null) delete x.cost; else x.cost = c; }, '—')) : null,
         amount(x),
         h('td', {}, h('button', { class: 'pj-it-x', title: x.taxable === false ? 'Not taxed · click to tax it' : 'Taxed · click to not tax it', onclick: () => { if (x.taxable === false) delete x.taxable; else x.taxable = false; draw(); save(); } }, x.taxable === false ? 'no tax' : ''),
+          h('button', { class: 'pj-it-x pj-it-opt' + (x.optional ? ' on' : ''), title: x.optional ? 'An add-on the customer can take · click to make it part of the quote' : 'Part of the quote · click to make it an add-on the customer can take', 'aria-pressed': String(!!x.optional), onclick: () => { if (x.optional) delete x.optional; else x.optional = true; draw(); save(); } }, x.optional ? (x.on ? '✓ add-on' : 'add-on') : '+opt'),
           h('button', { class: 'pj-it-x', 'aria-label': 'Remove line', onclick: () => { v.rows.splice(i, 1); draw(); save(); } }, '×'))));
       const tbody = h('tbody', {}, rows);
       const amtCell = (i) => { const tr = tbody.children[i]; tr?.querySelector('.pj-it-amt')?.replaceWith(amount(v.rows[i])); };
@@ -18930,6 +19150,20 @@
       };
       disc.addEventListener('input', setDisc);
       discType.addEventListener('change', setDisc);
+      // This quote's deposit (the team's in Settings → Quotes & invoices, unless changed here).
+      const depSel = h('select', { class: 'pj-it-sel pj-dep-sel', 'aria-label': 'Deposit' }, [['team', 'The team’s'], ['none', 'None'], ['percent', '%'], ['amount', '$']].map(([k, l]) => h('option', { value: k }, l)));
+      depSel.value = !v.deposit ? 'team' : v.deposit.none ? 'none' : v.deposit.type;
+      const depIn = h('input', { class: 'pj-it-in small pj-dep-in', value: v.deposit && !v.deposit.none ? (v.deposit.type === 'percent' ? v.deposit.value : dollars(v.deposit.value)) : '', placeholder: '0', 'aria-label': 'Deposit amount' });
+      const setDep = () => {
+        const n = Number(String(depIn.value).replace(/[$,%\s]/g, ''));
+        v.deposit = depSel.value === 'team' ? null : depSel.value === 'none' ? { none: true } : Number.isFinite(n) && n > 0 ? (depSel.value === 'percent' ? { type: 'percent', value: Math.min(100, n) } : { type: 'amount', value: Math.round(n * 100) }) : null;
+        depIn.disabled = ['team', 'none'].includes(depSel.value);
+        foot();
+        save();
+      };
+      depSel.addEventListener('change', setDep);
+      depIn.addEventListener('input', setDep);
+      depIn.disabled = ['team', 'none'].includes(depSel.value);
       const tax = h('input', { class: 'pj-it-in small', value: v.taxRate || '', placeholder: '0' });
       tax.addEventListener('input', () => { const n = Number(tax.value); v.taxRate = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0; foot(); save(); });
       const foot = () => {
@@ -18939,13 +19173,16 @@
           h('div', {}, h('span', {}, 'Discount ', discType, disc), h('span', { class: 'pj-num' }, s2.discount ? '−' + money2(s2.discount) : '')),
           h('div', {}, h('span', {}, 'Tax % ', tax), h('span', { class: 'pj-num' }, s2.tax ? money2(s2.tax) : '')),
           h('div', { class: 'pj-it-total' }, h('span', {}, 'Total'), h('b', { class: 'pj-num' }, money2(s2.total))),
+          h('div', { class: 'pj-it-dep' }, h('span', {}, 'Deposit on accepting ', depSel, depIn), h('span', { class: 'pj-num' }, v.deposit && !v.deposit.none ? (v.deposit.type === 'percent' ? money2(Math.round((s2.total * v.deposit.value) / 100)) : money2(Math.min(s2.total, v.deposit.value))) : '')),
+          s2.options ? h('div', { class: 'pj-it-opts' }, h('span', {}, 'Add-ons the customer can take'), h('span', { class: 'pj-num' }, '+ ' + money2(s2.options))) : '',
           s2.cost != null ? h('div', { class: 'pj-it-margin' + (s2.margin < 0 ? ' neg' : '') }, h('span', {}, `Our cost ${money2(s2.cost)}`), h('b', { class: 'pj-num' }, `Margin ${money2(s2.margin)} · ${s2.marginPct}%`)) : '');
       };
       // The inputs in the footer are made once; foot() only redraws numbers around them.
       foot();
-      const keep = [disc, discType, tax];
+      const keep = [disc, discType, tax, depSel, depIn];
       box.replaceChildren(
         h('div', { class: 'pj-it-h' }, h('b', {}, f.name), h('span', { style: 'flex:1' }),
+          t.fields.some((x) => x.type === 'files') ? h('label', { class: 'pick small', title: 'The customer’s quote shows this job’s photos' }, h('input', { type: 'checkbox', class: 'pj-photos-on', checked: !!v.photos, onchange: (e) => { if (e.target.checked) v.photos = true; else delete v.photos; save(); } }), 'Photos on the quote') : null,
           h('label', { class: 'pick small' }, h('input', { type: 'checkbox', checked: showCost, onchange: (e) => { showCost = e.target.checked; draw(); } }), 'Our cost')),
         h('div', { class: 'pj-it-wrap' }, h('table', { class: 'pj-it' },
           h('thead', {}, h('tr', {}, h('th', {}, 'Description'), h('th', {}, 'Qty'), h('th', {}, 'Unit'), h('th', {}, 'Price'), showCost ? h('th', {}, 'Cost') : null, h('th', { class: 'pj-num' }, 'Amount'), h('th', {}))),
@@ -19449,6 +19686,22 @@
     PR.records.set(p.id, []);
     return p;
   }
+  // Paying on site (the team audit): the job's unpaid sent invoice as a QR code for the customer to scan, or a link to
+  // text them; no amounts for the crew (the customer's page has them).
+  async function payHere(r) {
+    let y;
+    try { y = await api('GET', `/records/${r.id}/payhere`); } catch (e) { return toast(e.message); }
+    if (!y.invoices.length) return toast('Nothing to pay yet: the office sends the invoice, then it shows here.');
+    const x = y.invoices[0];
+    sheet(`Pay ${x.number || 'the invoice'}`, [
+      h('p', { class: 'day-hint' }, 'The customer scans this with their phone’s camera, or opens the link, to see the invoice and pay it.'),
+      h('div', { class: 'payhere-qr' }, h('img', { src: x.qr, alt: 'QR code to pay ' + (x.number || 'the invoice'), width: 220, height: 220 })),
+      h('div', { class: 'btns' },
+        h('a', { class: 'btn', href: 'sms:?&body=' + encodeURIComponent('Here’s your invoice: ' + x.url) }, '💬 Text the link'),
+        h('button', { class: 'btn', onclick: () => { copyText(x.url); toast('Link copied'); } }, 'Copy link')),
+      y.invoices.length > 1 ? h('p', { class: 'day-hint' }, `${y.invoices.length - 1} more unpaid on this job: the office has them in Invoices.`) : null,
+    ]);
+  }
   // Deleted records go to a 30-day trash, with undo (the team audit, 2026-11-28: a $7,400 job was deleted for good).
   async function recordRestore(id) {
     try {
@@ -19706,8 +19959,8 @@
     const admin = amAdmin();
     if (JB.edit && admin) return jbBuilder();
     const list = jbTabs();
-    const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
-    const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
+    const tab = JB.tab !== 'schedule' && list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
+    const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { if (k === 'schedule') return jbToCrew(); JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
     // Quotes and Invoices are Finance's lists, here too (PHASE2.md §5); Items is the business's price list.
     const body = tab === 'overview' ? jbOverview() : tab === 'clients' ? jbClientsTab() : tab === 'schedule' ? jbScheduleTab() : tab === 'flows' ? jbFlowsList() : tab === 'quotes' ? finQuotesTab() : tab === 'invoices' ? finInvoicesTab() : tab === 'items' ? jbItemsTab() : jbJobsList();
     return [tabs, ...body].filter(Boolean);
@@ -19800,15 +20053,17 @@
     if (JB.sched === 'week') jbWeek(host); else teamVisits(JB.day, host, () => { if (toolOpen === 'jobs' && JB.tab === 'schedule') renderTool(); });
     return [nav, host];
   }
+  // Jobs → Schedule is Calendar's Crew now (the owner, 2026-11-28: the schedule part of Jobs "should merge into the calendar tab").
+  function jbToCrew() { D.view = 'crew'; store.set('dayView', 'crew'); D.scrolledFor = null; openBarItem('day'); }
   const jbSunday = (k) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d.toISOString().slice(0, 10); };
-  function jbWeek(host) {
+  function jbWeek(host, redraw = jbRender) {
     const week = jbSunday(JB.day);
     if (!JB.wk || JB.wk.week !== week) {
-      if (!JB.wkBusy) { JB.wkBusy = true; api('GET', '/schedule?week=' + week).then((y) => { JB.wk = y; }).catch((e) => toast(e.message)).finally(() => { JB.wkBusy = false; jbRender(); }); }
+      if (!JB.wkBusy) { JB.wkBusy = true; api('GET', '/schedule?week=' + week).then((y) => { JB.wk = y; }).catch((e) => toast(e.message)).finally(() => { JB.wkBusy = false; redraw(); }); }
       return host.replaceChildren(h('p', { class: 'day-hint' }, 'Loading the week…'));
     }
     // Jobs waiting for a visit, to drag onto a person and day (the same list as the day view).
-    if (!TS.data || TS.date !== todayKey()) { TS.date = todayKey(); TS.data = null; api('GET', '/schedule?date=' + todayKey()).then((x) => { TS.data = x; jbRender(); }).catch(() => {}); }
+    if (!TS.data || TS.date !== todayKey()) { TS.date = todayKey(); TS.data = null; api('GET', '/schedule?date=' + todayKey()).then((x) => { TS.data = x; redraw(); }).catch(() => {}); }
     const book = (memberId, day, item) => {
       const p = projById(item.projectId);
       if (!p) return;
@@ -28470,10 +28725,18 @@
         const prices = h('input', { type: 'checkbox', checked: d.showPrices !== false, 'data-doc': 'showPrices' });
         const contact = h('input', { type: 'checkbox', checked: !!d.showClientContact, 'data-doc': 'showClientContact' });
         const accept = h('select', { 'data-doc': 'accept' }, [['type', 'Type their name'], ['draw', 'Draw a signature']].map(([k, l]) => h('option', { value: k, selected: d.accept === k }, l)));
+        // The deposit on accepting a quote, and what happens then (the owner, 2026-11-29: the admins decide).
+        const depType = h('select', { 'data-doc': 'depositType' }, [['none', 'No deposit'], ['percent', 'A percent of the quote'], ['amount', 'An amount']].map(([k, l]) => h('option', { value: k, selected: (d.deposit?.type || 'none') === k }, l)));
+        const depVal = h('input', { type: 'text', inputmode: 'decimal', 'data-doc': 'depositValue', value: d.deposit ? (d.deposit.type === 'percent' ? d.deposit.value : (d.deposit.value / 100).toFixed(d.deposit.value % 100 ? 2 : 0)) : '', placeholder: '30' });
+        const depAfter = h('select', { 'data-doc': 'depositAfter' }, [['invoice', 'They get a deposit invoice, to pay from its link'], ['pay', 'They go straight to paying it']].map(([k, l]) => h('option', { value: k, selected: (d.depositAfter || 'invoice') === k }, l)));
+        const depShow = () => { depVal.disabled = depAfter.disabled = depType.value === 'none'; depVal.placeholder = depType.value === 'amount' ? '500' : '30'; };
+        depType.addEventListener('change', depShow);
+        depShow();
         const save = h('button', { class: 'btn primary-btn' }, 'Save');
         save.addEventListener('click', async () => {
           try {
-            await api('PATCH', '/docs-settings', { business: Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.value.trim()])), validDays: Number(valid.value || 0), terms: terms.value, footer: footer.value, showPrices: prices.checked, showClientContact: contact.checked, accept: accept.value });
+            const deposit = depType.value === 'none' ? null : { type: depType.value, value: depVal.value };
+            await api('PATCH', '/docs-settings', { business: Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.value.trim()])), validDays: Number(valid.value || 0), terms: terms.value, footer: footer.value, showPrices: prices.checked, showClientContact: contact.checked, accept: accept.value, deposit, depositAfter: depAfter.value });
             toast('Saved');
           } catch (e) { toast(e.message); }
         });
@@ -28503,6 +28766,10 @@
           h('label', { class: 'pick' }, prices, 'Show each line’s price (the total always shows)'),
           h('label', { class: 'pick' }, contact, 'Show the client’s email and phone on quotes'),
           h('label', {}, 'Customers accept by', accept),
+          h('h4', {}, 'Deposit'),
+          h('div', { class: 'row2' }, h('label', {}, 'On accepting a quote', depType), h('label', {}, 'How much (% or $)', depVal)),
+          h('label', {}, 'Then', depAfter),
+          h('p', { class: 'day-hint' }, 'Each quote can change it or turn it off (its price lines). The job’s final invoice takes off what was paid.'),
           h('div', { class: 'btns' }, save),
           h('h4', {}, 'Prepared by (your signature)'), sigBox);
       }).catch((e) => sec.replaceChildren(h('h3', {}, 'Quotes & invoices'), h('p', { class: 'warn' }, e.message)));

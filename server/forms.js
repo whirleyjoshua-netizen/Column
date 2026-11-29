@@ -10,9 +10,16 @@
 //
 // Answers are copied onto the message with their labels when sent, so changing or deleting the form later never
 // changes what was sent.
-const FORMS_MAX = 50, FIELDS_MAX = 30, OPTIONS_MAX = 30, SENDS_A_MINUTE = 60;
-export const FIELD_TYPES = ['text', 'long', 'number', 'date', 'yesno', 'choice', 'member', 'job', 'equipment', 'place'];
-export const ACTIONS = ['save', 'checkout', 'return', 'task'];
+//
+// Step 2: a photo or a signature is an image file the sender uploads first (PUT /api/upload?form=1), into the chat the
+// card goes to. It waits (formOf: 'pending'), kept out of the feed, and once sent it's the card's (formOf: card id):
+// seen by whoever sees that chat, on the card, and deleted with it. One never sent is cleared after PENDING_MS. A form
+// takes only the sender's own waiting image files from the same chat, each once. Stock used on a job and stock moved
+// between places are Inventory's own moves, as the sender. A contact needs Contacts, as Contacts does.
+const FORMS_MAX = 50, FIELDS_MAX = 30, OPTIONS_MAX = 30, SENDS_A_MINUTE = 60, PHOTOS_MAX = 10;
+const PENDING_MS = Number(process.env.FORM_PENDING_MS) || 24 * 3600_000;
+export const FIELD_TYPES = ['text', 'long', 'number', 'date', 'yesno', 'choice', 'member', 'job', 'equipment', 'place', 'photo', 'signature', 'contact', 'stock'];
+export const ACTIONS = ['save', 'checkout', 'return', 'task', 'use', 'move'];
 // The app's own slash commands (client/app.js slashCommands) and the words kept for forms themselves. A form can't take
 // one: tests/forms.mjs checks every command the app has is here.
 export const RESERVED = new Set(['task', 'day', 'todo', 'saved', 'preset', 'bundle', 'doc', 'vault', 'sealed', 'secret', 'spent', 'expense', 'income', 'earned', 'bill', 'budget', 'finance', 'money',
@@ -20,7 +27,7 @@ export const RESERVED = new Set(['task', 'day', 'todo', 'saved', 'preset', 'bund
   'sign', 'signature', 'email', 'folders', 'request', 'form', 'forms', 'help']);
 const CMD = /^[a-z][a-z0-9]{1,29}$/;
 
-export function formsModule({ db, save, broadcast, rid, cleanText, readJson, send, isAdmin, isDay, replayAs, addItem, baseItem, validStack, validChannel, chatOff = () => false, canSeeItem, recordAt, recordName, inventoryOk = () => false, automate = () => {}, audience = () => 'team' }) {
+export function formsModule({ db, save, broadcast, rid, cleanText, readJson, send, isAdmin, isDay, replayAs, addItem, baseItem, validStack, validChannel, chatOff = () => false, canSeeItem, recordAt, recordName, inventoryOk = () => false, automate = () => {}, audience = () => 'team', contactOk = () => false, contactIn = () => null, dropItem = () => {}, publicItem = (x) => x }) {
   db.forms ||= {};
   const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
   const formsOf = (wsId) => Object.values(db.forms).filter((x) => x.wsId === wsId).sort((a, b) => a.createdAt - b.createdAt);
@@ -69,6 +76,9 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
     const has = (t) => fields.some((f) => f.type === t);
     if ((kind === 'checkout' || kind === 'return') && !has('equipment')) throw err('To check equipment out or bring it back, the form needs an equipment field.');
     if (kind === 'return' && !has('place')) throw err('To bring equipment back, the form needs a field for where it goes (a place).');
+    if ((kind === 'use' || kind === 'move') && !has('stock')) throw err('To use or move stock, the form needs a stock field (an item and how many).');
+    if (kind === 'use' && !has('place')) throw err('To use stock, the form needs a place field for where it came from.');
+    if (kind === 'move' && fields.filter((f) => f.type === 'place').length < 2) throw err('To move stock, the form needs two place fields: where from, then where to.');
     const out = { kind };
     if (kind === 'task') out.text = cleanText(a.text, 300) || `{${fields[0].label}}`;
     return out;
@@ -93,8 +103,15 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
   const dayShow = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   const unitIn = (ws, id) => { const u = id && db.invUnits?.[id]; return u && u.wsId === ws.id && u.status !== 'lost' && u.status !== 'retired' ? u : null; };
   const placeIn = (ws, id) => { const pl = id && db.invPlaces?.[id]; return pl && pl.wsId === ws.id && !pl.archived ? pl : null; };
-  function answer(ws, auth, f, raw) {
-    const empty = raw === undefined || raw === null || raw === '';
+  // A photo or signature the sender uploaded for this form, in the chat the card goes to, not on a card yet.
+  function waiting(ws, auth, id, where) {
+    const it = typeof id === 'string' && db.items[id];
+    return it && it.wsId === ws.id && it.type === 'file' && it.memberId === auth.memberId && it.formOf === 'pending' && /^image\//.test(it.mime || '')
+      && (it.stackId || null) === (where.stackId || null) && (it.channelId || null) === (where.channelId || null) && !it.dirId ? it : null;
+  }
+  const stockItem = (ws, id) => { const x = typeof id === 'string' && db.invItems?.[id]; return x && x.wsId === ws.id && !x.archived ? x : null; };
+  function answer(ws, auth, f, raw, where) {
+    const empty = raw === undefined || raw === null || raw === '' || (Array.isArray(raw) && !raw.length);
     if (empty) {
       if (f.required) throw err(`“${f.label}” is needed.`);
       return null;
@@ -118,6 +135,29 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
         const x = f.type === 'equipment' ? unitIn(ws, String(raw)) : placeIn(ws, String(raw));
         if (!x) throw err(`“${f.label}”: ${f.type === 'equipment' ? 'that equipment is gone' : 'that place is gone'}.`, 404);
         return v(x.id, x.name);
+      }
+      case 'photo': case 'signature': {
+        const ids = [...new Set(Array.isArray(raw) ? raw : [raw])];
+        if (f.type === 'signature' ? ids.length !== 1 : ids.length > PHOTOS_MAX) throw err(f.type === 'signature' ? `“${f.label}” takes one signature.` : `“${f.label}” takes up to ${PHOTOS_MAX} photos.`);
+        const files = ids.map((id) => waiting(ws, auth, id, where));
+        if (files.some((x) => !x)) throw err(`“${f.label}”: ${f.type === 'signature' ? 'sign again' : 'add the photos again'}, then send it.`);
+        return f.type === 'signature' ? v(files[0].id, `Signed by ${auth.member}`) : v(files.map((x) => x.id), files.length === 1 ? '1 photo' : `${files.length} photos`);
+      }
+      case 'contact': {
+        if (!contactOk(ws, auth)) throw err('Contacts is switched off for you, so this form’s contact can’t be picked.', 403);
+        const c = contactIn(ws, String(raw));
+        if (!c) throw err(`“${f.label}”: that contact is gone.`, 404);
+        return v(c.id, c.name || c.email || 'A contact');
+      }
+      case 'stock': {
+        if (!inventoryOk(ws, auth)) throw err('Inventory is switched off for you, so this form’s stock can’t be picked.', 403);
+        const x = stockItem(ws, raw?.itemId);
+        if (!x) throw err(`“${f.label}”: that item is gone.`, 404);
+        if (x.track === 'units') throw err(`“${f.label}”: ${x.name} goes out one by one. Use an equipment field for it.`);
+        const n = Number(raw.qty);
+        if (!(n > 0 && n <= 1e6)) throw err(`“${f.label}”: say how many (more than 0).`);
+        const q = Math.round(n * 1000) / 1000;
+        return v({ itemId: x.id, qty: q }, `${q.toLocaleString('en-US')} × ${x.name}`);
       }
     }
     return null;
@@ -156,6 +196,15 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
       if (r.pending) return { kind: k, ok: false, pending: true, text: 'Waiting for an OK to make the task.' };
       return { kind: k, ok: true, taskId: r.body?.id || null, text: `Task “${text}” for ${who?.show || auth.member}${due ? ', due ' + due.show : ''}.` };
     }
+    if (k === 'use' || k === 'move') {
+      const sk = first(answers, 'stock'), places = answers.filter((a) => a.type === 'place');
+      if (!sk) throw err('Pick the item and how many.');
+      if (!places[0] || (k === 'move' && !places[1])) throw err(k === 'use' ? 'Pick where it came from.' : 'Pick where it’s moving from and to.');
+      const name = String(sk.show).replace(/^[\d.,]+ × /, ''), n = sk.value.qty.toLocaleString('en-US');
+      const r = await act(ws, auth, 'POST', '/api/inventory/moves', { kind: k, itemId: sk.value.itemId, qty: sk.value.qty, from: places[0].value, ...(k === 'move' ? { to: places[1].value } : { jobId: job?.value || undefined }), note: note ? String(note.show).slice(0, 300) : '' });
+      if (r.pending) return { kind: k, ok: false, pending: true, text: `Waiting for an OK to ${k === 'use' ? 'take' : 'move'} ${n} ${name}.` };
+      return { kind: k, ok: true, moveId: r.body?.id || null, text: k === 'use' ? `${n} ${name} used from ${places[0].show}${job ? ', for ' + job.show : ''}.` : `${n} ${name} moved from ${places[0].show} to ${places[1].show}.` };
+    }
     return { kind: 'save', ok: true, text: '' };
   }
 
@@ -184,11 +233,25 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
   async function sendForm(ws, auth, x, b) {
     if (x.who === 'admins' && !isAdmin(auth)) throw err(`Only owners and admins can send /${x.cmd}.`, 403);
     if (tooMany(auth)) throw err('That’s a lot of forms in a minute. Wait a moment, then try again.', 429);
+    sweep();
     const where = placeFor(ws, auth, b);
     const raw = b.answers && typeof b.answers === 'object' ? b.answers : {};
-    const answers = x.fields.map((f) => answer(ws, auth, f, raw[f.id])).filter(Boolean);
-    const result = await runAction(ws, auth, x, answers);
+    const answers = x.fields.map((f) => answer(ws, auth, f, raw[f.id], where)).filter(Boolean);
+    // Its photos are held for this send before the action (which waits on another request), so a second send can't
+    // take them meanwhile; if the action is refused they wait again.
+    const fileIds = answers.filter((a) => a.type === 'photo' || a.type === 'signature').flatMap((a) => (Array.isArray(a.value) ? a.value : [a.value]));
+    if (new Set(fileIds).size !== fileIds.length) throw err('The same photo is on this form twice.');
+    for (const id of fileIds) db.items[id].formOf = 'sending';
+    let result;
+    try { result = await runAction(ws, auth, x, answers); }
+    catch (e) { for (const id of fileIds) if (db.items[id]?.formOf === 'sending') db.items[id].formOf = 'pending'; throw e; }
     const item = addItem(baseItem(auth, { type: 'message', text: cardText(x, answers, result), ...where, form: { id: x.id, name: x.name, icon: x.icon, cmd: x.cmd, answers, result } }));
+    for (const id of fileIds) {
+      if (!db.items[id]) continue;
+      db.items[id].formOf = item.id;
+      broadcast(ws.id, { type: 'item:update', item: publicItem(db.items[id]) });
+    }
+    if (fileIds.length) save();
     const job = first(answers, 'job');
     const at = job && recordAt(job.value, ws.id, auth.memberId);
     automate(ws.id, 'form.sent', {
@@ -220,6 +283,17 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
   function pick(ws, auth, kind, q) {
     const s = String(q || '').trim().toLowerCase();
     const hit = (...t) => !s || t.some((y) => String(y || '').toLowerCase().includes(s));
+    if (kind === 'contact') {
+      if (!contactOk(ws, auth)) throw err('Contacts is switched off for you.', 403);
+      return Object.values(db.contacts || {}).filter((c) => c.wsId === ws.id && hit(c.name, c.email, c.company)).sort((a, b) => String(a.name).localeCompare(String(b.name))).slice(0, 50)
+        .map((c) => ({ id: c.id, label: c.name || c.email, sub: [c.company, c.email].filter(Boolean).join(' · ') }));
+    }
+    if (kind === 'stock') {
+      if (!inventoryOk(ws, auth)) throw err('Inventory is switched off for you.', 403);
+      return Object.values(db.invItems || {}).filter((x) => x.wsId === ws.id && !x.archived && x.track !== 'units' && hit(x.name, x.sku))
+        .sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { numeric: true })).slice(0, 50)
+        .map((x) => ({ id: x.id, label: x.name, unit: x.unit || '', places: Object.entries(x.stock || {}).filter(([, n]) => n > 0).map(([id, n]) => ({ id, n, name: db.invPlaces?.[id]?.name || '' })) }));
+    }
     if (kind === 'member') return ws.members.filter((m) => !m.paused && hit(m.name)).slice(0, 50).map((m) => ({ id: m.id, label: m.name }));
     if (kind === 'job') {
       const out = [];
@@ -289,5 +363,12 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
     }
   }
 
-  return { route, formsOf, publicForm, RESERVED };
+  // Photos and signatures uploaded for a form that was never sent.
+  function sweep() {
+    const old = Date.now() - PENDING_MS;
+    for (const it of Object.values(db.items)) if ((it.formOf === 'pending' || it.formOf === 'sending') && it.createdAt < old) dropItem(it.id);
+  }
+  setInterval(() => { try { sweep(); } catch {} }, Math.min(PENDING_MS, 3600_000)).unref?.();
+
+  return { route, formsOf, publicForm, RESERVED, sweep };
 }

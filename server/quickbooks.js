@@ -153,11 +153,11 @@ export function quickbooksModule({ bind, db, save, broadcast, cleanText, readJso
     save();
     return cust.Id;
   }
-  // Kloomie's price lines as QuickBooks lines: each line, the discount, and the tax as a line of its own.
+  // Kloomie's price lines as QuickBooks lines (add-ons not taken aren't lines): each line, the discount, and the tax as a line of its own.
   async function linesFor(c, lines) {
     const t = PJ.itemsTotals(lines);
     const item = await itemFor(c, false);
-    const Line = lines.rows.map((r) => ({ DetailType: 'SalesItemLineDetail', Amount: dollars(Math.round(r.qty * r.price)), Description: [r.desc, r.unit && `(${r.unit})`].filter(Boolean).join(' ').slice(0, 4000) || 'Work',
+    const Line = lines.rows.filter((r) => !r.optional || r.on).map((r) => ({ DetailType: 'SalesItemLineDetail', Amount: dollars(Math.round(r.qty * r.price)), Description: [r.desc, r.unit && `(${r.unit})`].filter(Boolean).join(' ').slice(0, 4000) || 'Work',
       SalesItemLineDetail: { ItemRef: { value: item }, Qty: r.qty, UnitPrice: dollars(r.price) } }));
     if (t.discount > 0) Line.push({ DetailType: 'DiscountLineDetail', Amount: dollars(t.discount), DiscountLineDetail: { PercentBased: false } });
     if (t.tax > 0) Line.push({ DetailType: 'SalesItemLineDetail', Amount: dollars(t.tax), Description: `Sales tax (${lines.taxRate}%)`, SalesItemLineDetail: { ItemRef: { value: await itemFor(c, true) }, Qty: 1, UnitPrice: dollars(t.tax) } });

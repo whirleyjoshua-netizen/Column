@@ -48,7 +48,7 @@ try {
   await A.ev(`localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(auth.token)})); location.reload(); true`).catch(() => {});
   ok(await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('#tabs [data-tab=work]')`, 15000), 'Ada is in');
   await A.tap(`document.querySelector('#tabs [data-tab=work]')`);
-  ok(await A.until(`[...document.querySelectorAll('#day .day-modes button')].map((b) => b.textContent).join(',').startsWith('Month,Week,Day,List')`), 'the switch starts with Month');
+  ok(await A.until(`[...document.querySelectorAll('#day .day-modes button')].map((b) => b.textContent).join(',').startsWith('Month,Week,Day')`), 'the switch starts with Month');
   await A.tap(`[...document.querySelectorAll('#day .day-modes button')].find((b) => b.textContent === 'Month')`);
   const cell = (n) => `document.querySelector('#day .mo-cell[data-date="${day(n)}"]')`;
   ok(await A.until(`document.querySelectorAll('#day .mo-cell').length >= 28 && document.querySelectorAll('#day .mo-cell').length % 7 === 0`), 'Month shows whole weeks');

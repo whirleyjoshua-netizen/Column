@@ -84,6 +84,24 @@ try {
   for (let i = 0; i < 40 && !(c?.rates?.people?.[benId]); i++) { await sleep(200); c = await api('GET', `/records/${job.id}/costing`); }
   ok(c?.rates?.team === 4000 && c.rates.people[benId] === 2500 && c.overheadPct === 12, 'saved: team $40, Ben $25, overhead 12%');
   ok(await A.until(`!!document.querySelector('.pj-panel .pj-cost-oh') && document.querySelector('.pj-panel .pj-cost-oh').textContent.includes('12%')`), 'and the job shows its overhead line');
+  // An add-on (the team audit: options): a line marked optional leaves the total until the customer takes it.
+  await A.ev(`document.querySelector('.pj-panel .pj-subtab[data-fin=quote]').click(); true`);
+  await A.until(`!!document.querySelector('.pj-panel .pj-it-opt')`);
+  await A.ev(`document.querySelector('.pj-panel .pj-it-opt').click(); true`);
+  ok(await A.until(`document.querySelector('.pj-panel .pj-it-opt')?.getAttribute('aria-pressed') === 'true' && /Add-ons the customer can take/.test(document.querySelector('.pj-panel .pj-it-opts')?.textContent || '')`), 'a line made an add-on: the total says what add-ons come to');
+  let rowsNow = null;
+  for (let i = 0; i < 30 && !rowsNow?.[0]?.optional; i++) { await sleep(200); const rr = await api('GET', `/projects/${tr.id}/records`); rowsNow = (rr.records || rr).find((x) => x.id === job.id)?.values[itemsF.id]?.rows; }
+  ok(rowsNow?.[0]?.optional === true, 'and it’s saved as optional');
+  // A quote's own deposit (the owner, 2026-11-29).
+  await A.ev(`(() => { const s = document.querySelector('.pj-panel .pj-dep-sel'); s.value = 'percent'; s.dispatchEvent(new Event('change', { bubbles: true })); const i = document.querySelector('.pj-panel .pj-dep-in'); i.value = '25'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  let dep = null;
+  for (let i = 0; i < 30 && !dep; i++) { await sleep(200); const rr = await api('GET', `/projects/${tr.id}/records`); dep = (rr.records || rr).find((x) => x.id === job.id)?.values[itemsF.id]?.deposit; }
+  ok(dep?.type === 'percent' && dep.value === 25, 'a quote’s own deposit: 25%, saved: ' + JSON.stringify(dep));
+  // Photos on the quote, when it's set to.
+  await A.ev(`(() => { const c = document.querySelector('.pj-panel .pj-photos-on'); c.click(); return true; })()`);
+  let ph = null;
+  for (let i = 0; i < 30 && !ph; i++) { await sleep(200); const rr = await api('GET', `/projects/${tr.id}/records`); ph = (rr.records || rr).find((x) => x.id === job.id)?.values[itemsF.id]?.photos; }
+  ok(ph === true, 'Photos on the quote is saved on its lines');
   ok(A.errors.length === 0, 'no script errors' + (A.errors.length ? ': ' + A.errors.join(' | ') : ''));
 } catch (e) { ok(false, 'threw: ' + e.stack); }
 chrome.kill('SIGKILL');

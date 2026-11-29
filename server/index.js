@@ -574,7 +574,7 @@ const needsConfirm = (auth) => mailer.mode !== 'off' && !userOf(auth.ws.members.
 const meAccount = (ws, memberId) => {
   const mem = ws.members.find((x) => x.id === memberId);
   const u = userOf(mem);
-  return { email: u?.email || null, emailVerified: !!u?.emailVerified, pendingEmail: u?.pendingEmail || null, mail: mailer.mode !== 'off', bar: mem?.bar || null, pins: mem?.pins || [], stars: mem?.docStars || [], feedTop: !!mem?.feedTop, twoStep: TS.on(u) };
+  return { email: u?.email || null, emailVerified: !!u?.emailVerified, pendingEmail: u?.pendingEmail || null, mail: mailer.mode !== 'off', bar: mem?.bar || null, calLayers: mem?.calLayers || [], pins: mem?.pins || [], stars: mem?.docStars || [], feedTop: !!mem?.feedTop, twoStep: TS.on(u) };
 };
 // What each person keeps on their tab bar after Home and Day (theirs alone, in their order). Null: the usual three.
 const PIN_RE = /^(rec|proj|camp|chan|stack|doc|card):[A-Za-z0-9_-]{1,64}$/;
@@ -1158,6 +1158,21 @@ function visitWhere(recId) {
   return f && typeof rec.values[f.id] === 'string' ? rec.values[f.id].slice(0, 200) : '';
 }
 
+// Each person's own calendar layers (Time off, Truck service…): up to 12, each an id, a name and a colour.
+const calLayersOf = (wsId, memberId) => db.workspaces[wsId]?.members.find((x) => x.id === memberId)?.calLayers || [];
+function cleanCalLayers(list) {
+  if (!Array.isArray(list)) throw badRequest('That isn’t a list of layers.');
+  if (list.length > 12) throw badRequest('12 layers at most.');
+  const out = [];
+  for (const l of list) {
+    const id = typeof l?.id === 'string' ? l.id : '', name = String(l?.name ?? '').trim();
+    if (!/^[A-Za-z0-9_-]{1,16}$/.test(id) || out.some((x) => x.id === id)) throw badRequest('Each layer needs its own short id.');
+    if (!name || name.length > 30) throw badRequest('Give each layer a name of 30 letters or fewer.');
+    out.push({ id, name, color: COLORS.includes(l.color) ? l.color : 'violet' });
+  }
+  return out;
+}
+
 function applyEntry(e, body) {
   const minutes = (v, max) => {
     if (v === null || v === '' || v === undefined) return null;
@@ -1183,6 +1198,8 @@ function applyEntry(e, body) {
   if (body.skip !== undefined) e.skip = dayList(body.skip);
   if (body.doneOn !== undefined) e.doneOn = dayList(body.doneOn);
   if (body.taskId !== undefined) e.taskId = body.taskId && db.tasks[body.taskId]?.wsId === e.wsId ? body.taskId : null;
+  // One of the person's own calendar layers (Calendar step 3), or none (My plans).
+  if (body.layer !== undefined) e.layer = typeof body.layer === 'string' && calLayersOf(e.wsId, e.memberId).some((l) => l.id === body.layer) ? body.layer : null;
   if (e.start == null) e.end = null;
   if (e.end != null && e.end <= e.start) throw badRequest('End time must be after the start.');
   if (!e.text) throw badRequest('Write something first.');
@@ -1782,7 +1799,8 @@ function removeItemFiles(it) {
 function deleteItem(id, withParent) {
   const it = db.items[id];
   if (!it) return;
-  if (it.type === 'message') for (const r of Object.values(db.items)) if (r.parentId === id) deleteItem(r.id);
+  // A sent form's photos and signature (forms.js) go with its card.
+  if (it.type === 'message') for (const r of Object.values(db.items)) if (r.parentId === id || (r.formOf === id && r.type === 'file')) deleteItem(r.id);
   // A doc goes with the pages inside it, so none is left without the page that decides who sees it.
   if (it.type === 'text') for (const r of Object.values(db.items)) if (r.underId === id) deleteItem(r.id, true);
   if (it.underId && !withParent) docPageBlock(db.items[it.underId], id, {});
@@ -9251,6 +9269,16 @@ async function api(req, res, url) {
 
   // A job's visits: list, schedule, change, cancel.
   // A job's Checklist, as tasks (tests/job_tasks.mjs), for whoever sees the job.
+  // Paying on site (the team audit): whoever can see the job gets its unpaid sent invoices as a link and a QR code to
+  // show the customer, with no amounts (the customer's page has them; the crew doesn't see prices).
+  if (a === 'records' && c === 'payhere' && m === 'GET' && !d) {
+    const rec = db.records[b];
+    if (!rec || rec.wsId !== ws.id || !PJ.recordAt(rec.id, ws.id, auth.memberId)) return send(res, 404, { error: 'That job is gone.' });
+    const invoices = Object.values(db.invoices || {}).filter((x) => x.recordId === rec.id && x.token && ['sent', 'viewed', 'partial'].includes(x.status) && (INV.totals(x).balance || 0) > 0)
+      .sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)).slice(0, 5)
+      .map((x) => { const url = `${PUBLIC_URL}/i/${x.token}`; return { id: x.id, number: x.number || '', url, qr: 'data:image/svg+xml;base64,' + Buffer.from(qrSvg(url, { scale: 6 })).toString('base64') }; });
+    return send(res, 200, { invoices });
+  }
   if (a === 'records' && c === 'steps' && m === 'GET' && !d) {
     const at = PJ.recordAt(b, ws.id, auth.memberId);
     if (!at) return send(res, 404, { error: 'That job is gone.' });
@@ -11826,6 +11854,19 @@ async function api(req, res, url) {
       const keys = ['ip:' + clientIp(req), 'twostep:' + me.id];
       return TS.route(req, res, userOf(me), c, { passOk: (p) => passOk(credOf(me), p), blocked: () => loginBlocked(keys), failed: () => loginFailed(keys), needsConfirm: () => mailer.mode !== 'off' && !userOf(me)?.emailVerified });
     }
+    // Your own calendar layers. A layer taken away leaves its entries on My plans.
+    if (b === 'cal-layers' && !c && m === 'PUT') {
+      const layers = cleanCalLayers((await readJson(req)).layers);
+      const keep = new Set(layers.map((l) => l.id));
+      if (layers.length) me.calLayers = layers; else delete me.calLayers;
+      for (const e of Object.values(db.entries)) {
+        if (e.wsId !== ws.id || e.memberId !== me.id || !e.layer || keep.has(e.layer)) continue;
+        e.layer = null;
+        broadcast(ws.id, { type: 'entry', entry: publicEntry(e) });
+      }
+      save();
+      return send(res, 200, { layers });
+    }
     if (b === 'bar' && !c && m === 'PUT') {
       const { bar } = await readJson(req);
       if (bar !== null && !Array.isArray(bar)) return send(res, 400, { error: 'That isn’t a list of tabs.' });
@@ -13028,11 +13069,17 @@ async function api(req, res, url) {
     const id = rid();
     const full = noRoom(ws.id, declaredSize(req) || 0);
     if (full) { req.resume(); return send(res, 413, { error: full }); }
+    // A photo or signature for a form (forms.js): an image that waits, out of the feed, until the form is sent.
+    const forForm = url.searchParams.get('form') === '1';
+    const mime = mimeFor(name, url.searchParams.get('type'));
+    if (forForm && !/^image\//.test(mime)) { req.resume(); return send(res, 400, { error: 'A form takes photos (images) here.' }); }
     const { size } = await receiveUpload(req, path.join(FILES_DIR, id));
+    const where = uploadPlace(ws, auth, Object.fromEntries(url.searchParams));
+    if (forForm) FORMS.sweep();
     const item = addItem({
-      ...baseItem(auth, { type: 'file', name, size, mime: mimeFor(name, url.searchParams.get('type')) }),
+      ...baseItem(auth, { type: 'file', name, size, mime }),
       id,
-      ...uploadPlace(ws, auth, Object.fromEntries(url.searchParams)),
+      ...(forForm ? { stackId: where.stackId, channelId: where.channelId, formOf: 'pending' } : where),
     });
     return send(res, 200, publicItem(item));
   }
@@ -13217,7 +13264,7 @@ async function replayAs(ws, memberId, approvalId, { method, path: p, body }, as 
   return { status, body: parsed };
 }
 const hold = (...a) => RULES.hold(...a);
-const PJ = projectsModule({ trashRecord: (ws, auth, rec) => trashRecord(ws, auth, rec), mayDo: (wsId, memberId, k) => mayDo(wsId, memberId, k), jobCurrentWho: (rec) => JF.currentWho(rec), onTouch: (rec) => JF.wake(rec.id), docsOf, bizHtml, inkedPng, jobQuote: (rec) => JF.jobQuote(rec), seesLinked: (kind, x, memberId) => canSee({ memberId }, kind, x), proofUrl: (ws) => pagesProof(ws), onEvent: (...a) => recordEvent(...a), onPrice: (...a) => priceChanged(...a), canSeeItem: (auth, it) => canSee(auth, 'item', it), seal, unseal, db, save, broadcast, rid, hold, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, allowLocalHooks: process.env.ALLOW_LOCAL_WEBHOOKS === '1', qrSvg, publicUrl: PUBLIC_URL,
+const PJ = projectsModule({ quoteFile: (req, res, it) => serveFile(req, res, path.join(FILES_DIR, it.id), { name: it.name, mime: it.mime, cache: 'no-store' }), depositMake: (rec, t, amt) => INV.makeDeposit(rec, t, amt), depositOf: (rec) => INV.depositOf(rec), trashRecord: (ws, auth, rec) => trashRecord(ws, auth, rec), mayDo: (wsId, memberId, k) => mayDo(wsId, memberId, k), jobCurrentWho: (rec) => JF.currentWho(rec), onTouch: (rec) => JF.wake(rec.id), docsOf, bizHtml, inkedPng, jobQuote: (rec) => JF.jobQuote(rec), seesLinked: (kind, x, memberId) => canSee({ memberId }, kind, x), proofUrl: (ws) => pagesProof(ws), onEvent: (...a) => recordEvent(...a), onPrice: (...a) => priceChanged(...a), canSeeItem: (auth, it) => canSee(auth, 'item', it), seal, unseal, db, save, broadcast, rid, hold, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, allowLocalHooks: process.env.ALLOW_LOCAL_WEBHOOKS === '1', qrSvg, publicUrl: PUBLIC_URL,
   onRecordGone: (rec) => recordGoneAll(rec), stageGate: (...a) => stageGate(...a),
  onMade: (rec) => jobMade(rec),
   onRecordNews: (rec) => { jobChanged(rec); jobChatFollow(rec); jcFromField(rec); if (rec.share || rec.qbo?.estId) QB.soon(rec.wsId); },
@@ -13624,7 +13671,9 @@ const INV = invoicesModule({ clockMinutes: (recId) => TC.jobMinutes(recId), docs
 // does goes through the tool's own request as whoever sends it.
 const FORMS = formsModule({ db, save, broadcast, rid, cleanText, readJson, send, isAdmin, isDay, replayAs: (...a) => replayAs(...a), addItem, baseItem, validStack, validChannel, chatOff: chatOffFor,
   canSeeItem: (auth, it) => canSee(auth, 'item', it), recordAt: (id, wsId, memberId) => PJ.recordAt(id, wsId, memberId), recordName: (at) => PJ.recName(at.p, at.rec),
-  inventoryOk: (ws, auth) => !!toolsOf(ws).inventory && memberMay(ws, auth, 'inventory'), automate: (...a) => automate(...a), audience: (ws, it) => placeAudience(ws, topItem(it)) });
+  inventoryOk: (ws, auth) => !!toolsOf(ws).inventory && memberMay(ws, auth, 'inventory'), automate: (...a) => automate(...a), audience: (ws, it) => placeAudience(ws, topItem(it)),
+  contactOk: (ws, auth) => !!toolsOf(ws).contacts && memberMay(ws, auth, 'contacts'), contactIn: (ws, id) => { const c = db.contacts[id]; return c && c.wsId === ws.id ? c : null; },
+  dropItem: (id) => deleteItem(id), publicItem });
 const ANALYTICS = analyticsModule({ db, save, rid, readJson, cleanText, notifyAdmins: (...a) => notifyAdmins(...a), automate: (...a) => automate(...a), offline, send, isAdmin, isDay, addDays, teamDay, memberMay, memberOff, taskDoers, canSee, INV, PJ });
 // Goals and alerts are checked every 15 minutes (and whenever one is set).
 setInterval(() => { try { ANALYTICS.checkAll(); } catch (e) { alarm('Checking goals and alerts failed', e); } }, Number(process.env.KPI_WATCH_MS) || 15 * 60_000).unref?.();

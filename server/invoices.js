@@ -74,8 +74,14 @@ export function invoicesModule({ clockMinutes = () => null, docsOf = null, bizHt
   function newInvoice(ws, auth, rec, t, dueDays = null) {
     const items = t.fields.find((f) => f.type === 'items' && rec.values[f.id]?.rows?.length);
     const value = t.fields.find((f) => f.key === 'value' && f.type === 'money');
-    const lines = items ? { rows: rec.values[items.id].rows.map(({ cost, from, ...r }) => ({ ...r, id: rid(6) })), taxRate: rec.values[items.id].taxRate || 0, ...(rec.values[items.id].discount ? { discount: rec.values[items.id].discount } : {}) }
+    const lines = items ? { rows: rec.values[items.id].rows.filter((r) => !r.optional || r.on).map(({ cost, from, optional, on, ...r }) => ({ ...r, id: rid(6) })), taxRate: rec.values[items.id].taxRate || 0, ...(rec.values[items.id].discount ? { discount: rec.values[items.id].discount } : {}) }
       : { rows: [{ id: rid(6), desc: String(rec.values[t.primary] || t.singular || 'Job'), qty: 1, unit: '', price: (value && rec.values[value.id]) || 0 }], taxRate: 0 };
+    // Deposits paid on this job come off (the owner, 2026-11-29: "yes").
+    for (const d of Object.values(db.invoices)) {
+      if (d.recordId !== rec.id || !d.deposit || d.status === 'void') continue;
+      const paid = totals(d).paid;
+      if (paid > 0) lines.rows.push({ id: rid(6), desc: `Deposit paid (${d.number})`, qty: 1, unit: '', price: -paid, taxable: false });
+    }
     ws.invoiceNext ||= 1001;
     const today = teamDay(ws.id);
     return { id: rid(), wsId: ws.id, recordId: rec.id, projectId: rec.projectId, number: `INV-${ws.invoiceNext++}`, title: jobLabel(rec), status: 'draft', lines, due: addDays(today, Number.isInteger(dueDays) ? dueDays : DUE_DAYS), issued: today, note: '',
@@ -241,6 +247,29 @@ export function invoicesModule({ clockMinutes = () => null, docsOf = null, bizHt
   // ---------- the app's routes: /api/records/:id/invoices, /api/records/:id/costing, /api/invoices/…, /api/payments/stripe ----------
   // Making an invoice for a job (the app's button, and a Job Flow's automatic Invoice step): numbered, from the job's
   // lines, bound to the run's step when one is named, kept and told.
+  // A quote's deposit, when the customer accepts it: one line, sent at once with its own link (the customer is the one
+  // asking for it, so there's no hold), and the job's stage left as it is (it's not the job's invoice).
+  function makeDeposit(rec, t, amount) {
+    const ws = db.workspaces[rec.wsId];
+    if (!ws || !(amount > 0)) return null;
+    const had = Object.values(db.invoices).find((x) => x.recordId === rec.id && x.deposit && x.status !== 'void' && !totals(x).paid && x.quoteAt === rec.answer?.at);
+    if (had) return had;
+    const inv = newInvoice(ws, { member: 'The customer' }, rec, t, 0);
+    inv.lines = { rows: [{ id: rid(6), desc: `Deposit for ${jobLabel(rec)}`, qty: 1, unit: '', price: amount, taxable: false }], taxRate: 0 };
+    Object.assign(inv, { deposit: true, quoteAt: rec.answer?.at || Date.now(), status: 'sent', sentAt: Date.now(), issued: teamDay(ws.id), token: crypto.randomBytes(18).toString('base64url') });
+    db.invoices[inv.id] = inv;
+    save();
+    news(inv);
+    emit(ws.id, 'invoice.created', apiInvoice(inv), 'The customer');
+    return inv;
+  }
+  // The deposit invoice a quote's acceptance made, for its page: its link, total, and whether it's paid.
+  function depositOf(rec) {
+    const inv = rec.answer?.depositInvoiceId && db.invoices[rec.answer.depositInvoiceId];
+    if (!inv || inv.status === 'void' || !inv.token) return null;
+    const tt = totals(inv);
+    return { url: `${publicUrl}/i/${inv.token}`, total: tt.total, paid: tt.balance <= 0 && tt.total > 0 };
+  }
   function makeFor(ws, auth, rec, t, jobStep = null, dueDays = null) {
     const inv = newInvoice(ws, auth, rec, t, Number.isInteger(dueDays) ? dueDays : flowDueDays(rec));
     db.invoices[inv.id] = inv;
@@ -493,5 +522,5 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
 </style></head><body><main>${inner}</main><footer>Sent with Kloomie</footer></body></html>`);
   }
 
-  return { route, page, dropFor, costing, publicInvoice, apiInvoice, addPayment, removePayment, totals, payInfo, checkAll, makeFor, sendIt, STATUSES, METHODS };
+  return { makeDeposit, depositOf, route, page, dropFor, costing, publicInvoice, apiInvoice, addPayment, removePayment, totals, payInfo, checkAll, makeFor, sendIt, STATUSES, METHODS };
 }
