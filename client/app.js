@@ -4462,6 +4462,9 @@
     upsertEntry({ ...e, ...changes });
     renderDay();
     try {
+      // A job visit moves as the visit (its day and time, for everyone on it), through the visit's own request; the
+      // entries come back over the wire (the owner, 2026-11-29: drag and drop everywhere on the calendar).
+      if (e.visitId) { await api('PATCH', '/visits/' + e.visitId, changes); toast('Visit moved'); return; }
       upsertEntry(await api('PATCH', '/entries/' + e.id, changes));
     } catch (er) {
       upsertEntry(e);
@@ -4638,13 +4641,246 @@
     const redraw = () => { if (S.tab === 'day' && crewOn() && D.scroll) renderDay(); };
     if (crewWeek()) D.title.replaceChildren(h('b', {}, 'Week of'), ' ', h('span', {}, dayName(jbSunday(k))));
     if (!crewWide()) crewDay(k, host, redraw);
-    else if (crewWeek()) { JB.day = k; jbWeek(host, redraw); }
-    else teamVisits(k, host, redraw);
+    else if (crewWeek()) { JB.day = k; jbWeek(host, redraw, { direct: true }); }
+    else crewBoard(k, host, redraw);
     // At full size: the week (people × days) or the day hour by hour, as Jobs → Schedule had (this device remembers).
     const seg = crewWide() ? h('div', { class: 'seg jb-sched-seg crew-seg', role: 'tablist' }, [['week', 'Week'], ['day', 'Day']].map(([v, l]) =>
       h('button', { 'data-sched': v, class: (crewWeek() ? 'week' : 'day') === v ? 'on' : null, onclick: () => { JB.sched = v; store.set('jbSched', v); renderDay(); } }, l))) : null;
     D.scroll.replaceChildren(...[seg, host].filter(Boolean));
   }
+  // ----- Crew → Day at full size: the dispatch board (the owner, 2026-11-29: "allow the dragging and extending the tiles
+  // to represent the time desired … auto fill the information in the card so that the card doesnt pop up when you drag
+  // a job onto the schedule … add the map view … under the schedule (optionally) … correlate to the chart as far as
+  // members and time and time duration"). Laid out as field-service dispatch boards are: a lane a person on a timeline,
+  // the jobs still to schedule beside it, each person in their own colour (the Jobs map's), and the map below in the
+  // same colours, each person's stops numbered in time order and joined in that order.
+  // Drag a tile along its lane to change the time, onto another lane to give it to them; pull its right edge to change
+  // how long it takes (15-minute steps). Drag a job from To schedule onto a lane to book it there and then, for an hour,
+  // with Undo. A tap opens the job. Every change is the visit's own request (PATCH /visits/:id, POST
+  // /records/:id/visits), so the job's rules and history are the same as booking it on the job.
+  // Booking a visit with Undo (the Crew board and week): booking also fills in the job's crew, its day and moves its
+  // stage (syncJob, advanceJob), so Undo takes the visit off and puts those back as they were.
+  async function cbBook(item, body, label, after) {
+    const p = projById(item.projectId);
+    if (p && !PR.records.has(p.id)) PR.records.set(p.id, (await prCall('GET', `/projects/${p.id}/records`)) || []);
+    const r = p && recById(p.id, item.recordId), t = r && prType(p, r.typeId);
+    const keep = t ? Object.fromEntries(t.fields.filter((f) => ['crew', 'status', 'stage', 'scheduled'].includes(f.key)).map((f) => [f.id, r.values[f.id] ?? null])) : null;
+    const v = await api('POST', `/records/${item.recordId}/visits`, body);
+    toast(label, v?.id ? { label: 'Undo', run: async () => {
+      try {
+        await api('DELETE', '/visits/' + v.id);
+        if (keep && Object.keys(keep).length) await api('PATCH', '/records/' + item.recordId, { values: keep }).catch(() => {});
+      } catch (er) { toast(er.message); }
+      after();
+    } } : null);
+    return v;
+  }
+  const CB = { date: null, data: null, loading: null, map: store.get('crewMap', false), mp: null, mpDate: null, mpLoading: null, lmap: null, group: null, box: null, hover: null };
+  const CB_STEP = 15;
+  // The newest load wins: a forced one (after a change) is never skipped for one already on its way.
+  function cbLoad(k, redraw, force) {
+    if (!force && CB.data && CB.date === k) return CB.data;
+    if (!force && CB.loading?.k === k) return null;
+    CB.date = k;
+    const n = (CB.seq = (CB.seq || 0) + 1);
+    const pr = api('GET', '/schedule?date=' + k).then((x) => { if (CB.date === k && n === CB.seq) CB.data = x; }).catch((e) => toast(e.message)).finally(() => { if (n === CB.seq) { CB.loading = null; redraw(); } });
+    CB.loading = { k, pr };
+    if (CB.map) cbMapLoad(k, true);
+    return CB.data && CB.data.date === k ? CB.data : null;
+  }
+  function cbMapLoad(k, force) {
+    if (!force && CB.mpDate === k && CB.mp) return;
+    if (!force && CB.mpLoading === k) return;
+    CB.mpLoading = k;
+    const n = (CB.mpSeq = (CB.mpSeq || 0) + 1);
+    api('GET', `/jobs/map?from=${k}&to=${k}&clients=0`).then((x) => { if (n === CB.mpSeq) { CB.mp = x; CB.mpDate = k; } }).catch(() => { if (n === CB.mpSeq) { CB.mp = { points: [], off: false, error: true }; CB.mpDate = k; } })
+      .finally(() => { if (n === CB.mpSeq) { CB.mpLoading = null; cbMapDraw(); } });
+  }
+  function crewBoard(k, host, redraw) {
+    const data = cbLoad(k, redraw);
+    if (!data) return host.replaceChildren(h('p', { class: 'day-hint' }, 'Loading the team’s day…'));
+    const { visits, waiting, members, kinds } = data;
+    const timed = visits.filter((v) => v.start != null);
+    const H0 = Math.min(7, ...timed.map((v) => Math.floor(v.start / 60))), H1 = Math.max(19, ...timed.map((v) => Math.ceil((v.end ?? v.start + 60) / 60)));
+    const span = (H1 - H0) * 60;
+    const pct = (m) => (Math.max(0, Math.min(span, m - H0 * 60)) / span) * 100;
+    const snap = (m) => Math.round(m / CB_STEP) * CB_STEP;
+    const color = (id) => jmColor(id);
+    const hours = h('div', { class: 'cb-hours' }, Array.from({ length: H1 - H0 + 1 }, (_, i) => h('span', { style: `left:${(i / (H1 - H0)) * 100}%` }, fmtTime((H0 + i) * 60))));
+    const lanes = new Map();
+    const minuteAt = (lane, clientX) => H0 * 60 + ((clientX - lane.getBoundingClientRect().left) / lane.getBoundingClientRect().width) * span;
+    const laneAt = (x, y) => { for (const [id, el] of lanes) { const b = el.getBoundingClientRect(); if (y >= b.top && y <= b.bottom && x >= b.left - 40 && x <= b.right + 40) return { id, el }; } return null; };
+    const kind = (kinds || []).includes('Visit') ? 'Visit' : (kinds || [])[0] || 'Visit';
+    const reload = () => { cbLoad(k, redraw, true); if (CB.map) cbMapLoad(k, true); };
+    // One pointer drag at a time: a tile (move or resize) or a job from To schedule (book). A press that doesn't move is a tap.
+    const drag = (ev, what) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      const x0 = ev.clientX, y0 = ev.clientY;
+      let moved = false, ghost = null, over = null;
+      const v = what.visit, len = v ? (v.end ?? v.start + 60) - v.start : 60;
+      const move = (e) => {
+        if (!moved && Math.hypot(e.clientX - x0, e.clientY - y0) < 5) return;
+        moved = true;
+        document.body.classList.add('cb-dragging');
+        if (what.mode === 'resize') {
+          const m = snap(minuteAt(what.lane, e.clientX));
+          const end = Math.max(v.start + CB_STEP, Math.min(H1 * 60, m));
+          what.el.style.width = `calc(${pct(end)}% - ${pct(v.start)}%)`;
+          what.el.dataset.end = end;
+          what.el.querySelector('.cb-t').textContent = `${fmtTime(v.start)} – ${fmtTime(end)}`;
+          return;
+        }
+        const hit = laneAt(e.clientX, e.clientY);
+        over?.el.classList.remove('over');
+        over = hit;
+        hit?.el.classList.add('over');
+        if (!ghost) {
+          ghost = (what.el || h('div', {})).cloneNode(true);
+          ghost.classList.add('cb-ghost');
+          document.body.append(ghost);
+          ghost.style.width = what.el ? what.el.getBoundingClientRect().width + 'px' : '160px';
+          if (what.el && what.mode === 'move') what.el.classList.add('cb-lifted');
+        }
+        ghost.style.left = e.clientX - (what.grab ?? 20) + 'px';
+        ghost.style.top = e.clientY - 18 + 'px';
+        if (hit) {
+          const start = Math.max(H0 * 60, Math.min(H1 * 60 - CB_STEP, snap(minuteAt(hit.el, e.clientX - (what.grab ?? 20)))));
+          ghost.dataset.at = `${fmtTime(start)} · ${members.find((m) => m.id === hit.id)?.name || ''}`;
+          ghost.style.setProperty('--orb', color(hit.id));
+        }
+      };
+      const up = async (e) => {
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+        document.body.classList.remove('cb-dragging');
+        ghost?.remove();
+        over?.el.classList.remove('over');
+        what.el?.classList.remove('cb-lifted');
+        if (!moved) return what.tap?.();
+        try {
+          if (what.mode === 'resize') {
+            const end = Number(what.el.dataset.end);
+            if (end && end !== v.end) { await api('PATCH', '/visits/' + v.id, { end }); toast(`${v.label}: ${fmtTime(v.start)} – ${fmtTime(end)}`); }
+            return reload();
+          }
+          const hit = laneAt(e.clientX, e.clientY);
+          if (!hit) return redraw();
+          const start = Math.max(H0 * 60, Math.min(H1 * 60 - CB_STEP, snap(minuteAt(hit.el, e.clientX - (what.grab ?? 20)))));
+          if (what.mode === 'move') {
+            const memberIds = hit.id === what.from ? v.memberIds : [...new Set(v.memberIds.map((id) => (id === what.from ? hit.id : id)))];
+            if (start === v.start && memberIds.join() === v.memberIds.join()) return redraw();
+            const before = { start: v.start, end: v.end, memberIds: v.memberIds };
+            await api('PATCH', '/visits/' + v.id, { start, end: start + len, memberIds });
+            toast(`${v.label}: ${fmtTime(start)}${hit.id !== what.from ? ' · ' + (members.find((m) => m.id === hit.id)?.name || '') : ''}`, { label: 'Undo', run: () => api('PATCH', '/visits/' + v.id, before).then(reload, (er) => toast(er.message)) });
+          } else {
+            // Booked there and then: the job's next visit, an hour, for this person. No sheet (the owner).
+            const w = what.job;
+            await cbBook(w, { kind, date: k, start, end: start + 60, memberIds: [hit.id] }, `Booked ${w.label}: ${fmtTime(start)}, ${members.find((m) => m.id === hit.id)?.name || ''}`, reload);
+          }
+          reload();
+        } catch (er) { toast(er.message); reload(); }
+      };
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', up);
+    };
+    const rows = members.map((m) => {
+      const mine = visits.filter((v) => v.memberIds.includes(m.id)).sort((a, b) => (a.start ?? -1) - (b.start ?? -1));
+      const lane = h('div', { class: 'cb-lane', 'data-person': m.id }, Array.from({ length: H1 - H0 }, (_, i) => h('i', { class: 'cb-hr', style: `left:${(i / (H1 - H0)) * 100}%` })));
+      lanes.set(m.id, lane);
+      let n = 0;
+      for (const v of mine) {
+        const end = v.end ?? (v.start != null ? v.start + 60 : null);
+        const no = v.start != null ? ++n : null;
+        const tile = h('div', { class: 'cb-tile kl-tile' + (v.done ? ' done' : '') + (v.start == null ? ' anytime' : '') + (v.start != null && end - v.start <= 75 ? ' short' : ''), 'data-visit': v.id, style: `--orb:${color(m.id)};` + (v.start != null ? `left:${pct(v.start)}%;width:calc(${pct(end)}% - ${pct(v.start)}%)` : 'left:0;width:14%'),
+          title: `${v.kind}: ${v.label}
+${visitWhen(v)}
+Drag to move · pull the right edge to change how long` },
+          no ? h('span', { class: 'cb-n' }, String(no)) : null,
+          h('span', { class: 'cb-body' }, h('b', {}, v.label), h('small', { class: 'cb-t' }, v.start != null ? `${fmtTime(v.start)} – ${fmtTime(end)}` : 'Any time'), h('small', { class: 'cb-k' }, v.kind)),
+          v.start != null && !v.done ? h('span', { class: 'cb-grip', title: 'Drag to change how long', 'aria-hidden': 'true' }) : null);
+        tile.addEventListener('pointerenter', () => cbHover(v.recordId, true));
+        tile.addEventListener('pointerleave', () => cbHover(v.recordId, false));
+        tile.addEventListener('pointerdown', (e) => {
+          const grip = e.target.closest('.cb-grip');
+          const grab = e.clientX - tile.getBoundingClientRect().left;
+          if (v.done || v.start == null) return drag(e, { tap: () => openJob(v.projectId, v.recordId, v.id) });
+          drag(e, { mode: grip ? 'resize' : 'move', visit: v, el: tile, lane, from: m.id, grab, tap: () => openJob(v.projectId, v.recordId, v.id) });
+        });
+        lane.append(tile);
+      }
+      const booked = mine.filter((v) => v.start != null).reduce((t, v) => t + ((v.end ?? v.start + 60) - v.start), 0);
+      return h('div', { class: 'cb-row', 'data-person': m.id },
+        h('div', { class: 'cb-who', style: `--orb:${color(m.id)}` }, avatar(m.id), h('span', { class: 'cb-name' }, h('b', {}, m.name), h('small', {}, mine.length ? `${plural(mine.length, 'visit')} · ${fmtMins(booked)}` : 'Free'))),
+        lane);
+    });
+    // Now, on today's board.
+    const nowM = new Date().getHours() * 60 + new Date().getMinutes();
+    const nowLine = k === todayKey() && nowM >= H0 * 60 && nowM <= H1 * 60 ? h('i', { class: 'cb-now', style: `left:calc(var(--cb-who) + (100% - var(--cb-who)) * ${pct(nowM) / 100})` }) : null;
+    const jobs = waiting.map((w) => {
+      const chip = h('div', { class: 'cb-job kl-tile', 'data-record': w.recordId, title: 'Drag onto someone’s lane, at the time they’ll go' }, h('span', { class: 'cb-job-ic' }, w.icon || '🧰'), h('span', { class: 'cb-body' }, h('b', {}, w.label), w.stage ? h('small', {}, w.stage) : null));
+      chip.addEventListener('pointerdown', (e) => drag(e, { mode: 'book', job: w, el: chip, grab: 16, tap: () => openJob(w.projectId, w.recordId) }));
+      return chip;
+    });
+    const mapBtn = h('button', { type: 'button', class: 'btn small cb-map-btn' + (CB.map ? ' on' : ''), 'aria-pressed': String(CB.map), onclick: () => { CB.map = !CB.map; store.set('crewMap', CB.map); if (CB.map) cbMapLoad(k); redraw(); } }, CB.map ? '🗺 Hide map' : '🗺 Show map');
+    const board = h('div', { class: 'cb' }, h('div', { class: 'cb-row cb-head' }, h('div', { class: 'cb-who' }), hours), ...rows, nowLine);
+    const side = h('aside', { class: 'cb-side' }, h('div', { class: 'any-h' }, `To schedule · ${waiting.length}`),
+      jobs.length ? h('div', { class: 'cb-jobs' }, jobs) : h('p', { class: 'day-hint' }, 'Every open job has a visit booked.'),
+      jobs.length ? h('p', { class: 'day-hint' }, 'Drag a job onto someone’s lane to book it there.') : null);
+    const parts = [h('div', { class: 'cb-bar' }, h('span', { class: 'day-hint' }, 'Drag a tile to move it · pull its edge to change how long'), mapBtn), h('div', { class: 'cb-wrap' }, board, side)];
+    if (CB.map) { cbMapLoad(k); parts.push(cbMapBox()); setTimeout(() => { CB.lmap?.invalidateSize(); cbMapDraw(); }, 0); }
+    host.replaceChildren(...parts);
+  }
+  // The map under the board: each person's stops that day, numbered in time order, in their colour and joined in that
+  // order; hovering a tile lights its stop, tapping a stop opens the job.
+  function cbMapBox() {
+    if (CB.box) return CB.box;
+    CB.box = h('div', { class: 'map-box cb-map' }, h('p', { class: 'day-hint map-loading' }, 'Loading the map…'));
+    loadLeaflet().then(() => {
+      CB.box.replaceChildren();
+      CB.lmap = L.map(CB.box, { zoomControl: true, attributionControl: true }).setView([39.5, -98.35], 4);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(CB.lmap);
+      CB.group = L.layerGroup().addTo(CB.lmap);
+      new ResizeObserver(() => CB.lmap.invalidateSize()).observe(CB.box);
+      CB.fitted = null;
+      cbMapDraw();
+    }).catch((e) => CB.box.replaceChildren(h('p', { class: 'day-hint map-loading' }, e.message)));
+    return CB.box;
+  }
+  const CBP = new Map(); // recordId → its pins' elements, for hovering
+  function cbMapDraw() {
+    if (!CB.map || !CB.group || !CB.data || CB.mpDate !== CB.date) return;
+    CB.group.clearLayers();
+    CBP.clear();
+    const note = CB.box.querySelector('.cb-map-note') || CB.box.appendChild(h('p', { class: 'cb-map-note' }));
+    if (CB.mp?.off) { note.textContent = 'The map isn’t set up on this server yet (MAPBOX_TOKEN).'; return; }
+    const at = new Map((CB.mp?.points || []).filter((x) => x.kind === 'job').map((x) => [x.id, x]));
+    const pts = [];
+    let missing = 0;
+    for (const m of CB.data.members) {
+      const stops = CB.data.visits.filter((v) => v.memberIds.includes(m.id) && v.start != null).sort((a, b) => a.start - b.start);
+      const line = [];
+      stops.forEach((v, i) => {
+        const x = at.get(v.recordId);
+        if (!x) { missing++; return; }
+        const ll = [x.lat, x.lng];
+        line.push(ll); pts.push(ll);
+        const mk = L.marker(ll, { icon: L.divIcon({ className: 'cb-pin', html: `<span style="--orb:${jmColor(m.id)}">${i + 1}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }), title: `${m.name} · ${fmtTime(v.start)} ${v.label}` });
+        mk.bindTooltip(h('div', { class: 'cb-tip' }, h('b', {}, `${i + 1}. ${fmtTime(v.start)}–${fmtTime(v.end ?? v.start + 60)} · ${m.name}`), h('div', {}, v.label)), { direction: 'top', offset: [0, -12] });
+        mk.on('click', () => openJob(v.projectId, v.recordId, v.id));
+        mk.on('add', () => { const el = mk.getElement(); if (el) { el.dataset.record = v.recordId; (CBP.get(v.recordId) || CBP.set(v.recordId, []).get(v.recordId)).push(el); } });
+        mk.addTo(CB.group);
+      });
+      if (line.length > 1) L.polyline(line, { color: jmColor(m.id), weight: 4, opacity: 0.75, dashArray: '2 8', lineCap: 'round' }).addTo(CB.group);
+    }
+    note.textContent = pts.length ? (missing ? `${plural(missing, 'visit')} couldn’t be found on the map (no address).` : '') : CB.data.visits.length ? 'No addresses to show for these visits.' : 'No visits booked on this day.';
+    const key = CB.date + ':' + pts.length;
+    if (pts.length && CB.fitted !== key) { CB.lmap.fitBounds(pts, { maxZoom: 14, padding: [30, 30] }); CB.fitted = key; }
+  }
+  function cbHover(recordId, on) {
+    for (const el of CBP.get(recordId) || []) el.classList.toggle('on', on);
+  }
+
   // A phone: each person's visits that day, one person under another (an hour grid doesn't fit), then who's free and
   // the jobs still to schedule. Tapping a visit or a job opens the job.
   function crewDay(k, host, redraw) {
@@ -4713,7 +4949,7 @@
       const entries = calEntriesOn(d).sort((a, b) => (a.start ?? 9999) - (b.start ?? 9999) || a.createdAt - b.createdAt);
       const due = S.tasks.filter((t) => !t.done && forMe(t) && calTask(t) && t.due === d && !entries.some((e) => e.taskId === t.id));
       const list = [
-        ...entries.map((e) => ({ text: e.text, start: e.start, done: e.done, color: e.start != null && e.end != null ? e.color || 'violet' : null, open: () => openSheet(e), move: !e.repeat && !e.visitId ? { entry: e, from: d } : null })),
+        ...entries.map((e) => ({ text: e.text, start: e.start, done: e.done, color: e.start != null && e.end != null ? e.color || 'violet' : null, open: () => openSheet(e), move: !e.repeat ? { entry: e, from: d } : null })),
         ...due.map((t) => ({ text: t.text, task: true, open: () => openSheet({ text: t.text, taskId: t.id, date: d }), move: { task: t, from: d } })),
         ...calBills(d).map((b) => ({ text: '💵 ' + b.name, open: () => openTool('bills') })),
         ...calExtras(d),
@@ -17077,10 +17313,11 @@
     if (pjKind(p) !== 'job' || !jbIsJobList(t)) return null;
     if (!JB.flows) { jbLoad(); return null; }
     const cur = pjFlowOf(p, t);
-    const label = cur ? `${cur.icon || '⚡'} ${cur.name}` : 'None';
+    const label = cur ? cur.name : 'None';
     // A member sees which flow it is (from the board: members may not have the flow itself), no menu.
-    if (!amAdmin()) return p.flow ? h('span', { class: 'pj-flow is-ro', title: 'New jobs on this board start on this flow' }, 'Flow: ', h('b', {}, `${p.flow.icon || '⚡'} ${p.flow.name}`)) : null;
-    return h('button', { type: 'button', class: 'btn small pj-flow', 'aria-haspopup': 'menu', title: 'The job flow new jobs on this board start on', onclick: (e) => pjFlowMenu(e.currentTarget, p, t) }, '⚡ Flow: ', h('b', {}, label), h('span', { class: 'pj-flow-caret', 'aria-hidden': 'true' }, ' ▾'));
+    // Just ⚡ ▾ to the left of All boards (the owner, 2026-11-29); which flow it is shows on hover and to screen readers.
+    if (!amAdmin()) return p.flow ? h('span', { class: 'pj-flow is-ro is-on', role: 'img', 'aria-label': `Flow: ${p.flow.name}`, title: `Flow: ${p.flow.name}. New jobs on this board start on it` }, '⚡') : null;
+    return h('button', { type: 'button', class: 'pj-flow' + (cur ? ' is-on' : ''), 'aria-haspopup': 'menu', 'aria-label': `Flow: ${label}`, title: `Flow: ${label}. The job flow new jobs on this board start on`, onclick: (e) => pjFlowMenu(e.currentTarget, p, t) }, '⚡', h('span', { class: 'pj-flow-caret', 'aria-hidden': 'true' }, '▾'));
   }
   async function pjSetFlow(p, id, quiet) {
     try { const y = await api('PATCH', '/projects/' + p.id, { flowId: id }); prUpsertProject(y); renderProjects(); if (!quiet) toast(id ? 'New jobs on this board start on that flow' : 'New jobs on this board aren’t on a flow'); } catch (e) { toast(e.message); }
@@ -17123,16 +17360,16 @@
     sheet('New board', [h('div', { class: 'new-list bt-kinds' }, BT_KINDS.map(([k, ic, name, sub]) => h('button', { type: 'button', class: 'more-row bt-kind', 'data-kind': k, onclick: () => { closeSheet(); setTimeout(() => pjNewOpen(null, { kind: k }), 30); } },
       h('span', { class: 'app-ic bt-kind-ic' }, ic), h('span', { class: 'more-l' }, h('b', {}, name), h('small', {}, sub)), h('span', { class: 'more-chev', 'aria-hidden': 'true' }, '›'))))]);
   }
-  function btStrip() {
+  function btStrip(lead) {
     const tab = (id) => {
       const p = projById(id);
       const on = id === (PR.open || (PR.home || PR.newing ? null : btActive()));
       return h('div', { class: 'bt-tab' + (on ? ' on' : ''), role: 'tab', 'aria-selected': String(on), 'data-board': id, title: p.name, onclick: () => { if (PR.open !== id || PR.newing) openProject(id); },
         onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); btClose(id); } } },
-        h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, p.icon || '🗂️'), h('span', { class: 'bt-name' }, p.name),
+        h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, p.icon || '🗂️'), h('span', { class: 'bt-name' }, p.name), p.private ? h('small', { class: 'bt-lock', title: 'Private' }, '🔒') : null,
         h('button', { type: 'button', class: 'bt-x', 'aria-label': 'Close ' + p.name, title: 'Close tab', onclick: (e) => { e.stopPropagation(); btClose(id); } }, '×'));
     };
-    return h('div', { class: 'bt-strip', role: 'tablist', 'aria-label': 'Open boards' },
+    return h('div', { class: 'bt-strip', role: 'tablist', 'aria-label': 'Open boards' }, lead || null,
       h('button', { type: 'button', class: 'bt-all' + (PR.home ? ' on' : ''), 'aria-label': 'All boards', title: 'All boards', html: TAB_IC.projects || '▦', onclick: () => { PR.open = null; PR.newing = null; PR.home = true; renderProjects(); } }),
       ...btTabs().map(tab),
       h('button', { type: 'button', class: 'bt-add', 'aria-label': 'New board', title: 'New board', onclick: newBoardSheet }, '+'));
@@ -17170,7 +17407,9 @@
     // The open record's name being typed keeps its place, its words and the cursor through a redraw (its visits loading, say).
     const tIn = document.activeElement?.matches?.('#projects .pj-panel .pj-title') ? document.activeElement : null;
     const typing = tIn ? [panel?.dataset.id, tIn.value, tIn.selectionStart, tIn.selectionEnd] : null;
-    root.replaceChildren(btStrip(), ...(p ? projectView(p) : PR.newing && pjWide() ? pjNewPage() : projectsHome()).filter(Boolean));
+    // The view first: it settles which list is open, and the board's ⚡ flow menu sits at the start of the tab row.
+    const body = (p ? projectView(p) : PR.newing && pjWide() ? pjNewPage() : projectsHome()).filter(Boolean);
+    root.replaceChildren(btStrip(p ? pjFlowBtn(p, prType(p, PR.type) || p.types[0]) : null), ...body);
     if (!p && PR.newing && pjWide()) pjNewFocus();
     const now = $('#projects .pj-body');
     if (now && at) [now.scrollLeft, now.scrollTop] = at;
@@ -17715,20 +17954,19 @@
       t.views.length > 1 ? { label: 'Delete view', danger: true, run: () => { PR.view = null; prSchema(p, { op: 'removeView', typeId: t.id, viewId: x.id }); } } : null,
     ].filter(Boolean));
     return [
-      h('div', { class: 'pj-top' },
-        h('span', { class: 'pj-ic' }, p.icon), h('b', { class: 'pj-name' }, p.name), p.private ? h('small', { title: 'Private' }, '🔒') : null,
-        pjFlowBtn(p, t),
-        h('div', { class: 'pj-types' }, p.types.map((x) => h('button', { class: x.id === t.id ? 'on' : null, onclick: () => { PR.type = x.id; PR.view = null; PR.panel = null; renderProjects(); } }, `${x.icon || ''} ${x.name}`, h('small', {}, String(prRecs(p.id).filter((r) => r.typeId === x.id).length))))),
-        isTech(p) ? h('div', { class: 'pj-tools' }, h('button', { class: 'btn small', onclick: () => planFeatureSheet(p) }, '✦ Plan a feature'), h('button', { class: 'btn small', onclick: () => standupSheet(p) }, '☀️ Standup'), h('button', { class: 'btn small', onclick: () => techDocsSheet(p) }, '📚 Docs'), h('button', { class: 'btn small', onclick: () => githubSheet(p) }, '🐙 GitHub'),
-          t.key === 'tests' ? h('button', { class: 'btn small', onclick: async () => { try { const o = await api('POST', `/projects/${p.id}/test-run`, {}); PR.records.set(p.id, await api('GET', `/projects/${p.id}/records`)); renderProjects(); toast(`New test run: ${plural(o.reset, 'test')} to run`); } catch (e) { toast(e.message); } } }, '🧪 New test run') : null) : null,
-        h('button', { class: 'icon-btn', 'aria-label': 'Project options', html: I.more, onclick: more }),
-        h('button', { class: 'icon-btn pj-close', 'aria-label': 'Close Boards', html: I.close, onclick: closeProjects })),
+      // One row (the owner, 2026-11-29): the board's own header is gone. Its name is the open tab, its ⚡ flow is at the
+      // start of the tab row, a board with one list doesn't show the list's name, and ⋯ and ✕ end this row.
       h('div', { class: 'pj-bar' },
+        p.types.length > 1 ? h('div', { class: 'pj-types' }, p.types.map((x) => h('button', { class: x.id === t.id ? 'on' : null, onclick: () => { PR.type = x.id; PR.view = null; PR.panel = null; renderProjects(); } }, `${x.icon || ''} ${x.name}`, h('small', {}, String(prRecs(p.id).filter((r) => r.typeId === x.id).length))))) : null,
         h('div', { class: 'pj-views' }, t.views.map((x) => h('button', { class: x.id === v.id ? 'on' : null, onclick: () => { PR.view = x.id; renderProjects(); }, oncontextmenu: (e) => { e.preventDefault(); viewMenu(e, x); } }, { board: '▥ ', timeline: '▤ ', sprint: '🏃 ', calendar: '📅 ' }[x.kind] || '☰ ', x.name)),
           h('button', { class: 'pj-view-more', title: 'This view', 'aria-label': 'View options', onclick: (e) => viewMenu(e, v) }, '⌄'),
           h('button', { class: 'pj-view-add', title: 'Add a view', onclick: (e) => openMenu(e.currentTarget, [{ label: '☰ Table', run: () => prSchema(p, { op: 'addView', typeId: t.id, name: 'Table', kind: 'table' }, true) }, { label: '▥ Board', run: () => prSchema(p, { op: 'addView', typeId: t.id, name: 'Board', kind: 'board' }, true) }, t.fields.some((f) => f.type === 'date') ? { label: '📅 Calendar', run: () => prSchema(p, { op: 'addView', typeId: t.id, name: 'Calendar', kind: 'calendar' }, true) } : null].filter(Boolean)) }, '+')),
         search,
-        h('button', { class: 'btn primary-btn', onclick: () => (pjFlowOf(p, t) ? jbNewJob(pjFlowOf(p, t).id, { p, t }) : prNew(p, t)) }, `+ New ${(t.singular || 'record').toLowerCase()}`)),
+        h('button', { class: 'btn primary-btn', onclick: () => (pjFlowOf(p, t) ? jbNewJob(pjFlowOf(p, t).id, { p, t }) : prNew(p, t)) }, `+ New ${(t.singular || 'record').toLowerCase()}`),
+        isTech(p) ? h('div', { class: 'pj-tools' }, h('button', { class: 'btn small', onclick: () => planFeatureSheet(p) }, '✦ Plan a feature'), h('button', { class: 'btn small', onclick: () => standupSheet(p) }, '☀️ Standup'), h('button', { class: 'btn small', onclick: () => techDocsSheet(p) }, '📚 Docs'), h('button', { class: 'btn small', onclick: () => githubSheet(p) }, '🐙 GitHub'),
+          t.key === 'tests' ? h('button', { class: 'btn small', onclick: async () => { try { const o = await api('POST', `/projects/${p.id}/test-run`, {}); PR.records.set(p.id, await api('GET', `/projects/${p.id}/records`)); renderProjects(); toast(`New test run: ${plural(o.reset, 'test')} to run`); } catch (e) { toast(e.message); } } }, '🧪 New test run') : null) : null,
+        h('button', { class: 'icon-btn', 'aria-label': 'Project options', html: I.more, onclick: more }),
+        h('button', { class: 'icon-btn pj-close', 'aria-label': 'Close Boards', html: I.close, onclick: closeProjects })),
       p.template === 'board' && !p.archived && PR.records.has(p.id) && !prRecs(p.id).length && v.kind === 'board' ? h('div', { class: 'pj-blank-hint' },
         h('span', {}, h('b', {}, 'A blank board. '), 'Click a column’s name to rename it, ', h('b', {}, '+ Add column'), ' for more, ', h('b', {}, '+ New'), ' for a job. Open a job for its customer, tasks, campaigns and ', h('b', {}, '+ Add a detail'), '.'),
         h('button', { class: 'btn small pj-blank-tpl', onclick: () => newProjectSheet(null, { replace: p.id }) }, 'Use a template instead')) : null,
@@ -20559,7 +20797,10 @@
 
   // The team's schedule is Calendar → Crew (the owner, 2026-11-29: "remove the schedule sub tab from Jobs tab"); its week is this.
   const jbSunday = (k) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d.toISOString().slice(0, 10); };
-  function jbWeek(host, redraw = jbRender) {
+  // opts.direct (Calendar → Crew, the owner 2026-11-29: "the card doesnt pop up when you drag a job onto the schedule"):
+  // a job dropped on a person and day is booked there and then, after their last visit that day (else 9am), an hour,
+  // with Undo. Otherwise it opens the visit sheet on that day.
+  function jbWeek(host, redraw = jbRender, opts = {}) {
     const week = jbSunday(JB.day);
     if (!JB.wk || JB.wk.week !== week) {
       if (!JB.wkBusy) { JB.wkBusy = true; api('GET', '/schedule?week=' + week).then((y) => { JB.wk = y; }).catch((e) => toast(e.message)).finally(() => { JB.wkBusy = false; redraw(); }); }
@@ -20570,6 +20811,16 @@
     const book = (memberId, day, item) => {
       const p = projById(item.projectId);
       if (!p) return;
+      if (opts.direct) {
+        const i = JB.wk.days.indexOf(day);
+        const cells = JB.wk.people.find((x) => x.id === memberId)?.cells?.[i] || [];
+        const after = Math.max(0, ...cells.map((v) => v.end ?? (v.start != null ? v.start + 60 : 0)));
+        const start = Math.min(after ? Math.ceil(after / 15) * 15 : 540, 23 * 60 - 60);
+        const who = JB.wk.people.find((x) => x.id === memberId)?.name || '';
+        const again = () => { JB.wk = null; TS.data = null; redraw(); };
+        cbBook(item, { kind: 'Visit', date: day, start, end: start + 60, memberIds: [memberId] }, `Booked ${item.label}: ${dayName(day).split(',')[0]} ${fmtTime(start)}, ${who}`, again).then(again, (er) => toast(er.message));
+        return;
+      }
       (async () => { if (!PR.records.has(p.id)) PR.records.set(p.id, (await prCall('GET', `/projects/${p.id}/records`)) || []); const r = recById(p.id, item.recordId); if (r) visitSheet(p, prType(p, r.typeId), r, null, { date: day, start: 540, end: 600, memberIds: [memberId] }); })();
     };
     const head = h('div', { class: 'jw-row jw-head' }, h('div', { class: 'jw-name' }), ...JB.wk.days.map((d) => h('div', { class: 'jw-day' + (d === todayKey() ? ' today' : '') }, dayName(d).split(',')[0])));

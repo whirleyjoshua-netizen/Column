@@ -62,7 +62,7 @@ await A.tap(`document.querySelector('#projects .pj-bids input')`);
 await A.until(`!!document.querySelector('#projects .pjn .pj-trade')`);
 await A.tap(`[...document.querySelectorAll('#projects .pj-trade')].find((b) => b.textContent.includes('Windows and doors'))`);
 await A.tap(`document.querySelector('#projects .pjn-create')`);
-ok(await A.until(`[...document.querySelectorAll('#projects .pj-types button')].map((b) => b.textContent.replace(/\\d+$/, '').trim()).join('|').endsWith('|🧾 Quotes|📐 Bids|🏢 Clients|🏷️ Price list') && document.querySelector('#projects .pj-name')?.textContent === 'Estimating'`), 'a trades project that bids: its jobs, then Quotes, Bids, Clients, Price list');
+ok(await A.until(`[...document.querySelectorAll('#projects .pj-types button')].map((b) => b.textContent.replace(/\\d+$/, '').trim()).join('|').endsWith('|🧾 Quotes|📐 Bids|🏢 Clients|🏷️ Price list') && document.querySelector('#projects .bt-tab.on .bt-name')?.textContent === 'Estimating'`), 'a trades project that bids: its jobs, then Quotes, Bids, Clients, Price list');
 await A.tap(`[...document.querySelectorAll('#projects .pj-types button')].find((b) => b.textContent.includes('Quotes'))`);
 ok(await A.until(`[...document.querySelectorAll('#projects .pj-col-h b')].map((b) => b.textContent).join(',') === 'Draft,Sent,Viewed,Accepted,Declined,Expired'`), 'quotes open as a board by status');
 const tabTo = (name) => A.tap(`[...document.querySelectorAll('#projects .pj-types button')].find((b) => b.textContent.includes(${JSON.stringify(name)}))`);

@@ -91,7 +91,7 @@ try {
   await sleep(700);
   ok(await A.ev(`${P('.pjn-name')}.value === 'Ops' && document.activeElement === ${P('.pjn-name')}`), 'a project made elsewhere doesn’t wipe the name being typed');
   await A.tap(P('.pjn-create'));
-  ok(await A.until(`${P('.pj-name')}?.textContent === 'Ops'`), 'Create makes it and opens it');
+  ok(await A.until(`${P('.bt-tab.on .bt-name')}?.textContent === 'Ops'`), 'Create makes it and opens it');
   // Trades: pick the kinds of work right there.
   await A.tap(`document.querySelector('#projects .bt-strip [aria-label="All boards"]')`);
   await A.tap(`[...document.querySelectorAll('#projects .btn')].find((b) => b.textContent === 'Use a template')`);
@@ -107,7 +107,7 @@ try {
   ok(await A.until(`[...document.querySelectorAll('#projects .pjn-d-gets li')].map((x) => x.textContent).join('|') === 'Jobs|Clients|Quotes|Bids|Price list'`), 'We bid on jobs too adds Quotes, Bids and a Price list to what you get');
   ok(await A.ev(`${P('.pjn-name')}.value === 'Field jobs' && ${P('.pj-trade[aria-pressed=true]')} !== null`), 'and keeps the name and the work picked');
   await A.tap(P('.pjn-create'));
-  ok(await A.until(`${P('.pj-name')}?.textContent === 'Field jobs' && [...document.querySelectorAll('#projects .pj-types button')].some((b) => b.textContent.includes('Quotes'))`, 8000), 'Create makes the jobs project, with quotes');
+  ok(await A.until(`${P('.bt-tab.on .bt-name')}?.textContent === 'Field jobs' && [...document.querySelectorAll('#projects .pj-types button')].some((b) => b.textContent.includes('Quotes'))`, 8000), 'Create makes the jobs project, with quotes');
   // Escape goes back; Describe shows its box in the page.
   await A.tap(`document.querySelector('#projects .bt-strip [aria-label="All boards"]')`);
   await A.tap(`[...document.querySelectorAll('#projects .btn')].find((b) => b.textContent === 'Use a template')`);
