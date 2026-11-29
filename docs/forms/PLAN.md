@@ -76,8 +76,19 @@ there, it can't move to the same place, equipment goes one by one, and a tool sw
 
 **Tests:** tests/forms2.mjs (5562, CI) and tests/forms2_ui.mjs (5563/9771).
 
+## Step 3 (built 2026-11-29)
+
+**Scanning a QR label offers the team's forms**, with what was scanned already picked. The label can be on a unit
+of equipment, an item or a place, and the sheet that opens shows each form with a field for that kind of thing.
+Equipment only gets a checkout form while it's in and a return form while it's out. Forms for owners and admins show
+only to them. The same row shows when the unit, item or place is opened from Inventory.
+
+Opened outside a chat, the form asks where to post the card (#general or a chat the person is in). That choice is
+fixed once a photo is added, since the photos are uploaded into that chat.
+
+Nothing changed on the server: the send checks the picked unit as before. Test: tests/forms3_ui.mjs (5564/9772).
+
 ## Later steps (not built yet)
-3. QR labels: scanning an equipment label offers the team's checkout form with the unit already picked.
 4. More actions: Finance (money out, waiting for an OK over an amount), time off (shifts), move a job's stage,
    inventory request.
 5. A public link for a form (customers, subs), and one builder for sign-off forms and campaign question lists.

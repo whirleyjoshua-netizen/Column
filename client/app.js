@@ -2078,7 +2078,8 @@
     }).catch(() => {});
   }
   // A search box and the matches from the server (jobs the person can see, the team's equipment or places).
-  function formPicker(kind, pre = '') {
+  // preset: { id, label } already picked (a scanned label), kept picked until they search for something else.
+  function formPicker(kind, pre = '', preset = null) {
     const q = h('input', { type: 'search', class: 'fm-q', value: pre, placeholder: { job: 'Search jobs', equipment: 'Search equipment', place: 'Search places', stock: 'Search stock', contact: 'Search contacts' }[kind], 'aria-label': 'Search' });
     const sel = h('select', { class: 'fm-sel' }, h('option', { value: '' }, 'Loading…'));
     let n = 0, t = null;
@@ -2092,6 +2093,7 @@
         const where = (o) => (o.places ? ' · ' + (o.places.length ? o.places.map((y) => `${(+y.n).toLocaleString()} at ${y.name}`).join(', ') : 'none in stock') : '');
         sel.replaceChildren(h('option', { value: '' }, x.options.length ? 'Pick one' : 'Nothing matches'), ...x.options.map((o) => h('option', { value: o.id }, o.label + (o.sub ? ' · ' + o.sub : '') + st(o) + where(o))));
         if (x.options.length && q.value.trim()) sel.value = x.options[0].id; // only what they searched for is picked for them
+        else if (preset) { if (![...sel.options].some((o) => o.value === preset.id)) sel.append(h('option', { value: preset.id }, preset.label)); sel.value = preset.id; }
       } catch (e) { if (my === n) sel.replaceChildren(h('option', { value: '' }, e.message)); }
     };
     q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
@@ -2099,22 +2101,21 @@
     return { el: h('div', { class: 'fm-pick' }, q, sel), value: () => sel.value };
   }
   // Where a form's photos are uploaded: the chat or stack its card goes to (a thread's, for a reply).
-  const formFilesDest = (view) => {
-    const d = destOf(view);
+  const formFilesDest = (d) => {
     if (!d.parentId) return d;
     const par = S.items.find((x) => x.id === d.parentId);
     return { stackId: par?.stackId || null, channelId: par?.channelId || null };
   };
   // An image put up for a form: it waits, out of the feed, until the form is sent (forms.js).
-  async function formUpload(blob, name, view) {
-    const d = formFilesDest(view);
+  async function formUpload(blob, name, where) {
+    const d = formFilesDest(where());
     const qs = new URLSearchParams({ name, type: blob.type || 'image/png', form: '1', ...(d.stackId ? { stackId: d.stackId } : {}), ...(d.channelId ? { channelId: d.channelId } : {}) });
     const it = await put('/api/upload?' + qs, blob, () => {});
     upsert(it);
     return it;
   }
   // Photos: taken or picked, uploaded as they're added, shown small, each can be taken off.
-  function formPhotos(view) {
+  function formPhotos(where) {
     const ids = [], wrap = h('div', { class: 'fm-photos' });
     const input = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden' });
     const add = h('button', { type: 'button', class: 'btn small fm-addph', onclick: () => input.click() }, '📷 Add photos');
@@ -2124,7 +2125,7 @@
       const files = [...input.files].filter((y) => /^image\//.test(y.type)).slice(0, 10 - ids.length);
       input.value = '';
       add.disabled = true; add.textContent = 'Uploading…';
-      try { for (const file of files) { const it = await formUpload(file, file.name || 'Photo.jpg', view); ids.push({ id: it.id, name: it.name, url: URL.createObjectURL(file) }); } }
+      try { for (const file of files) { const it = await formUpload(file, file.name || 'Photo.jpg', where); ids.push({ id: it.id, name: it.name, url: URL.createObjectURL(file) }); } }
       catch (e) { toast(e.message); }
       add.disabled = false; add.textContent = '📷 Add photos';
       draw();
@@ -2133,7 +2134,7 @@
     return { el: wrap, value: () => ids.map((x) => x.id) };
   }
   // A signature, drawn here. Uploaded when the form is sent (again if it's redrawn).
-  function formSignature(view) {
+  function formSignature(where) {
     const sp = signPad();
     let up = null, dirty = true;
     sp.pad.addEventListener('pointerdown', () => (dirty = true));
@@ -2143,13 +2144,19 @@
         if (!sp.inked()) return '';
         if (up && !dirty) return up;
         const blob = await new Promise((r) => sp.pad.toBlob(r, 'image/png'));
-        up = (await formUpload(blob, 'Signature.png', view)).id; dirty = false;
+        up = (await formUpload(blob, 'Signature.png', where)).id; dirty = false;
         return up;
       } };
   }
-  // Filling one in. The words typed after the command go in its first field.
-  function formSendSheet(f, view, typed = '') {
+  // Filling one in. The words typed after the command go in its first field. Opened outside a chat (a scanned label,
+  // view null), it asks which chat to post in; preset[fieldId] is { id, label } already picked.
+  function formSendSheet(f, view, typed = '', preset = {}) {
     const get = {};
+    const chats = (S.workspace.channels || []).filter((c) => !c.archived);
+    const postIn = view ? null : h('select', { class: 'fm-postin' }, h('option', { value: '' }, '#general'), chats.map((c) => h('option', { value: c.id }, '#' + c.name)));
+    const where = () => (view ? destOf(view) : { stackId: null, channelId: postIn.value || null });
+    // Photos go up into the chat picked, so it's fixed once one is added.
+    const filesWhere = () => { if (postIn) postIn.disabled = true; return where(); };
     const rows = f.fields.map((fd, i) => {
       const pre = i === 0 ? typed : '';
       let el, val;
@@ -2164,24 +2171,39 @@
       } else if (fd.type === 'member') {
         el = h('select', {}, h('option', { value: '' }, fd.required ? 'Pick someone' : 'Me'), S.workspace.members.map((m) => h('option', { value: m.id }, m.name)));
         val = () => el.value;
-      } else if (['job', 'equipment', 'place', 'contact'].includes(fd.type)) { const p = formPicker(fd.type, pre); el = p.el; val = p.value; }
+      } else if (['job', 'equipment', 'place', 'contact'].includes(fd.type)) { const p = formPicker(fd.type, pre, preset[fd.id]); el = p.el; val = p.value; }
       else if (fd.type === 'stock') {
-        const p = formPicker('stock', pre), n = h('input', { inputmode: 'decimal', class: 'fm-qty', placeholder: 'How many', 'aria-label': 'How many' });
+        const p = formPicker('stock', pre, preset[fd.id]), n = h('input', { inputmode: 'decimal', class: 'fm-qty', placeholder: 'How many', 'aria-label': 'How many' });
         el = h('div', { class: 'fm-stock' }, p.el, n);
         val = () => (p.value() ? { itemId: p.value(), qty: n.value.trim() } : '');
-      } else if (fd.type === 'photo') { const p = formPhotos(view); el = p.el; val = p.value; }
-      else if (fd.type === 'signature') { const p = formSignature(view); el = p.el; val = p.value; }
+      } else if (fd.type === 'photo') { const p = formPhotos(filesWhere); el = p.el; val = p.value; }
+      else if (fd.type === 'signature') { const p = formSignature(filesWhere); el = p.el; val = p.value; }
       else { el = h('input', { value: pre }); val = () => el.value; }
       get[fd.id] = val;
       // Fields with buttons in them aren't labels: a click anywhere in a label would press its first button.
       return h(['photo', 'signature', 'stock'].includes(fd.type) ? 'div' : 'label', { class: 'fm-field', 'data-type': fd.type }, fd.label + (fd.required ? ' *' : ''), el, fd.hint ? h('small', { class: 'hint' }, fd.hint) : null);
     });
     const does = f.action?.kind && f.action.kind !== 'save' ? h('p', { class: 'day-hint fm-does' }, `Sending it will: ${formDoes(f).toLowerCase()}.`) : null;
-    sheet(`${f.icon} ${f.name}`, [h('div', { class: 'fm-send' }, does, ...rows)], async () => {
+    sheet(`${f.icon} ${f.name}`, [h('div', { class: 'fm-send' }, does, postIn ? h('label', { class: 'fm-field' }, 'Post it in', postIn) : null, ...rows)], async () => {
       const answers = {};
       for (const [k, v] of Object.entries(get)) answers[k] = await v();
-      await api('POST', `/forms/${f.id}/send`, { answers, ...destOf(view) });
+      await api('POST', `/forms/${f.id}/send`, { answers, ...where() });
+      if (!view) toast(`Sent in ${postIn.selectedOptions[0].textContent}`);
     }, 'Send');
+  }
+  // A scanned label's forms (docs/forms/PLAN.md, step 3): the team's forms with a field for this kind of thing, with
+  // it already picked. Equipment: a checkout form only while it's in, a return form only while it's out.
+  function formsForScan(kind, status) {
+    if (!FM.list) { loadForms(); return []; }
+    return FM.list.filter((f) => (f.who !== 'admins' || amAdmin()) && f.fields.some((fd) => fd.type === kind)
+      && !(kind === 'equipment' && ((f.action?.kind === 'checkout' && status !== 'available') || (f.action?.kind === 'return' && status !== 'out'))));
+  }
+  function formScanRow(kind, x, status) {
+    const list = formsForScan(kind, status);
+    if (!list.length) return null;
+    const open = (f) => { const fd = f.fields.find((y) => y.type === kind); closeSheet(); formSendSheet(f, null, '', { [fd.id]: { id: x.id, label: x.name } }); };
+    return h('div', { class: 'fm-scan' }, h('small', { class: 'hint' }, 'Your team’s forms'),
+      h('div', { class: 'btns' }, list.map((f, i) => h('button', { class: 'btn small fm-scan-btn' + (i === 0 ? ' primary-btn' : ''), 'data-form': f.id, onclick: () => open(f) }, `${f.icon} ${f.name}`))));
   }
   // The card a sent form is, in the chat.
   function formCardEl(it) {
@@ -15295,6 +15317,7 @@
     const x = got.item, admin = INVS.data?.canManage;
     const places = INVS.data.places;
     if (x.track === 'units') return invUnitsSheet(x, got, admin);
+    if (!FM.list) await loadForms();
     const act = (kind, p) => h('button', { class: 'btn small inv-act', 'data-act': kind, onclick: () => invMoveSheet(x, kind, p?.id) }, { use: 'Use', move: 'Move', count: 'Count', return: 'Bring back', receive: 'Receive' }[kind]);
     const rows = places.filter((p) => (x.stock[p.id] || 0) > 0 || admin).map((p) => h('div', { class: 'inv-at', 'data-place': p.id },
       h('span', {}, h('b', {}, p.name), h('small', {}, `${invQty(x.stock[p.id] || 0)} ${x.unit}`)),
@@ -15304,6 +15327,7 @@
       h('div', { class: 'inv-sum' }, h('div', { class: 'inv-stat' + (x.low ? ' inv-warn' : '') }, h('b', {}, `${invQty(x.onHand)} ${x.unit}`), h('small', {}, x.low ? `On hand · low (reorder at ${invQty(x.reorderAt)})` : x.reorderAt != null ? `On hand · reorder at ${invQty(x.reorderAt)}` : 'On hand')),
         admin && x.cost != null ? h('div', { class: 'inv-stat' }, h('b', {}, invMoney(x.value)), h('small', {}, `Value · ${invMoney(x.cost)} each`)) : null,
         admin && x.price != null ? h('div', { class: 'inv-stat' }, h('b', {}, invMoney(x.price)), h('small', {}, 'Price')) : null),
+      formScanRow('stock', x),
       h('div', { class: 'inv-ats' }, rows.length ? rows : h('p', { class: 'day-hint' }, 'None on hand.')),
       h('div', { class: 'btns inv-item-acts' }, admin ? act('receive') : null, act('return'), h('button', { class: 'btn small inv-item-ask', onclick: () => invRequestSheet(x) }, 'Request some'), h('button', { class: 'btn small inv-item-label', onclick: () => invPrintFor({ items: [x.id] }) }, 'Print QR label'), admin ? h('button', { class: 'btn small', onclick: () => invItemForm(x) }, 'Edit details') : null),
       x.notes ? h('p', { class: 'inv-notes' }, x.notes) : null,
@@ -15659,6 +15683,7 @@
     try { got = await api('GET', '/inventory/units/' + id); } catch (e) { return toast(e.message); }
     const u = got.unit, x = got.item, admin = INVS.data?.canManage;
     if (!INVS.data) await loadInventory();
+    if (!FM.list) await loadForms();
     const act = async (body, done) => { try { await api('POST', `/inventory/units/${u.id}/act`, body); toast(done); await loadInventory(); invUnitSheet(u.id); } catch (e) { toast(e.message); } };
     const btn = (label, cls, run) => h('button', { class: 'btn small ' + cls, onclick: run }, label);
     const here = async () => { toast('Finding where you are…'); try { const at = await whereAmI(); act({ act: 'here', ...at }, 'Noted where it is'); } catch (e) { toast(e.message); } };
@@ -15678,6 +15703,7 @@
       h('p', { class: 'day-hint' }, [x.name, u.serial && 'Serial ' + u.serial].filter(Boolean).join(' · ')),
       h('p', {}, h('span', { class: 'inv-status c-' + INV_STATUS[u.status][1] }, INV_STATUS[u.status][0]), ' ', invUnitWhere(u)),
       u.location ? h('p', { class: 'day-hint' }, `Last seen ${u.location.address || `${u.location.lat}, ${u.location.lng}`} · ${ago(u.location.at)}`, ' ', h('a', { href: `https://www.openstreetmap.org/?mlat=${u.location.lat}&mlon=${u.location.lng}#map=17/${u.location.lat}/${u.location.lng}`, target: '_blank', rel: 'noopener' }, 'Map')) : null,
+      formScanRow('equipment', u, u.status),
       h('div', { class: 'btns inv-u-acts' }, acts.filter(Boolean)),
       u.hasCombo ? h('p', { class: 'inv-combo-row' }, 'Lock combo: ', comboBox, h('button', { class: 'linkish inv-u-reveal', onclick: reveal }, 'Show'), h('small', { class: 'muted' }, ' (every look is logged)')) : null,
       u.notes ? h('p', { class: 'inv-notes' }, u.notes) : null,
@@ -15807,6 +15833,7 @@
         h('button', { class: 'btn small', onclick: () => invItemSheet(x.id) }, 'Open')));
     sheet(`${INV_KIND[p.kind]?.[0] || '📦'} ${p.name}`, [
       h('p', { class: 'day-hint' }, [INV_KIND[p.kind]?.[1], who ? who.name + '’s' : '', p.address].filter(Boolean).join(' · ') || 'A place'),
+      formScanRow('place', p),
       h('div', { class: 'inv-ats inv-here' }, here.length ? here.map(row) : h('p', { class: 'day-hint' }, 'Nothing here yet.')),
       h('div', { class: 'btns inv-place-acts' },
         admin ? h('button', { class: 'btn small inv-p-receive', onclick: () => invMoveSheet(null, 'receive', p.id) }, 'Receive here') : null,
@@ -18897,7 +18924,7 @@
       const u = await api('POST', `/inventory/scan/${encodeURIComponent(tag)}`).catch(() => null);
       if (u) {
         openTool('inventory');
-        await loadInventory();
+        await Promise.all([loadInventory(), FM.list ? null : loadForms()]);
         return u.kind === 'place' ? invPlaceView(u.placeId) : u.kind === 'item' ? invItemSheet(u.itemId) : invUnitSheet(u.unitId);
       }
     }
