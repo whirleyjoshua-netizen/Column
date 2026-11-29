@@ -20679,7 +20679,7 @@
       phase: () => (j.stage ? h('span', { class: 'jb-phase', style: `--orb:${jbStageColor(j)}` }, j.stage) : h('span', { class: 'muted' }, '—')),
       service: () => jbServiceOf(j) || h('span', { class: 'muted' }, '—'),
       flow: () => (r ? h('span', { class: 'jb-flowc' },
-        h('span', { class: 'jb-flowl' }, h('span', { class: 'lead-bar', style: '--c:var(--accent)' }, h('i', { style: `width:${Math.round((r.done / Math.max(1, r.total)) * 100)}%` })), h('small', { class: 'muted' }, `${r.done}/${r.total}`)),
+        h('span', { class: 'jb-flowl' }, h('span', { class: 'lead-bar', style: '--c:var(--accent)' }, h('i', { style: `width:${Math.round((r.done / Math.max(1, r.total)) * 100)}%` })), h('small', { class: 'muted' }, `${r.flowName} · ${r.done}/${r.total}`)),
         r.current && jbMayNext({ ...r.current, state: 'current' }) ? h('button', { type: 'button', class: 'btn small jb-next', 'data-next': j.id, title: `${r.flowName}: open the job at this step`, onclick: () => jbGo(j.projectId, j.id) }, `${JB_KIND[r.current.kind]?.[0] || ''} ${r.current.name}`)
           : r.current ? h('small', { class: 'muted jb-at', 'data-at': j.id }, `Next: ${r.current.name}`) : r.status === 'done' ? h('span', { class: 'jb-done' }, '✓ Done') : null)
         : h('small', { class: 'muted' }, j.legacy ? 'On campaign steps' : 'Not on a flow')),
