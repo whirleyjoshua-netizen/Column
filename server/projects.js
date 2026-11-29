@@ -1664,6 +1664,20 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
       if (m === 'POST' && !b) {
         const body = await readJson(req, 50_000);
         const trades = body.template === 'trades';
+        // Setup's Jobs project (the team audit, step 4): running setup again adds the trades newly picked to it, instead of
+        // a second Jobs board each time. A Jobs project made any other way is a new one.
+        const mine = trades && body.setup === true && db.projects[ws.setup?.jobsProjectId];
+        if (mine && mine.wsId === ws.id && sees(mine, auth.memberId)) {
+          for (const k of [...new Set(Array.isArray(body.trades) ? body.trades.map(String) : [])]) {
+            const src = tradeType(k);
+            if (!src || mine.types.some((x) => x.key === src.key) || mine.types.length >= MAX_TYPES) continue;
+            mine.types.push(typeFrom(src, (key) => mine.types.find((x) => x.key === key)?.id));
+          }
+          mine.updatedAt = Date.now();
+          save();
+          projectNews(mine);
+          return send(res, 200, publicProject(mine));
+        }
         const tech = body.template === 'tech';
         const described = body.template === 'described' && cleanSpec(body.spec);
         if (described && !described.types.length) throw bad('Describe at least one list.');
@@ -1673,6 +1687,7 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
         // A software project's keys start with letters from its name: Atlas → ATL-1.
         if (tech) for (const t of p.types) for (const f of t.fields) if (f.type === 'autonumber') f.prefix = techPrefix(p.name);
         db.projects[p.id] = p;
+        if (trades && body.setup === true) (ws.setup ||= {}).jobsProjectId = p.id;
         projectNews(p);
         return send(res, 200, publicProject(p));
       }
@@ -2918,5 +2933,17 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
     if (n) save();
     return n;
   }
-  return { kindStepsAll, mayEditJob, onVisit: (rec, memberId) => !!visitorsOf(rec.id)?.has(memberId), seesRec, seesJob, reseeJob, reseeAll, reseeWs, isJobT, pricedWrite, rawFor, seesPrices, viewOf, FULL, isPriced, pricedIds, redactValues, jobRecord, announceRecord, publicRecordOf: (rec, view = null) => publicRecord(rec, view), typeOfP: (p, id) => typeOf(p, id), profileOf, moveLicensesOut, isProfile, autoSetClean, autoSetValues, autoUpdate, carryOver, dateField, dateOf, recName, importProject, cleanSpec, createRecord, publicRecord, updateRecord, route, v1, keyAuth, makeHook, publicHook, deliver, emit, quoteOf, quotePage, seesMsg, stateFor, sees, recordActivity, recordNews, words, fillFromProject, fromProjectOk, recordStory, priceList, recordAt, itemsTotals, shareRecord, TEMPLATES: Object.fromEntries(Object.entries(TEMPLATES).map(([k, t]) => [k, { name: t.name, icon: t.icon, about: t.about }])) };
+  // A project's Price list (setup's "Do you send quotes?"), the ready-made one, once.
+  function addPriceList(p) {
+    if (p.types.some((x) => x.key === 'price_list') || p.types.length >= MAX_TYPES) return null;
+    const src = Object.values(TEMPLATES).flatMap((x) => x.types).find((x) => x.key === 'price_list');
+    if (!src) return null;
+    const nt = typeFrom(src, (k) => p.types.find((x) => x.key === k)?.id);
+    p.types.push(nt);
+    p.updatedAt = Date.now();
+    save();
+    projectNews(p);
+    return nt;
+  }
+  return { addPriceList, kindStepsAll, mayEditJob, onVisit: (rec, memberId) => !!visitorsOf(rec.id)?.has(memberId), seesRec, seesJob, reseeJob, reseeAll, reseeWs, isJobT, pricedWrite, rawFor, seesPrices, viewOf, FULL, isPriced, pricedIds, redactValues, jobRecord, announceRecord, publicRecordOf: (rec, view = null) => publicRecord(rec, view), typeOfP: (p, id) => typeOf(p, id), profileOf, moveLicensesOut, isProfile, autoSetClean, autoSetValues, autoUpdate, carryOver, dateField, dateOf, recName, importProject, cleanSpec, createRecord, publicRecord, updateRecord, route, v1, keyAuth, makeHook, publicHook, deliver, emit, quoteOf, quotePage, seesMsg, stateFor, sees, recordActivity, recordNews, words, fillFromProject, fromProjectOk, recordStory, priceList, recordAt, itemsTotals, shareRecord, TEMPLATES: Object.fromEntries(Object.entries(TEMPLATES).map(([k, t]) => [k, { name: t.name, icon: t.icon, about: t.about }])) };
 }
