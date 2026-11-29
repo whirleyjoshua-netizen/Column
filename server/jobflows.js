@@ -1216,20 +1216,33 @@ export function jobFlowsModule(ctx) {
       if (m === 'GET' && !b) { const sp = new URL(req.url, 'http://x').searchParams; return send(res, 200, { jobs: jobsList(ws, auth, { flow: sp.get('flow'), q: sp.get('q') }) }); }
       if (m === 'POST' && !b) {
         const body = await readJson(req, 200_000);
-        const flow = db.jobFlows[body.flowId];
-        if (!flow || flow.wsId !== ws.id || !flow.activeVersionId) return send(res, 404, { error: 'That flow is gone.' });
-        if (flow.archived) return send(res, 400, { error: 'That flow is archived, so new jobs can’t start on it.' });
-        const version = activeVersion(flow);
-        if (version.body.whoCreates !== 'everyone' && !admin) return send(res, 403, { error: 'Only owners and admins start jobs on this flow.' });
-        const p = db.projects[version.body.list.projectId];
-        const t = p && p.types.find((x) => x.id === version.body.list.typeId);
-        if (!p || p.wsId !== ws.id || !PJ.sees(p, auth.memberId) || !t) return send(res, 404, { error: 'That flow’s job list is gone.' });
+        // On a flow (its list), or with no flow on a list (Services, 2026-11-29: a job from services needn't be on a flow;
+        // the same checks as adding a record to that list).
+        let flow = null, version = null, p, t;
+        if (body.flowId || !body.list) {
+          flow = db.jobFlows[body.flowId];
+          if (!flow || flow.wsId !== ws.id || !flow.activeVersionId) return send(res, 404, { error: 'That flow is gone.' });
+          if (flow.archived) return send(res, 400, { error: 'That flow is archived, so new jobs can’t start on it.' });
+          version = activeVersion(flow);
+          if (version.body.whoCreates !== 'everyone' && !admin) return send(res, 403, { error: 'Only owners and admins start jobs on this flow.' });
+          p = db.projects[version.body.list.projectId];
+          t = p && p.types.find((x) => x.id === version.body.list.typeId);
+          if (!p || p.wsId !== ws.id || !PJ.sees(p, auth.memberId) || !t) return send(res, 404, { error: 'That flow’s job list is gone.' });
+        } else {
+          p = db.projects[String(body.list.projectId || '')];
+          t = p && p.types.find((x) => x.id === body.list.typeId);
+          if (!p || p.wsId !== ws.id || p.archived || !PJ.sees(p, auth.memberId) || !isJobList(t)) return send(res, 404, { error: 'That job list is gone.' });
+        }
         const values = body.values && typeof body.values === 'object' ? { ...body.values } : {};
         if (PJ.pricedWrite(ws.id, auth.memberId, p, t, values)) return send(res, 403, { error: 'Prices are for owners and admins.' }); // docs/jobflows/PRICES.md §4
         if (body.contactId) { const cf = fieldBy(t, (f) => f.type === 'contact'); if (cf) values[cf.key] = String(body.contactId); }
+        // Its services (services.js): their lines (the business's prices, so a member may start one) and checklist. The
+        // lines being there means a flow's default items aren't added (commitRun only fills empty lines).
+        let sv = null;
+        try { sv = ctx.services?.jobParts(ws, body.serviceIds) || null; } catch (e) { if (e.status === 400) return send(res, 400, { error: e.message }); throw e; }
         // A retry with the same key gives back the same job; the same key for another job is refused.
         const key = body.key ? `${ws.id}:${auth.memberId}:${cleanText(body.key, 100)}` : null;
-        const sig = JSON.stringify({ f: flow.id, v: values });
+        const sig = JSON.stringify({ f: flow?.id || null, l: flow ? null : [p.id, t.id], s: sv?.serviceIds || [], v: body.values || {} });
         for (const [k, x] of keys) if (Date.now() - x.at > KEY_MS) keys.delete(k);
         if (key && keys.has(key)) {
           const x = keys.get(key);
@@ -1239,15 +1252,24 @@ export function jobFlowsModule(ctx) {
         }
         // The run is built against the job before either is kept: a throw keeps neither (nor uses up a job number).
         let run;
-        const made = PJ.jobRecord(ws, p, t, auth, values, req, body, (rec) => { run = buildRun(ws, auth, rec, flow, version); });
+        const made = PJ.jobRecord(ws, p, t, auth, values, req, body, (rec) => {
+          // Set on the job as a flow's default items are (prices in cents, as Items keep them), before the run is built.
+          if (sv) {
+            rec.serviceIds = sv.serviceIds;
+            const lf = itemsField(t), kf = fieldBy(t, (f) => f.type === 'checklist');
+            if (lf && sv.rows.length) rec.values[lf.id] = { rows: sv.rows, taxRate: 0 };
+            if (kf && sv.steps.length) rec.values[kf.id] = { items: sv.steps.map((text) => ({ id: rid(6), text, done: false })) };
+          }
+          if (flow) run = buildRun(ws, auth, rec, flow, version); });
         if (made.held) return send(res, made.held.status, made.held.body);
         const rec = made.rec;
-        commitRun(run);
-        if (version.body.stack) ensureStack(ws, rec);
+        if (run) commitRun(run);
+        if (version?.body.stack) ensureStack(ws, rec);
         if (key) keys.set(key, { sig, recordId: rec.id, at: Date.now() });
         PJ.announceRecord(rec, auth.member);
-        afterStart(ws, auth, run.c, run.tasks);
-        return send(res, 200, { job: PJ.publicRecordOf(rec, PJ.viewOf(ws.id, auth.memberId)), run: runView(ws, auth, run.c) });
+        if (run) afterStart(ws, auth, run.c, run.tasks);
+        else save();
+        return send(res, 200, { job: PJ.publicRecordOf(rec, PJ.viewOf(ws.id, auth.memberId)), run: run ? runView(ws, auth, run.c) : null });
       }
       const at = jobAt(ws, auth, b);
       if (!at) return send(res, 404, { error: 'That job is gone.' });

@@ -56,6 +56,7 @@ import { agentsModule, AGENTS, AGENT_LIST, agentDef } from './agents.js';
 import { bookingsModule } from './bookings.js';
 import { shiftsModule } from './shifts.js';
 import { timeClockModule } from './timeclock.js';
+import { servicesModule } from './services.js';
 import { analyticsModule } from './analytics.js';
 import { postizModule } from './postiz.js';
 import { integrationsModule } from './integrations.js';
@@ -9473,6 +9474,11 @@ async function api(req, res, url) {
     const out = await HQ.route(req, res, parts, auth, ws);
     if (out !== null) return;
   }
+  // Services (the owner, 2026-11-29): what the business sells, picked when a job starts. With Jobs (Boards' switch).
+  if (parts[0] === 'services') {
+    if (!toolsOf(ws).projects) return send(res, 403, { error: 'Boards are switched off for this team (Apps & Integrations → Kloomie apps).' });
+    return SV.route(req, res, ws, auth, parts[1]);
+  }
   {
     const jf = await JF.route(req, res, parts, auth, ws);
     if (jf !== null) return;
@@ -13755,7 +13761,8 @@ const STOCK = inventoryModule({ db, save, broadcast, rid, cleanText, readJson, s
   labelUrl: (tag) => `${PUBLIC_URL}/a/${tag}`,
   labelQr: (tag) => 'data:image/svg+xml;base64,' + Buffer.from(qrSvg(`${PUBLIC_URL}/a/${tag}`, { scale: 8 })).toString('base64'),
   projectFor: (pid, wsId, memberId) => { const p = db.projects[pid]; return p && p.wsId === wsId && PJ.sees(p, memberId) ? { p, records: Object.values(db.records).filter((r) => r.projectId === p.id) } : null; } });
-const JF = jobFlowsModule({ mayItems: (ws, auth) => mayDo(ws.id, auth.memberId, 'quotes') || mayDo(ws.id, auth.memberId, 'invoices'), jobChat: { ensure: (ws, rec) => jobChatEnsure(ws, rec), get: (ws, auth, rec) => jobChatGet(ws, auth, rec), made: (rec) => jobMade(rec) }, jobDir: { ensure: (ws, rec) => jobDirEnsure(ws, rec), of: (ws, rec) => ws.dirs.find((x) => x.recordId === rec.id) || null }, memberMay: (ws, auth, k) => memberMay(ws, auth, k), sendGate: (...a) => sendGate(...a), custPreview: (...a) => custPreview(...a), custDigest: (...a) => custDigest(...a), notify: (...a) => notify(...a), notifyAdmins: (...a) => notifyAdmins(...a), db, save, broadcast, rid, cleanText, readJson, send, isAdmin, PJ, toolsOf, goalsInOrder, tasksInOrder, applyTask, publicTask: (t) => publicTask(t), canSeeTask: (auth, t) => canSee(auth, 'task', t), stepsSoon: (w) => stepsSoon(w), sweepNow: (w, by, byId) => jobSteps(w, by, byId), visitsOf: (id) => visitsOf(id), needsMet: (g) => needsMet(g), noteWork: (t, was) => noteWork(t, was), makeInvoice: (...a) => INV.makeFor(...a), sendInvoice: (...a) => INV.sendIt(...a), invoiceTotals: (inv) => INV.totals(inv), invoiceUrl: (inv) => INV.publicInvoice(inv).url, flowTell: (...a) => flowTell(...a), flowReach: (c) => flowReach(c), flowMsg, customerOf: (rec) => jobCustomer(rec), teamClock: (ws) => ({ today: dayIn(tzOf(ws)), tomorrow: dayIn(tzOf(ws), Date.now() + 864e5), min: localNow(tzOf(ws), Date.now()).min }), teamReviewUrl: (ws) => custMsgsOf(ws).reviewUrl || '', saveNow: () => writeNow(), sendable: (ws) => !offline(ws.id) && !billingOf(ws).readOnly, shareRecord: (...a) => PJ.shareRecord(...a), quoteUrlOf: (rec) => (rec.share?.token ? `${PUBLIC_URL}/q/${rec.share.token}` : null), itemsTotals: (v) => PJ.itemsTotals(v), priceChanged: (ws, auth, x) => priceChanged(ws, auth, x), publicUrl: PUBLIC_URL, stock: STOCK,
+const SV = servicesModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, activeFlow: (f) => (f?.activeVersionId ? db.jobFlowVersions[f.activeVersionId] : null) });
+const JF = jobFlowsModule({ services: { jobParts: (ws, ids) => SV.jobParts(ws, ids) }, mayItems: (ws, auth) => mayDo(ws.id, auth.memberId, 'quotes') || mayDo(ws.id, auth.memberId, 'invoices'), jobChat: { ensure: (ws, rec) => jobChatEnsure(ws, rec), get: (ws, auth, rec) => jobChatGet(ws, auth, rec), made: (rec) => jobMade(rec) }, jobDir: { ensure: (ws, rec) => jobDirEnsure(ws, rec), of: (ws, rec) => ws.dirs.find((x) => x.recordId === rec.id) || null }, memberMay: (ws, auth, k) => memberMay(ws, auth, k), sendGate: (...a) => sendGate(...a), custPreview: (...a) => custPreview(...a), custDigest: (...a) => custDigest(...a), notify: (...a) => notify(...a), notifyAdmins: (...a) => notifyAdmins(...a), db, save, broadcast, rid, cleanText, readJson, send, isAdmin, PJ, toolsOf, goalsInOrder, tasksInOrder, applyTask, publicTask: (t) => publicTask(t), canSeeTask: (auth, t) => canSee(auth, 'task', t), stepsSoon: (w) => stepsSoon(w), sweepNow: (w, by, byId) => jobSteps(w, by, byId), visitsOf: (id) => visitsOf(id), needsMet: (g) => needsMet(g), noteWork: (t, was) => noteWork(t, was), makeInvoice: (...a) => INV.makeFor(...a), sendInvoice: (...a) => INV.sendIt(...a), invoiceTotals: (inv) => INV.totals(inv), invoiceUrl: (inv) => INV.publicInvoice(inv).url, flowTell: (...a) => flowTell(...a), flowReach: (c) => flowReach(c), flowMsg, customerOf: (rec) => jobCustomer(rec), teamClock: (ws) => ({ today: dayIn(tzOf(ws)), tomorrow: dayIn(tzOf(ws), Date.now() + 864e5), min: localNow(tzOf(ws), Date.now()).min }), teamReviewUrl: (ws) => custMsgsOf(ws).reviewUrl || '', saveNow: () => writeNow(), sendable: (ws) => !offline(ws.id) && !billingOf(ws).readOnly, shareRecord: (...a) => PJ.shareRecord(...a), quoteUrlOf: (rec) => (rec.share?.token ? `${PUBLIC_URL}/q/${rec.share.token}` : null), itemsTotals: (v) => PJ.itemsTotals(v), priceChanged: (ws, auth, x) => priceChanged(ws, auth, x), publicUrl: PUBLIC_URL, stock: STOCK,
   geocode: (addr) => (routesOn() ? geocodeOnce(addr, 5000) : Promise.resolve(undefined)), mapsOn: () => routesOn(),
   presetsOf: (wsId) => presetsOf(wsId), templateFor: (ws, auth, id) => { const t = db.templates[id]; return t && t.wsId === ws.id && seesTemplate(t, auth.memberId) ? t : null; },
   campaignFromSnapshot: (...a) => campaignFromSnapshot(...a), stockMove: (...a) => STOCK.move(...a) });
