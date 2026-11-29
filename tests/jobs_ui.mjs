@@ -116,7 +116,7 @@ try {
 
   // Phase 2 (docs/jobflows/PHASE2.md §5): Items, the builder's billing, the Quote step, the automatic invoice, and
   // Quotes and Invoices in Jobs.
-  ok(await A.ev(`['overview', 'clients', 'jobs', 'quotes', 'invoices', 'items', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`), 'an owner’s Jobs has Overview, Clients, Jobs, Quotes, Invoices, Items and Job Flows (PHASE5.md)');
+  ok(await A.ev(`['overview', 'clients', 'map', 'jobs', 'quotes', 'invoices', 'items', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`), 'an owner’s Jobs has Overview, Clients, Map, Jobs, Quotes, Invoices, Items and Job Flows (PHASE5.md)');
   await jbTab('items');
   ok(await A.until(`!!${TOOL('[data-act=new-item]')}`), 'Items opens, with + New item');
   await A.tap(TOOL('[data-act=new-item]'));

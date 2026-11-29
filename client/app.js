@@ -19887,7 +19887,7 @@
   // ----- Jobs and Job Flows (docs/jobflows/CONTRACTS.md): Workspace → Jobs. Every job on the team's job lists, the
   // flows they run on (owners and admins build them), New job from a flow, and on a job's Overview the step it's at
   // with a Next button that opens the sheet that does it. The server decides every step; this only shows it. -----
-  const JB = { tab: store.get('jbTab', 'overview'), jobs: null, flows: null, items: null, q: '', flow: '', edit: null, loading: false, runs: new Map(), runBusy: new Set(), pick: {}, ov: null, clients: null, move: null, pipe: null, cq: '', sched: store.get('jbSched', 'day'), day: todayKey(), wk: null };
+  const JB = { tab: store.get('jbTab', 'overview'), jobs: null, flows: null, items: null, q: '', flow: '', edit: null, loading: false, runs: new Map(), runBusy: new Set(), pick: {}, ov: null, clients: null, move: null, pipe: null, cq: '', sched: store.get('jbSched', 'day'), day: todayKey(), wk: null, mv: store.get('jbMapView', 'today'), mday: todayKey(), mund: false, mwho: '', mp: null };
   const JB_KIND = { client: ['👤', 'Add client info'], details: ['📝', 'Add job info'], book: ['🗓', 'Book a visit'], remind: ['🔔', 'Visit reminder'], omw: ['🚗', 'On my way'], work: ['🧰', 'Do the work'], signoff: ['✍️', 'Customer signs off'], quote: ['📨', 'Send the quote'], invoice: ['🧾', 'Send the invoice'], payment: ['💵', 'Collect payment'], review: ['⭐', 'Review request'], tasks: ['☑️', 'Tasks'], campaign: ['🚀', 'Run a campaign'], gearOut: ['📤', 'Gear check-out'], gearIn: ['📥', 'Gear check-in'], custom: ['⭐', 'Your own step'] };
   const JB_HOW = { remind: 'Kloomie emails (or texts) the customer at 9am the day before the next visit.', omw: 'Done when someone taps On my way on the job’s visit.', review: 'Kloomie asks the customer for a review, a while after the step before it is done.', client: 'Done when a client is on the job.', details: 'Done when the fields you pick are filled in.', book: 'Done when a visit is booked.', work: 'Done when the job’s checklist is ticked (and photos are on it, if you ask for them).', signoff: 'Done when the customer signs.', quote: 'Done when the customer accepts the quote. The accepted quote is the price.', invoice: 'Done when an invoice is sent.', payment: 'Done when the job’s invoices are paid in full.', tasks: 'Done when its tasks are done or skipped.', campaign: 'Starts a campaign from a saved one, linked to the job, when the job gets here. Done when that campaign is done.', gearOut: 'Done when the gear it lists has gone out to the job (checked out in Inventory).', gearIn: 'Done when everything checked out to the job is back.', custom: 'Done when someone taps Done, after its checklist.' };
   const JB_NEXT = { omw: '🚗 On my way', client: 'Add the client', details: 'Fill in the job', book: 'Book the visit', work: 'Open the checklist', signoff: 'Get it signed', quote: 'Send the quote', invoice: 'Make the invoice', payment: 'Record the payment', tasks: 'See the tasks', campaign: '🚀 Open the campaign', gearOut: '📤 Check out gear', gearIn: '📥 Check gear in', custom: 'Done' };
@@ -19913,7 +19913,7 @@
     });
   }
   let jbSoonT = null;
-  const jbSoon = () => { clearTimeout(jbSoonT); jbSoonT = setTimeout(() => { JB.ov = null; JB.clients = null; JB.wk = null; if (toolOpen === 'jobs' && !JB.edit) jbLoad(true); else JB.jobs = null; }, 400); };
+  const jbSoon = () => { clearTimeout(jbSoonT); jbSoonT = setTimeout(() => { JB.ov = null; JB.mp = null; JB.clients = null; JB.wk = null; if (toolOpen === 'jobs' && !JB.edit) jbLoad(true); else JB.jobs = null; }, 400); };
   // A job this person no longer may see (PHASE5.md §5): out of everything the app holds, and its window closed.
   function jbGone(msg) {
     // Its chat goes too (JOBCHAT.md §8.14): closed if it's open, its feed, stack and their things out of the app, and
@@ -19959,7 +19959,7 @@
   // refuses the rest anyway.
   const jbTabs = () => {
     const admin = amAdmin();
-    return [['overview', 'Overview'], ...(admin || memberMay('contacts') ? [['clients', 'Clients']] : []), ['jobs', 'Jobs'],
+    return [['overview', 'Overview'], ...(admin || memberMay('contacts') ? [['clients', 'Clients']] : []), ['map', 'Map'], ['jobs', 'Jobs'],
       ...(admin ? [['quotes', 'Quotes'], ['invoices', 'Invoices'], ['items', 'Items'], ['flows', 'Job Flows']] : [])];
   };
   function jobsTool() {
@@ -19970,7 +19970,7 @@
     const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
     const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
     // Quotes and Invoices are Finance's lists, here too (PHASE2.md §5); Items is the business's price list.
-    const body = tab === 'overview' ? jbOverview() : tab === 'clients' ? jbClientsTab() : tab === 'flows' ? jbFlowsList() : tab === 'quotes' ? finQuotesTab() : tab === 'invoices' ? finInvoicesTab() : tab === 'items' ? jbItemsTab() : jbJobsList();
+    const body = tab === 'overview' ? jbOverview() : tab === 'clients' ? jbClientsTab() : tab === 'map' ? jbMapTab() : tab === 'flows' ? jbFlowsList() : tab === 'quotes' ? finQuotesTab() : tab === 'invoices' ? finInvoicesTab() : tab === 'items' ? jbItemsTab() : jbJobsList();
     return [tabs, ...body].filter(Boolean);
   }
 
@@ -20086,6 +20086,150 @@
     });
     host.replaceChildren(h('div', { class: 'jw' }, head, ...rows),
       h('div', { class: 'anytime tasks ts-waiting' }, h('div', { class: 'any-h' }, `Jobs to schedule · ${waiting.length}`), waiting.length ? h('div', { class: 'ts-waits' }, waiting) : h('p', { class: 'day-hint' }, 'Every open job has a visit booked.')));
+  }
+
+  // Map (the owner, 2026-11-29): the jobs on a map for today, a day, a week or the next 30 days, each with its client,
+  // its visits and who's on it, and a list beside it by day. Pins take the colour of the first person on the job; tap
+  // a person to see only theirs. Points come from GET /jobs/map (Jobs is its switch, not the Map tool).
+  const JM_COLORS = ['#6b5cf0', '#e8890c', '#1f9d55', '#d6336c', '#1c7ed6', '#a0522d', '#0ca678', '#7048e8', '#c2255c', '#5c940d'];
+  const jmColor = (id) => { const i = (S.workspace?.members || []).findIndex((m) => m.id === id); return i < 0 ? '#8a94a6' : JM_COLORS[i % JM_COLORS.length]; };
+  function jmRange() {
+    const today = todayKey();
+    if (JB.mv === 'day') return [JB.mday, JB.mday];
+    if (JB.mv === 'week') { const s = jbSunday(JB.mday); return [s, addDaysKey(s, 6)]; }
+    if (JB.mv === 'next') return [today, addDaysKey(today, 29)];
+    return [today, today];
+  }
+  function jmLoad() {
+    const [from, to] = jmRange();
+    const key = `${from}|${to}|${JB.mund ? 1 : 0}`;
+    if (JB.mp?.key === key) return true;
+    if (JB.mpBusy === key) return false;
+    JB.mpBusy = key;
+    api('GET', `/jobs/map?from=${from}&to=${to}&clients=0${JB.mund ? '&undated=1' : ''}`)
+      .then((y) => { if (JB.mpBusy === key) JB.mp = { key, ...y }; })
+      .catch((e) => { if (JB.mpBusy === key) { JB.mp = { key, points: [], more: 0, missing: 0 }; toast(e.message); } })
+      .finally(() => { if (JB.mpBusy === key) { JB.mpBusy = null; if (toolOpen === 'jobs' && JB.tab === 'map') renderTool(true); } });
+    return false;
+  }
+  function jmBox() {
+    if (JB.mbox) return JB.mbox;
+    JB.mbox = h('div', { class: 'map-box jm-map' }, h('p', { class: 'day-hint map-loading' }, 'Loading the map…'));
+    loadLeaflet().then(() => {
+      JB.mbox.replaceChildren();
+      JB.lmap = L.map(JB.mbox, { zoomControl: true, attributionControl: true }).setView([39.5, -98.35], 4);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(JB.lmap);
+      JB.mgroup = L.layerGroup().addTo(JB.lmap);
+      new ResizeObserver(() => JB.lmap.invalidateSize()).observe(JB.mbox);
+      JB.mdrawn = null;
+      jmDraw();
+    }).catch((e) => JB.mbox.replaceChildren(h('p', { class: 'day-hint map-loading' }, e.message)));
+    return JB.mbox;
+  }
+  // The jobs shown: on the map (an address it could find), for the person picked (or no one, or everyone).
+  const jmShown = () => (JB.mp?.points || []).filter((x) => x.kind === 'job' && (!JB.mwho || (JB.mwho === 'none' ? !x.people?.length : x.people?.some((p) => p.id === JB.mwho))));
+  const jmTimes = (vs) => vs.map((v) => `${v.start != null ? fmtTime(v.start) : 'Any time'}${v.end != null && v.start != null ? '–' + fmtTime(v.end) : ''} ${v.kind}${v.done ? ' ✓' : ''}`);
+  function jmPop(x) {
+    const today = todayKey();
+    return h('div', { class: 'map-pop jm-pop', 'data-point': x.id },
+      h('small', { class: 'map-kind' }, [x.day ? (x.day === today ? 'Today' : dueLabel(x.day)) : 'No day', x.stage].filter(Boolean).join(' · ')),
+      h('b', {}, x.name),
+      x.client ? h('div', {}, '👤 ' + x.client) : null,
+      h('p', { class: 'map-note' }, x.address),
+      x.people?.length ? h('div', { class: 'jm-who' }, x.people.map((p) => h('span', { class: 'jm-chip' }, h('i', { class: 'jm-dot', style: `background:${jmColor(p.id)}` }), p.name))) : h('small', { class: 'muted' }, 'No one assigned'),
+      ...(x.visits || []).map((v) => h('small', { class: 'map-when' }, `${v.date === today ? 'Today' : dayName(v.date).split(',')[0]} · ${jmTimes([v])[0]}${v.people?.length ? ' · ' + v.people.join(', ') : ''}`)),
+      x.next ? h('small', { class: 'map-when' }, `Next: ${x.next}`) : null,
+      h('div', { class: 'map-pop-btns' },
+        h('button', { class: 'btn small primary-btn', 'data-act': 'open-job', onclick: () => { JB.lmap?.closePopup(); openJob(x.projectId, x.id); } }, 'Open the job'),
+        h('a', { class: 'btn small', href: directions(x), target: '_blank', rel: 'noopener' }, 'Directions')));
+  }
+  function jmDraw() {
+    if (!JB.mgroup || !JB.mp) return;
+    const pts = jmShown();
+    const key = `${JB.mp.key}|${JB.mwho}|${pts.map((x) => x.id).join()}`;
+    if (JB.mdrawn === key) return;
+    const refit = !JB.mdrawn || JB.mdrawn.split('|').slice(0, 4).join('|') !== key.split('|').slice(0, 4).join('|');
+    JB.mdrawn = key;
+    JB.mgroup.clearLayers();
+    JB.marks = new Map();
+    for (const x of pts) {
+      const done = x.visits?.length && x.visits.every((v) => v.done);
+      const m = L.circleMarker([x.lat, x.lng], { radius: 10, color: '#fff', weight: 2, fillColor: jmColor(x.people?.[0]?.id), fillOpacity: done ? 0.45 : 1, bubblingMouseEvents: false });
+      m.bindPopup(() => jmPop(x), { maxWidth: 280 });
+      m.on('click', () => { JB.mfocus = x.id; document.querySelectorAll('.jm-job').forEach((el) => el.classList.toggle('on', el.dataset.job === x.id)); });
+      m.addTo(JB.mgroup);
+      JB.marks.set(x.id, m);
+    }
+    if (refit && pts.length) JB.lmap.fitBounds(pts.map((x) => [x.lat, x.lng]), { padding: [30, 30], maxZoom: 15 });
+  }
+  function jmFocus(x) {
+    JB.mfocus = x.id;
+    document.querySelectorAll('.jm-job').forEach((el) => el.classList.toggle('on', el.dataset.job === x.id));
+    const m = JB.marks?.get(x.id);
+    if (!m || !JB.lmap) return;
+    JB.lmap.setView([x.lat, x.lng], Math.max(JB.lmap.getZoom(), 15));
+    m.openPopup();
+  }
+  function jbMapTab() {
+    const views = [['today', 'Today'], ['day', 'Day'], ['week', 'Week'], ['next', 'Next 30 days']];
+    if (!views.some(([k]) => k === JB.mv)) JB.mv = 'today';
+    const go = () => { JB.mfocus = null; renderTool(true); };
+    const seg = h('div', { class: 'seg jm-seg', role: 'tablist' }, views.map(([k, l]) => h('button', { class: JB.mv === k ? 'on' : null, role: 'tab', 'aria-selected': String(JB.mv === k), 'data-mv': k, onclick: () => { JB.mv = k; store.set('jbMapView', k); if (k === 'today' || k === 'next') JB.mday = todayKey(); go(); } }, l)));
+    const [from, to] = jmRange();
+    const step = (n) => { JB.mday = addDaysKey(JB.mday, JB.mv === 'week' ? 7 * n : n); go(); };
+    const pick = h('input', { type: 'date', value: JB.mday, 'aria-label': 'Pick a day', 'data-field': 'map-day' });
+    pick.addEventListener('change', () => { if (pick.value) { JB.mday = pick.value; if (JB.mv !== 'week') JB.mv = 'day'; store.set('jbMapView', JB.mv); go(); } });
+    const und = h('input', { type: 'checkbox', checked: !!JB.mund, 'data-field': 'map-undated' });
+    und.addEventListener('change', () => { JB.mund = und.checked; go(); });
+    const nav = h('div', { class: 'jb-bar' }, seg,
+      JB.mv === 'day' || JB.mv === 'week' ? h('span', { class: 'jm-nav' }, h('button', { class: 'btn small', 'aria-label': 'Earlier', onclick: () => step(-1) }, '‹'), pick, h('button', { class: 'btn small', 'aria-label': 'Later', onclick: () => step(1) }, '›')) : null,
+      h('b', { class: 'jb-when' }, from === to ? (fmtDay(from).rel ? `${fmtDay(from).rel}, ${fmtDay(from).long}` : fmtDay(from).long) : `${dayName(from)} – ${dayName(to)}`),
+      h('label', { class: 'pick' }, und, 'Jobs with no day too'));
+    const ready = jmLoad();
+    const box = jmBox();
+    if (JB.lmap) setTimeout(() => JB.lmap.invalidateSize(), 0);
+    const y = ready ? JB.mp : null;
+    if (y?.off) return [nav, h('p', { class: 'day-hint' }, 'The map isn’t set up yet (MAPBOX_TOKEN).')];
+    const all = (y?.points || []).filter((x) => x.kind === 'job');
+    // Who's on the jobs in this range, with how many each: tap one to see only theirs.
+    const count = new Map();
+    let nobody = 0;
+    for (const x of all) { if (!x.people?.length) nobody++; for (const p of x.people || []) count.set(p.id, { name: p.name, n: (count.get(p.id)?.n || 0) + 1 }); }
+    if (JB.mwho && JB.mwho !== 'none' && !count.has(JB.mwho)) JB.mwho = '';
+    const whoChip = (id, label, n, color) => h('button', { type: 'button', class: 'jm-chip jm-pick' + (JB.mwho === id ? ' on' : ''), 'data-who': id || 'all', 'aria-pressed': String(JB.mwho === id), onclick: () => { JB.mwho = JB.mwho === id ? '' : id; go(); } }, color ? h('i', { class: 'jm-dot', style: `background:${color}` }) : null, `${label} ${n}`);
+    const legend = y && all.length ? h('div', { class: 'jm-who jm-legend' }, whoChip('', 'Everyone', all.length),
+      ...[...count].sort((a, b) => b[1].n - a[1].n || a[1].name.localeCompare(b[1].name)).map(([id, c]) => whoChip(id, c.name, c.n, jmColor(id))),
+      nobody ? whoChip('none', 'No one assigned', nobody, '#8a94a6') : null) : null;
+    // The list: one row per job per day it's on (its visits that day), days in order.
+    const shown = y ? jmShown() : [];
+    const rows = [];
+    for (const x of shown) {
+      const days = [...new Set((x.visits || []).map((v) => v.date))];
+      if (!days.length) days.push(x.day || '');
+      for (const d of days) rows.push({ x, d, vs: (x.visits || []).filter((v) => v.date === d) });
+    }
+    rows.sort((a, b) => (a.d || '~').localeCompare(b.d || '~') || (a.vs[0]?.start ?? 1e4) - (b.vs[0]?.start ?? 1e4) || a.x.name.localeCompare(b.x.name));
+    const list = h('div', { class: 'jm-list', 'data-n': shown.length });
+    if (!y) list.append(h('p', { class: 'day-hint' }, 'Loading jobs…'));
+    else if (!rows.length) list.append(h('p', { class: 'day-hint' }, all.length ? 'No jobs for this person here.' : JB.mv === 'today' ? 'No jobs today with an address. Try Week or Next 30 days.' : 'No jobs with an address in these days.'));
+    let last = null;
+    for (const { x, d, vs } of rows) {
+      if (from !== to && d !== last) { last = d; list.append(h('div', { class: 'any-h jm-day' }, d ? (fmtDay(d).rel ? `${fmtDay(d).rel} · ${fmtDay(d).long}` : fmtDay(d).long) : 'No day')); }
+      const who = vs.length ? [...new Set(vs.flatMap((v) => v.people || []))] : (x.people || []).map((p) => p.name);
+      list.append(h('div', { class: 'jm-job' + (JB.mfocus === x.id ? ' on' : ''), 'data-job': x.id, role: 'button', tabindex: '0', onclick: () => jmFocus(x), onkeydown: (e) => { if (e.key === 'Enter') jmFocus(x); } },
+        h('div', { class: 'jm-top' }, h('i', { class: 'jm-dot', style: `background:${jmColor(x.people?.[0]?.id)}` }), h('b', {}, x.name), x.stage ? h('small', { class: 'muted' }, x.stage) : null),
+        vs.length ? h('small', { class: 'jm-time' }, jmTimes(vs).join(' · ')) : null,
+        x.client ? h('small', {}, '👤 ' + x.client) : null,
+        h('small', { class: 'muted' }, '📍 ' + x.address),
+        h('small', { class: 'jm-people' }, who.length ? '👷 ' + who.join(', ') : 'No one assigned'),
+        x.next ? h('small', { class: 'muted' }, `Next: ${x.next}`) : null,
+        h('div', { class: 'row2' },
+          h('button', { class: 'btn small primary-btn', 'data-act': 'open-job', onclick: (e) => { e.stopPropagation(); openJob(x.projectId, x.id); } }, 'Open'),
+          h('a', { class: 'btn small', href: directions(x), target: '_blank', rel: 'noopener', onclick: (e) => e.stopPropagation() }, 'Directions'))));
+    }
+    const note = y ? h('p', { class: 'day-hint jm-note', 'data-jobs': all.length }, [plural(all.length, 'job'), y.missing ? `${y.missing} couldn’t be found on the map` : null, y.more ? `${y.more} more not shown` : null, 'jobs without an address aren’t on the map'].filter(Boolean).join(' · ')) : null;
+    if (y) setTimeout(jmDraw, 0);
+    return [nav, legend, h('div', { class: 'jm-wrap' }, box, list), note].filter(Boolean);
   }
 
   // Jobs: every job, newest change first, with where its flow is and a button for the step it's at.
