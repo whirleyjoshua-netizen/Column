@@ -5407,6 +5407,9 @@ body:not(.wide).not-home #confirmBar { display: none; }
 .ck-stop { color: var(--danger, #c0392b); }
 .ck-live { color: #2f9e5b; font-weight: 600; margin-left: 6px; }
 .pj-clock { margin: 0 0 8px; }
+.pj-it-opt { font-size: 11px; white-space: nowrap; }
+.pj-it-opt.on { color: var(--accent); font-weight: 600; }
+.pj-it-opts { color: var(--muted); }
 .payhere-qr { display: flex; justify-content: center; padding: 12px; background: #fff; border-radius: 12px; }
 .payhere-qr img { width: 220px; height: 220px; image-rendering: pixelated; }
 .tsh-head, .tsh-row { display: grid; grid-template-columns: minmax(120px, 1.2fr) minmax(0, 3fr) 60px; gap: 8px; align-items: center; }

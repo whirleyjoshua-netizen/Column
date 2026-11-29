@@ -19,7 +19,7 @@ const MAX_DEFAULT_ITEMS = 50, MAX_ITEMS = 2000;
 // are left out, so a job's lines and an invoice made from them (new row ids, no cost) compare equal
 // (docs/jobflows/PHASE2.md §1.3).
 export function priceKey(lines) {
-  const rows = (Array.isArray(lines?.rows) ? lines.rows : []).map((r) => [String(r?.desc ?? ''), Number(r?.qty) || 0, String(r?.unit ?? ''), Number(r?.price) || 0, r?.taxable === false ? 0 : 1]);
+  const rows = (Array.isArray(lines?.rows) ? lines.rows : []).filter((r) => !r?.optional || r.on).map((r) => [String(r?.desc ?? ''), Number(r?.qty) || 0, String(r?.unit ?? ''), Number(r?.price) || 0, r?.taxable === false ? 0 : 1]);
   const d = lines?.discount ? [lines.discount.type === 'percent' ? 'percent' : 'amount', Number(lines.discount.value) || 0] : null;
   return crypto.createHash('sha256').update(JSON.stringify([rows, Number(lines?.taxRate) || 0, d])).digest('hex').slice(0, 32);
 }

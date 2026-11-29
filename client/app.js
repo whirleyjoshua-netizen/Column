@@ -18874,8 +18874,10 @@
 
   // ----- line items, and quotes sent to customers -----
   // The same sums as the server (projects.js itemsTotals), in cents.
+  // As the server counts them: an optional line (an add-on) counts once the customer takes it.
   function itemsTotals(v) {
-    const rows = v?.rows || [];
+    const all = v?.rows || [];
+    const rows = all.filter((r) => !r.optional || r.on);
     const line = (r) => Math.round((r.qty || 0) * (r.price || 0));
     const subtotal = rows.reduce((n, r) => n + line(r), 0);
     const discount = !v?.discount ? 0 : v.discount.type === 'percent' ? Math.round((subtotal * v.discount.value) / 100) : Math.min(subtotal, v.discount.value);
@@ -18884,7 +18886,8 @@
     const tax = Math.round(taxable * share * ((v?.taxRate || 0) / 100));
     const costed = rows.some((r) => r.cost != null);
     const cost = rows.reduce((n, r) => n + Math.round((r.qty || 0) * (r.cost || 0)), 0);
-    return { subtotal, discount, tax, total: subtotal - discount + tax, ...(costed ? { cost, margin: subtotal - discount - cost, marginPct: subtotal - discount ? Math.round(((subtotal - discount - cost) / (subtotal - discount)) * 1000) / 10 : 0 } : {}) };
+    const options = all.filter((r) => r.optional && !r.on).reduce((n, r) => n + line(r), 0);
+    return { subtotal, discount, tax, total: subtotal - discount + tax, ...(options ? { options } : {}), ...(costed ? { cost, margin: subtotal - discount - cost, marginPct: subtotal - discount ? Math.round(((subtotal - discount - cost) / (subtotal - discount)) * 1000) / 10 : 0 } : {}) };
   }
   // Line items always show cents, like an invoice.
   const money2 = (c) => (c / 100).toLocaleString(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2 });
@@ -18920,8 +18923,9 @@
     // Anything about to read the lines (a quote from a bid, a job, sending, a PDF) saves them first.
     (PR.flush ||= new Map()).set(r.id, async () => { if (timer) { clearTimeout(timer); timer = null; saving = write(); } await saving; });
     const write = async () => {
-        const body = { rows: v.rows.map((x) => ({ id: x.id, desc: x.desc, qty: x.qty, unit: x.unit, price_cents: x.price || 0, ...(x.cost != null ? { cost_cents: x.cost } : {}), ...(x.taxable === false ? { taxable: false } : {}), ...(x.from ? { from: x.from } : {}) })),
-          taxRate: v.taxRate || 0, discount: v.discount ? { type: v.discount.type, value: v.discount.value, cents: v.discount.type === 'amount' } : null };
+        const body = { rows: v.rows.map((x) => ({ id: x.id, desc: x.desc, qty: x.qty, unit: x.unit, price_cents: x.price || 0, ...(x.cost != null ? { cost_cents: x.cost } : {}), ...(x.taxable === false ? { taxable: false } : {}), ...(x.optional ? { optional: true } : {}), ...(x.from ? { from: x.from } : {}) })),
+          taxRate: v.taxRate || 0, discount: v.discount ? { type: v.discount.type, value: v.discount.value, cents: v.discount.type === 'amount' } : null,
+          ...(v.deposit ? { deposit: v.deposit.none ? { none: true } : { type: v.deposit.type, value: v.deposit.value, cents: v.deposit.type === 'amount' } } : {}) };
         // Saved without redrawing, so typing isn't interrupted.
         const y = await prCall('PATCH', '/records/' + r.id, { values: { [f.id]: body } });
         if (y) { prUpsertRecord(y); r.values = y.values; }
@@ -18982,6 +18986,7 @@
         showCost ? h('td', {}, inp(dollars(x.cost), 'cost', (s) => { const c = toCents(s); if (c == null) delete x.cost; else x.cost = c; }, '—')) : null,
         amount(x),
         h('td', {}, h('button', { class: 'pj-it-x', title: x.taxable === false ? 'Not taxed · click to tax it' : 'Taxed · click to not tax it', onclick: () => { if (x.taxable === false) delete x.taxable; else x.taxable = false; draw(); save(); } }, x.taxable === false ? 'no tax' : ''),
+          h('button', { class: 'pj-it-x pj-it-opt' + (x.optional ? ' on' : ''), title: x.optional ? 'An add-on the customer can take · click to make it part of the quote' : 'Part of the quote · click to make it an add-on the customer can take', 'aria-pressed': String(!!x.optional), onclick: () => { if (x.optional) delete x.optional; else x.optional = true; draw(); save(); } }, x.optional ? (x.on ? '✓ add-on' : 'add-on') : '+opt'),
           h('button', { class: 'pj-it-x', 'aria-label': 'Remove line', onclick: () => { v.rows.splice(i, 1); draw(); save(); } }, '×'))));
       const tbody = h('tbody', {}, rows);
       const amtCell = (i) => { const tr = tbody.children[i]; tr?.querySelector('.pj-it-amt')?.replaceWith(amount(v.rows[i])); };
@@ -18997,6 +19002,20 @@
       };
       disc.addEventListener('input', setDisc);
       discType.addEventListener('change', setDisc);
+      // This quote's deposit (the team's in Settings → Quotes & invoices, unless changed here).
+      const depSel = h('select', { class: 'pj-it-sel pj-dep-sel', 'aria-label': 'Deposit' }, [['team', 'The team’s'], ['none', 'None'], ['percent', '%'], ['amount', '$']].map(([k, l]) => h('option', { value: k }, l)));
+      depSel.value = !v.deposit ? 'team' : v.deposit.none ? 'none' : v.deposit.type;
+      const depIn = h('input', { class: 'pj-it-in small pj-dep-in', value: v.deposit && !v.deposit.none ? (v.deposit.type === 'percent' ? v.deposit.value : dollars(v.deposit.value)) : '', placeholder: '0', 'aria-label': 'Deposit amount' });
+      const setDep = () => {
+        const n = Number(String(depIn.value).replace(/[$,%\s]/g, ''));
+        v.deposit = depSel.value === 'team' ? null : depSel.value === 'none' ? { none: true } : Number.isFinite(n) && n > 0 ? (depSel.value === 'percent' ? { type: 'percent', value: Math.min(100, n) } : { type: 'amount', value: Math.round(n * 100) }) : null;
+        depIn.disabled = ['team', 'none'].includes(depSel.value);
+        foot();
+        save();
+      };
+      depSel.addEventListener('change', setDep);
+      depIn.addEventListener('input', setDep);
+      depIn.disabled = ['team', 'none'].includes(depSel.value);
       const tax = h('input', { class: 'pj-it-in small', value: v.taxRate || '', placeholder: '0' });
       tax.addEventListener('input', () => { const n = Number(tax.value); v.taxRate = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0; foot(); save(); });
       const foot = () => {
@@ -19006,11 +19025,13 @@
           h('div', {}, h('span', {}, 'Discount ', discType, disc), h('span', { class: 'pj-num' }, s2.discount ? '−' + money2(s2.discount) : '')),
           h('div', {}, h('span', {}, 'Tax % ', tax), h('span', { class: 'pj-num' }, s2.tax ? money2(s2.tax) : '')),
           h('div', { class: 'pj-it-total' }, h('span', {}, 'Total'), h('b', { class: 'pj-num' }, money2(s2.total))),
+          h('div', { class: 'pj-it-dep' }, h('span', {}, 'Deposit on accepting ', depSel, depIn), h('span', { class: 'pj-num' }, v.deposit && !v.deposit.none ? (v.deposit.type === 'percent' ? money2(Math.round((s2.total * v.deposit.value) / 100)) : money2(Math.min(s2.total, v.deposit.value))) : '')),
+          s2.options ? h('div', { class: 'pj-it-opts' }, h('span', {}, 'Add-ons the customer can take'), h('span', { class: 'pj-num' }, '+ ' + money2(s2.options))) : '',
           s2.cost != null ? h('div', { class: 'pj-it-margin' + (s2.margin < 0 ? ' neg' : '') }, h('span', {}, `Our cost ${money2(s2.cost)}`), h('b', { class: 'pj-num' }, `Margin ${money2(s2.margin)} · ${s2.marginPct}%`)) : '');
       };
       // The inputs in the footer are made once; foot() only redraws numbers around them.
       foot();
-      const keep = [disc, discType, tax];
+      const keep = [disc, discType, tax, depSel, depIn];
       box.replaceChildren(
         h('div', { class: 'pj-it-h' }, h('b', {}, f.name), h('span', { style: 'flex:1' }),
           h('label', { class: 'pick small' }, h('input', { type: 'checkbox', checked: showCost, onchange: (e) => { showCost = e.target.checked; draw(); } }), 'Our cost')),
@@ -28469,10 +28490,18 @@
         const prices = h('input', { type: 'checkbox', checked: d.showPrices !== false, 'data-doc': 'showPrices' });
         const contact = h('input', { type: 'checkbox', checked: !!d.showClientContact, 'data-doc': 'showClientContact' });
         const accept = h('select', { 'data-doc': 'accept' }, [['type', 'Type their name'], ['draw', 'Draw a signature']].map(([k, l]) => h('option', { value: k, selected: d.accept === k }, l)));
+        // The deposit on accepting a quote, and what happens then (the owner, 2026-11-29: the admins decide).
+        const depType = h('select', { 'data-doc': 'depositType' }, [['none', 'No deposit'], ['percent', 'A percent of the quote'], ['amount', 'An amount']].map(([k, l]) => h('option', { value: k, selected: (d.deposit?.type || 'none') === k }, l)));
+        const depVal = h('input', { type: 'text', inputmode: 'decimal', 'data-doc': 'depositValue', value: d.deposit ? (d.deposit.type === 'percent' ? d.deposit.value : (d.deposit.value / 100).toFixed(d.deposit.value % 100 ? 2 : 0)) : '', placeholder: '30' });
+        const depAfter = h('select', { 'data-doc': 'depositAfter' }, [['invoice', 'They get a deposit invoice, to pay from its link'], ['pay', 'They go straight to paying it']].map(([k, l]) => h('option', { value: k, selected: (d.depositAfter || 'invoice') === k }, l)));
+        const depShow = () => { depVal.disabled = depAfter.disabled = depType.value === 'none'; depVal.placeholder = depType.value === 'amount' ? '500' : '30'; };
+        depType.addEventListener('change', depShow);
+        depShow();
         const save = h('button', { class: 'btn primary-btn' }, 'Save');
         save.addEventListener('click', async () => {
           try {
-            await api('PATCH', '/docs-settings', { business: Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.value.trim()])), validDays: Number(valid.value || 0), terms: terms.value, footer: footer.value, showPrices: prices.checked, showClientContact: contact.checked, accept: accept.value });
+            const deposit = depType.value === 'none' ? null : { type: depType.value, value: depVal.value };
+            await api('PATCH', '/docs-settings', { business: Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.value.trim()])), validDays: Number(valid.value || 0), terms: terms.value, footer: footer.value, showPrices: prices.checked, showClientContact: contact.checked, accept: accept.value, deposit, depositAfter: depAfter.value });
             toast('Saved');
           } catch (e) { toast(e.message); }
         });
@@ -28502,6 +28531,10 @@
           h('label', { class: 'pick' }, prices, 'Show each line’s price (the total always shows)'),
           h('label', { class: 'pick' }, contact, 'Show the client’s email and phone on quotes'),
           h('label', {}, 'Customers accept by', accept),
+          h('h4', {}, 'Deposit'),
+          h('div', { class: 'row2' }, h('label', {}, 'On accepting a quote', depType), h('label', {}, 'How much (% or $)', depVal)),
+          h('label', {}, 'Then', depAfter),
+          h('p', { class: 'day-hint' }, 'Each quote can change it or turn it off (its price lines). The job’s final invoice takes off what was paid.'),
           h('div', { class: 'btns' }, save),
           h('h4', {}, 'Prepared by (your signature)'), sigBox);
       }).catch((e) => sec.replaceChildren(h('h3', {}, 'Quotes & invoices'), h('p', { class: 'warn' }, e.message)));
