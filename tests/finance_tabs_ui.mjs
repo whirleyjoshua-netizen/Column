@@ -1,5 +1,6 @@
-// Quotes, Invoices and Budgets in the app (the owner, 2026-11-29): Workspace tabs of their own, for whoever a role gives
-// them (owners and admins have all three), out of Jobs' sub-tabs; + New invoice makes one for a customer with no job,
+// Money in the app (the owner, 2026-11-29): one Workspace tab, Money, whose sub-tabs are the money pages this person is
+// allowed (Finance's own, Quotes, Invoices, Budgets, Items, Reports): someone allowed only Invoices sees Money with just
+// that. Quotes, Invoices and Items are out of Jobs' sub-tabs; + New invoice makes one for a customer with no job,
 // + New quote makes the job and opens it on its Quote tab.
 import * as FS from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -33,6 +34,8 @@ async function tab(url) {
   return { ev, until, tap, mouse, cmd, pick, errors, close: () => ws.close() };
 }
 let A;
+const finTabs = () => A.ev(`[...document.querySelectorAll('#tool .fin-tabs [data-fin]')].map((b) => b.dataset.fin).join(',')`);
+const toMoney = async (k) => { await A.ev(`document.querySelector('#workTabs [data-tab=money]').click(); true`); await A.until(`!!document.querySelector('#tool .fin-tabs [data-fin=${k}]')`, 8000); await A.ev(`document.querySelector('#tool .fin-tabs [data-fin=${k}]').click(); true`); await sleep(300); };
 const tabsShown = () => A.ev(`[...document.querySelectorAll('#workTabs [data-tab]')].filter((b) => !b.hidden && b.offsetParent).map((b) => b.dataset.tab).join(',')`);
 try {
   for (let i = 0; i < 200; i++) { try { if ((await fetch(APP + 'api/health')).ok) break; } catch {} await sleep(150); }
@@ -54,16 +57,19 @@ try {
   await A.ev(`localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(auth.token)})); location.reload(); true`).catch(() => {});
   await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('#tabs [data-tab=work]')`, 15000);
   await A.ev(`document.querySelector('#tabs [data-tab=work]').click(); true`);
-  await A.until(`!!document.querySelector('#workTabs [data-tab=invoices]')`, 8000);
+  await A.until(`!!document.querySelector('#workTabs [data-tab=money]')`, 8000);
   let shown = await tabsShown();
-  ok(['quotes', 'invoices', 'budgets'].every((k) => shown.split(',').includes(k)), 'an owner’s Workspace has Quotes, Invoices and Budgets: ' + shown);
+  ok(shown.split(',').includes('money') && !['quotes', 'invoices', 'budgets'].some((k) => shown.split(',').includes(k)), 'an owner’s Workspace has one Money tab: ' + shown);
+  await A.ev(`document.querySelector('#workTabs [data-tab=money]').click(); true`);
+  await A.until(`!!document.querySelector('#tool .fin-tabs')`, 8000);
+  ok(await finTabs() === 'overview,flow,bills,quotes,invoices,budgets,items,reports', 'with every money page under it: ' + await finTabs());
   // Jobs no longer has them as sub-tabs.
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
   await A.until(`!!document.querySelector('#tool .jb-tabs')`, 8000);
-  ok(await A.ev(`![...document.querySelectorAll('#tool .jb-tabs [data-jb]')].some((b) => ['quotes', 'invoices'].includes(b.dataset.jb))`), 'Jobs has no Quotes or Invoices sub-tab: ' + await A.ev(`[...document.querySelectorAll('#tool .jb-tabs [data-jb]')].map((b) => b.dataset.jb).join(',')`));
+  ok(await A.ev(`![...document.querySelectorAll('#tool .jb-tabs [data-jb]')].some((b) => ['quotes', 'invoices', 'items'].includes(b.dataset.jb))`), 'Jobs has no Quotes, Invoices or Items sub-tab: ' + await A.ev(`[...document.querySelectorAll('#tool .jb-tabs [data-jb]')].map((b) => b.dataset.jb).join(',')`));
   // + New invoice.
-  await A.ev(`document.querySelector('#workTabs [data-tab=invoices]').click(); true`);
-  ok(await A.until(`!!document.querySelector('#tool [data-act=new-invoice]')`, 8000), 'Invoices has + New invoice');
+  await toMoney('invoices');
+  ok(await A.until(`!!document.querySelector('#tool [data-act=new-invoice]')`, 8000), 'Money → Invoices has + New invoice');
   await A.ev(`document.querySelector('#tool [data-act=new-invoice]').click(); true`);
   await A.until(`[...document.querySelectorAll('#sheet .pj-pick-row')].some((b) => /Ann Olsen/.test(b.textContent))`, 8000);
   await A.ev(`[...document.querySelectorAll('#sheet .pj-pick-row')].find((b) => /Ann Olsen/.test(b.textContent)).click(); true`);
@@ -76,8 +82,8 @@ try {
   // + New quote: the job, open on its Quote tab.
   await A.ev(`(document.querySelector('#sheet [aria-label=Close], #sheet .sheet-x')?.click(), true)`);
   await A.cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await A.ev(`document.querySelector('#workTabs [data-tab=quotes]').click(); true`);
-  ok(await A.until(`!!document.querySelector('#tool [data-act=new-quote]')`, 8000), 'Quotes has + New quote');
+  await toMoney('quotes');
+  ok(await A.until(`!!document.querySelector('#tool [data-act=new-quote]')`, 8000), 'Money → Quotes has + New quote');
   await A.ev(`document.querySelector('#tool [data-act=new-quote]').click(); true`);
   await A.until(`[...document.querySelectorAll('#sheet .pj-pick-row')].some((b) => /Ann Olsen/.test(b.textContent))`, 8000);
   await A.ev(`[...document.querySelectorAll('#sheet .pj-pick-row')].find((b) => /Ann Olsen/.test(b.textContent)).click(); true`);
@@ -89,7 +95,19 @@ try {
   await A.until(`!!document.querySelector('#workTabs [data-tab]')`, 8000);
   await sleep(500);
   shown = await tabsShown();
-  ok(shown.split(',').includes('invoices') && !shown.split(',').includes('quotes') && !shown.split(',').includes('budgets'), 'Priya (Billing: Invoices) has Invoices, not Quotes or Budgets: ' + shown);
+  ok(shown.split(',').includes('money'), 'Priya’s Workspace still has Money: ' + shown);
+  await A.ev(`document.querySelector('#workTabs [data-tab=money]').click(); true`);
+  await A.until(`!!document.querySelector('#tool .fin-tabs')`, 8000);
+  ok(await finTabs() === 'overview,flow,bills,invoices,budgets,items', 'Priya (Billing: Invoices) gets her own money, Invoices and Items, not Quotes or Reports: ' + await finTabs());
+  // With Finance off for members, only what her role gives: Invoices and Items.
+  await api('PATCH', '/workspace', { memberAccess: { bills: false } });
+  await A.ev(`location.reload(); true`).catch(() => {});
+  await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('#tabs [data-tab=work]')`, 15000);
+  await A.ev(`document.querySelector('#tabs [data-tab=work]').click(); true`);
+  await A.until(`!!document.querySelector('#workTabs [data-tab=money]')`, 8000);
+  await A.ev(`document.querySelector('#workTabs [data-tab=money]').click(); true`);
+  await A.until(`!!document.querySelector('#tool .fin-tabs')`, 8000);
+  ok(await finTabs() === 'invoices,items' && await A.until(`!!document.querySelector('#tool [data-act=new-invoice]')`), 'Finance off for members: her Money has just Invoices and Items, on Invoices: ' + await finTabs());
   ok(A.errors.length === 0, 'no script errors' + (A.errors.length ? ': ' + A.errors.join(' | ').slice(0, 300) : ''));
 } catch (e) {
   ok(false, 'threw: ' + e.stack);

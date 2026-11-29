@@ -60,7 +60,7 @@ try {
   ok(await P.until(`outerWidth >= 720`, 5000), 'Full size makes it a normal, wide window');
   w = await P.ev(win);
   ok(Math.abs(w.x - (w.sl + (w.sw - w.w) / 2)) <= 4, `centred the first time (${JSON.stringify(w)})`);
-  ok(await P.until(`document.body.classList.contains('wide') && document.querySelector('#side').getBoundingClientRect().width >= 220`), 'with the sidebar');
+  ok(await P.until(`document.body.classList.contains('wide') && document.querySelector('#side').getBoundingClientRect().width >= 64`), 'with the sidebar (the strip of icons to start)');
   ok(await P.ev(`document.querySelector('#settings .desk-mode [data-mode=full]').classList.contains('on')`), 'and Settings shows Full size');
   // Moved somewhere, it remembers, after a restart too.
   await P.ev(`window.moveTo(screen.availLeft + 40, screen.availTop + 30); window.resizeTo(1000, 700); true`);

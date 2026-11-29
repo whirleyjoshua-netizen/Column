@@ -102,7 +102,7 @@ body.platform-darwin:not(.wide) .bar { padding-left: 76px; }
    900px and wider: a sidebar (folds to icons). Narrower (a docked column, a phone): a drawer from the left. */
 body { --side-w: 0px; }
 body.wide { --side-w: 233px; }
-body.wide.side-folded { --side-w: 61px; }
+body.wide.side-folded { --side-w: 79px; }
 #side { display: flex; flex-direction: column; flex: none; width: 232px; height: 100%; background: var(--panel); border-right: 1px solid var(--line); z-index: 58; /* over full-screen views (45), under menus and pop-ups (60) */ padding-bottom: env(safe-area-inset-bottom); }
 #side .side-top { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: env(safe-area-inset-top) 8px 0 16px; flex: none; }
 #side .side-brand { flex: 1; font-weight: 700; font-size: 14.5px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; }
@@ -141,11 +141,22 @@ body:not(.wide) #topTabs.has-pins { display: flex; }
 #topTabs .tabs-edit .tab-ic { display: grid; place-items: center; }
 #topTabs .tabs-edit .tab-l { display: none; }
 body:not(.wide) #sideFold { display: none; }
-body.wide.side-folded #side { width: 60px; }
-body.wide.side-folded #side .tab-l, body.wide.side-folded #side .side-brand, body.wide.side-folded #side .tabs-sep, body.wide.side-folded #side .tab-pin-name { display: none; }
+body.wide.side-folded #side { width: 78px; }
+body.wide.side-folded #side .tab-l, body.wide.side-folded #side .tabs-sep, body.wide.side-folded #side .tab-pin-name { display: none; }
+/* The strip (2026-11-29): the mark at the top, each place an icon with its short name under it. */
+body.wide.side-folded #side .side-top { flex-direction: column; gap: 4px; padding: 10px 0 4px; min-height: 0; }
+body.wide.side-folded #side .side-brand { flex: none; font-size: 0; line-height: 0; }
+body.wide.side-folded #side .side-logo { width: 28px; height: 28px; margin: 0; }
+body.wide.side-folded #side .tabs { padding: 6px 5px; gap: 2px; }
+body.wide.side-folded #side .tabs button[data-tab], body.wide.side-folded #side .side-foot button { flex-direction: column; justify-content: center; gap: 3px; min-height: 52px; padding: 6px 2px; border-radius: 10px; }
+body.wide.side-folded #side .tabs button[data-tab] .tab-ic, body.wide.side-folded #side .side-foot .tab-ic { width: 22px; height: 22px; }
+body.wide.side-folded #side .tabs button[data-tab] .tab-ic svg, body.wide.side-folded #side .side-foot .tab-ic svg { width: 21px; height: 21px; }
+/* The short name is drawn by CSS (data-s), so it isn't in the button's text: screen readers and the page read the full name. */
+body.wide.side-folded #side .tabs button[data-tab]::before, body.wide.side-folded #side .side-foot button[data-s]::before { content: attr(data-s); order: 1; display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; line-height: 1.2; font-weight: 600; letter-spacing: -.015em; }
+body.wide.side-folded #side .tabs button.dot::after { top: 6px; right: 12px; }
 body.wide.side-folded #side .tabs button, body.wide.side-folded #side .side-foot button { justify-content: center; padding: 7px 0; }
 body.wide.side-folded #side .tabs button.dot::after { position: absolute; top: 6px; right: 9px; }
-body.wide.side-folded #side .side-top { justify-content: center; padding-left: 0; padding-right: 0; }
+body.wide.side-folded #side .side-top { justify-content: center; align-items: center; padding-left: 0; padding-right: 0; }
 /* Workspace: its tabs run across the top of the page at full size; in the drawer they sit under Workspace. */
 #side .tabs button.tab-sub { padding-left: 38px; font-size: 13px; }
 #side .tabs button.tab-sub .tab-ic { display: none; }
@@ -5657,16 +5668,18 @@ body:not(.wide) .app-dock { box-shadow: 0 -10px 24px -18px rgba(80, 50, 200, .35
 .home-subs { display: inline-grid; grid-auto-columns: minmax(84px, auto); margin: 0 0 10px; }
 .home-subs button { min-height: 34px; padding: 6px 14px; font-weight: 600; }
 #day .day-top .home-subs { margin: 0; }
-.cal-layers { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 8px; }
-.cal-layers::-webkit-scrollbar { display: none; }
-.cal-layer { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 32px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 13px; cursor: pointer; }
-.cal-layer i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid currentColor; }
-.cal-layer.on { color: var(--text); border-color: var(--accent); }
-.cal-layer.on i { background: currentColor; }
-.cal-layer.l-plans.on i { color: #7c5cf0; } .cal-layer.l-visits.on i { color: #0f9d8a; } .cal-layer.l-linked.on i { color: #3b82f6; }
-.cal-layer.l-todo.on i { color: #f59e0b; } .cal-layer.l-work.on i { color: #ec4899; } .cal-layer.l-money.on i { color: #16a34a; }
-.cal-layer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-body:not(.wide) .cal-layer { min-height: 36px; padding: 4px 10px; }
+.cal-layers { position: relative; padding: 6px 8px 8px; }
+.cal-views-btn { display: inline-flex; align-items: center; gap: 6px; }
+.cal-views-caret { font-size: 11px; color: var(--muted); }
+.cal-views-menu { position: absolute; top: calc(100% - 4px); left: 8px; z-index: 40; min-width: 240px; max-height: min(70vh, 460px); overflow-y: auto; padding: 6px; background: var(--card, #fff); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px -12px rgba(30, 20, 80, .35); }
+.cal-views-menu[hidden] { display: none; }
+.cal-view { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; color: var(--text); }
+.cal-view:hover { background: var(--card-hover); }
+.cal-view input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); flex: none; }
+.cal-view i { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--muted); }
+.cal-view.l-plans i { background: #7c5cf0; } .cal-view.l-visits i { background: #0f9d8a; } .cal-view.l-linked i { background: #3b82f6; }
+.cal-view.l-todo i { background: #f59e0b; } .cal-view.l-work i { background: #ec4899; } .cal-view.l-camps i { background: #8b5cf6; } .cal-view.l-money i { background: #16a34a; }
+.cal-views-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 /* Calendar → Crew on a phone: each person's visits as a list. */
 .crew-h { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
 .crew-h small { margin-left: auto; color: var(--muted); font-weight: 400; }
@@ -5679,9 +5692,9 @@ body:not(.wide) .cal-layer { min-height: 36px; padding: 4px 10px; }
 .crew-free { margin: 4px 16px 12px; }
 .crew-seg { display: inline-grid; margin: 0 0 10px; }
 /* Your own calendar layers. */
-.cal-layer.l-u.c-violet.on i { color: #7c5cf0; } .cal-layer.l-u.c-blue.on i { color: #3b82f6; } .cal-layer.l-u.c-green.on i { color: #16a34a; }
-.cal-layer.l-u.c-amber.on i { color: #f59e0b; } .cal-layer.l-u.c-rose.on i { color: #e11d48; }
-.cal-layer-add { border-style: dashed; color: var(--muted); }
+.cal-view.c-violet i { background: #7c5cf0; } .cal-view.c-blue i { background: #3b82f6; } .cal-view.c-green i { background: #16a34a; }
+.cal-view.c-amber i { background: #f59e0b; } .cal-view.c-rose i { background: #e11d48; }
+.cal-layer-add { display: block; width: 100%; margin-top: 4px; padding: 10px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--accent); text-align: left; font-weight: 600; cursor: pointer; border-radius: 0 0 8px 8px; }
 .cl-rows { display: flex; flex-direction: column; gap: 8px; }
 .cl-row { display: flex; align-items: center; gap: 8px; }
 .cl-row input { flex: 1; min-width: 0; }

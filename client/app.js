@@ -602,7 +602,7 @@
       teamSoon();
       renderDay();
     } else if (msg.type === 'invoice') {
-      if (FIN.invoices) { FIN.invoices = null; if (FIN.tab === 'invoices' || toolOpen === 'invoices') renderTool(); }
+      if (FIN.invoices) { FIN.invoices = null; if (FIN.tab === 'invoices' && ['money', 'bills'].includes(toolOpen)) renderTool(); }
       lkForget('invoice', msg.invoice?.id || msg.id);
       invoiceNews(msg.invoice);
     } else if (msg.type === 'invoice:remove') {
@@ -3558,9 +3558,10 @@
   // prices): invoices sent and not paid, on the day they're due, and quotes waiting, on their last day.
   const CALX = { at: 0, busy: false, inv: [], quotes: [] };
   function calMoneyLoad() {
-    if (!amAdmin() || !calOn('money') || CALX.busy || Date.now() - CALX.at < 60_000) return;
+    const inv = canFin('invoices'), qs = canFin('quotes');
+    if ((!inv && !qs) || !calOn('money') || CALX.busy || Date.now() - CALX.at < 60_000) return;
     CALX.busy = true;
-    Promise.all([api('GET', '/invoices').catch(() => []), api('GET', '/quotes').then((y) => y.quotes || []).catch(() => [])])
+    Promise.all([inv ? api('GET', '/invoices').catch(() => []) : [], qs ? api('GET', '/quotes').then((y) => y.quotes || []).catch(() => []) : []])
       .then(([inv, quotes]) => { CALX.inv = Array.isArray(inv) ? inv : []; CALX.quotes = quotes; CALX.at = Date.now(); })
       .finally(() => { CALX.busy = false; if (S.tab === 'day' && D.sub === 'schedule' && D.scroll) renderDay(); });
   }
@@ -3572,18 +3573,42 @@
       if (c.start === k) out.push({ text: `🎯 ${c.name} starts`, open });
       if (c.end === k && c.end !== c.start) out.push({ text: `🏁 ${c.name} ends`, open });
     }
-    if (calOn('money') && amAdmin()) {
-      for (const x of CALX.inv) if (x.status !== 'draft' && x.status !== 'void' && x.balance > 0 && x.due === k) out.push({ text: `🧾 ${x.number} due · ${x.title} · ${money(x.balance)}`, open: () => finOpenJob(x.recordId) });
-      for (const q of CALX.quotes) if (q.status === 'pending' && q.validUntil === k) out.push({ text: `📝 Quote ${q.number || ''} expires · ${q.title}`.replace('  ', ' '), open: () => finOpenJob(q.recordId) });
+    // Invoices and quotes for whoever may see them (owners and admins, and roles given them: canFin).
+    if (calOn('money')) {
+      if (canFin('invoices')) for (const x of CALX.inv) if (x.status !== 'draft' && x.status !== 'void' && x.balance > 0 && x.due === k) out.push({ text: `🧾 ${x.number} due · ${x.title} · ${money(x.balance)}`, open: () => finOpenJob(x.recordId) });
+      if (canFin('quotes')) for (const q of CALX.quotes) if (q.status === 'pending' && q.validUntil === k) out.push({ text: `📝 Quote ${q.number || ''} expires · ${q.title}`.replace('  ', ' '), open: () => finOpenJob(q.recordId) });
     }
     return out;
   }
-  function calLayersBar() {
-    const chip = (k, l, cls) => h('button', { type: 'button', class: 'cal-layer ' + cls + (calOn(k) ? ' on' : ''), 'data-layer': k, 'aria-pressed': String(calOn(k)),
-      onclick: () => { const v = { ...CAL_DEF, ...(store.get('calLayers', null) || {}) }; v[k] = !calOn(k); store.set('calLayers', v); renderDay(); } }, h('i', { 'aria-hidden': 'true' }), l);
-    return [...CAL_LAYERS.map(([k, l]) => chip(k, l, 'l-' + k)), ...myLayers().map((x) => chip('u:' + x.id, x.name, 'l-u c-' + x.color)),
-      h('button', { type: 'button', class: 'cal-layer cal-layer-add', title: 'Add or change your own layers', onclick: calLayersSheet }, myLayers().length ? '✎ Layers' : '+ Layer')];
+  // What's on it, in one Views menu under Month / Week / Day (the owner, 2026-11-29: "a nice drop down menu right under
+  // the month/week/day/crew toggle. simple just Views … with boxes i can check on and off"). It stays open while you
+  // check boxes; tapping outside or Escape closes it.
+  const CALV = { open: false };
+  function closeCalViews() {
+    if (!CALV.open) return;
+    CALV.open = false;
+    const m = D.layers?.querySelector('.cal-views-menu');
+    if (m) m.hidden = true;
+    D.layers?.querySelector('.cal-views-btn')?.setAttribute('aria-expanded', 'false');
   }
+  function calLayersBar() {
+    const box = (k, l, cls) => {
+      const cb = h('input', { type: 'checkbox', 'data-layer': k, checked: calOn(k), onchange: () => { const v = { ...CAL_DEF, ...(store.get('calLayers', null) || {}) }; v[k] = cb.checked; store.set('calLayers', v); renderDay(); } });
+      return h('label', { class: 'cal-view ' + cls }, cb, h('i', { 'aria-hidden': 'true' }), h('span', {}, l));
+    };
+    const menu = h('div', { class: 'cal-views-menu', role: 'group', 'aria-label': 'Show on the calendar' },
+      ...CAL_LAYERS.map(([k, l]) => box(k, l, 'l-' + k)),
+      ...(myLayers().length ? [h('div', { class: 'cal-views-sep', 'aria-hidden': 'true' }), ...myLayers().map((x) => box('u:' + x.id, x.name, 'l-u c-' + x.color))] : []),
+      h('button', { type: 'button', class: 'cal-layer-add', onclick: () => { closeCalViews(); calLayersSheet(); } }, myLayers().length ? '✎ Your layers' : '+ Add a layer'));
+    menu.hidden = !CALV.open;
+    const on = CAL_LAYERS.filter(([k]) => calOn(k)).length + myLayers().filter((x) => calOn('u:' + x.id)).length;
+    const btn = h('button', { type: 'button', class: 'btn small cal-views-btn', 'aria-haspopup': 'true', 'aria-expanded': String(CALV.open), title: `${on} of ${CAL_LAYERS.length + myLayers().length} showing`,
+      onclick: (e) => { e.stopPropagation(); CALV.open = !CALV.open; menu.hidden = !CALV.open; btn.setAttribute('aria-expanded', String(CALV.open)); } }, 'Views ', h('span', { class: 'cal-views-caret', 'aria-hidden': 'true' }, '▾'));
+    return [btn, menu];
+  }
+  document.addEventListener('pointerdown', (e) => { if (CALV.open && !e.target.closest?.('.cal-layers')) closeCalViews(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && CALV.open) { e.stopPropagation(); closeCalViews(); } }, true);
+
   // Your own layers: a name and a colour each, up to 12. One taken away leaves what was on it on My plans.
   function calLayersSheet() {
     const rows = myLayers().map((x) => ({ ...x }));
@@ -3622,8 +3647,8 @@
   // tools"): the sidebar's Chat is the page, Tools → Chat the split.
   const MAIN_TABS = ['chat', 'agents', 'work', 'apps'];
   // Tasks (the owner, 2026-11-15): what was Day is Workspace's first tab, and Workspace always opens on it.
-  // Quotes, Invoices and Budgets are tabs of their own (the owner, 2026-11-29), each for whoever a role gives it.
-  const WORK_TABS = ['day', 'contacts', 'jobs', 'projects', 'quotes', 'invoices', 'budgets', 'camps', 'docs', 'automations', 'tools'];
+  // Money (the owner, 2026-11-29): one tab, with the money pages this person is allowed as its sub-tabs.
+  const WORK_TABS = ['day', 'contacts', 'jobs', 'projects', 'money', 'camps', 'docs', 'automations', 'tools'];
   // What Workspace → Tools lists. Stacks is a view (S.tab 'column'); the rest open in #tool. While one is open, Tools stays lit.
   const TOOL_PAGE = ['chat', 'column', 'whiteboard', 'templates', 'inventory', 'bills', 'analytics', 'email', 'meetings', 'map', 'vault'];
   const BAR_ITEMS = {
@@ -3642,14 +3667,12 @@
     // Jobs (the owner, 2026-11-24): every job and the job flows they run on, a tab of its own beside Boards.
     jobs: { label: 'Jobs', ok: () => toolOn('projects') && memberMay('projects'), open: () => { if (JB.jobs) jbLoad(true); openTool('jobs'); } }, // shown at once, refreshed behind
     // The money pages (the owner, 2026-11-29): "admin should be able to decide per role what financial tool … a member sees".
-    quotes: { label: 'Quotes', ok: () => toolOn('projects') && canFin('quotes') },
-    invoices: { label: 'Invoices', ok: () => canFin('invoices') },
-    budgets: { label: 'Budgets', ok: () => toolOn('bills') && canFin('budgets') },
+    money: { label: 'Money', ok: () => moneyTabs().length > 0, open: () => openTool('money') },
     // Automations (the owner, 2026-11-14): something you build and watch, so it's in Workspace, not Settings. Owners and admins.
     automations: { label: 'Automations', ok: () => amAdmin() },
     // Tools (the owner, 2026-11-16): at the far right of the strip; it opens the split on the right, beside the page.
     tools: { label: 'Tools', open: () => openTool('tools'), on: () => false },
-    bills: { label: 'Finance', ok: () => toolOn('bills') },
+    bills: { label: 'Money', ok: () => toolOn('bills') && moneyTabs().length > 0 }, // Tools → Money: the same pages, in the split
     contacts: { label: 'Contacts', ok: () => toolOn('contacts') && memberMay('contacts') },
     email: { label: 'Email', ok: () => toolOn('email') && mayEmail() },
     folders: { label: 'Folders', ok: () => toolOn('folders') },
@@ -3836,10 +3859,12 @@
   // The side toolbar (#tabs), and your pins: after Workspace's tabs at full size (#workTabs), across the top in a docked
   // column or on a phone (#topTabs). Not in the sidebar (the owner, 2026-11-16), so it stays short.
   const tabNavs = () => [$('#tabs'), $('#topTabs')].filter(Boolean);
+  // Short names under the icons in the strip.
+  const TAB_SHORT = { apps: 'Apps', work: 'Workspace', sidekick: 'Sidekick', column: 'Stacks', camps: 'Campaigns', docs: 'Docs' };
   function renderTabs() {
     const nav = $('#tabs');
     if (!nav) return;
-    const btn = (k, label) => h('button', { 'data-tab': k, title: label }, h('span', { class: 'tab-ic', html: TAB_IC[k] || TAB_IC.docs }), h('span', { class: 'tab-l' }, label));
+    const btn = (k, label) => h('button', { 'data-tab': k, 'data-s': TAB_SHORT[k] || label, title: label }, h('span', { class: 'tab-ic', html: TAB_IC[k] || TAB_IC.docs }), h('span', { class: 'tab-l' }, label));
     const pin = (x) => {
       const b = h('button', { class: 'tab-pin', 'data-pin': x.go, title: PIN_KINDS[pinParts(x.go)[0]].name + ': ' + pinLabel(x) }, h('span', { class: 'tab-pin-ic' }, PIN_KINDS[pinParts(x.go)[0]].icon), h('span', { class: 'tab-pin-name' }, pinLabel(x)));
       b.addEventListener('contextmenu', (e) => { e.preventDefault(); pinMenu(x, b); });
@@ -3969,7 +3994,9 @@
   // When there's room (900px and wider) it's a sidebar, which can fold to icons (this device remembers). In a docked
   // column or on a phone it's a drawer: ☰ opens it, so does a swipe in from the left edge; picking something, tapping
   // outside it, Escape or a swipe back closes it.
-  const SIDE = { folded: !!store.get('sideFolded', false) };
+  // The strip (the owner, 2026-11-29: "condense our side bar to a strip with icons and giving the platform more space"):
+  // at full size the sidebar starts folded to icons with short names; the button at the top opens it (this device remembers).
+  const SIDE = { folded: !!store.get('sideFolded', true) };
   const wideMq = matchMedia('(min-width: 900px)');
   const mouseMq = matchMedia('(hover: hover) and (pointer: fine)');
   const sideOpen = () => $('#app').classList.contains('side-open');
@@ -4261,6 +4288,7 @@
     D.layers = h('div', { class: 'cal-layers', role: 'group', 'aria-label': 'Show on the calendar' });
     root.append(
       D.top,
+      D.layers,
       D.shelf,
       D.head = h('div', { class: 'day-head' },
         D.prevBtn = h('button', { class: 'icon-btn', 'aria-label': 'Previous day', html: I.left, onclick: () => goDay(dayStep(-1)) }),
@@ -4268,7 +4296,6 @@
         D.todayBtn,
         D.nextBtn = h('button', { class: 'icon-btn', 'aria-label': 'Next day', html: I.right, onclick: () => goDay(dayStep(1)) }),
       ),
-      D.layers,
       D.scroll,
       dayComposer()
     );
@@ -15078,7 +15105,7 @@
   }
 
   // ---------- tools: small apps that open in a drawer, so the tabs stay as they are ----------
-  const TOOLS = { agents: { name: 'Your team', render: agentsTool }, hq: { name: 'Company HQ', render: hqTool }, sidekick: { name: 'Sidekick', render: sidekickTool }, docs: { name: 'Folders & Docs', render: docsTool }, bills: { name: 'Finance', render: financeTool }, contacts: { name: 'Contacts', render: contactsTool }, email: { name: 'Email', render: emailTool }, meetings: { name: 'Meeting notes', render: meetingsTool }, planner: { name: 'Planner', render: plannerTool }, folders: { name: 'Folders & Docs', render: foldersTool }, map: { name: 'Map', render: mapTool }, signs: { name: 'Signatures', render: signsTool }, cards: { name: 'Business card', render: cardTool }, templates: { name: 'Templates', render: () => templatesTool() }, inventory: { name: 'Inventory', render: () => inventoryTool() }, automations: { name: 'Automations', render: () => automationsTool() }, jobs: { name: 'Jobs', render: () => jobsTool() }, quotes: { name: 'Quotes', render: () => quotesPage() }, invoices: { name: 'Invoices', render: () => invoicesPage() }, budgets: { name: 'Budgets', render: () => budgetsPage() }, column: { name: 'Stacks', render: () => [stacksInSplit()] }, chat: { name: 'Chat', render: () => [chatInSplit()] }, tools: { name: 'Tools', render: toolsPage }, vault: { name: 'Vault', render: vaultTool }, news: { name: 'News', render: () => NEWS.render() } };
+  const TOOLS = { agents: { name: 'Your team', render: agentsTool }, hq: { name: 'Company HQ', render: hqTool }, sidekick: { name: 'Sidekick', render: sidekickTool }, docs: { name: 'Folders & Docs', render: docsTool }, bills: { name: 'Money', render: financeTool }, contacts: { name: 'Contacts', render: contactsTool }, email: { name: 'Email', render: emailTool }, meetings: { name: 'Meeting notes', render: meetingsTool }, planner: { name: 'Planner', render: plannerTool }, folders: { name: 'Folders & Docs', render: foldersTool }, map: { name: 'Map', render: mapTool }, signs: { name: 'Signatures', render: signsTool }, cards: { name: 'Business card', render: cardTool }, templates: { name: 'Templates', render: () => templatesTool() }, inventory: { name: 'Inventory', render: () => inventoryTool() }, automations: { name: 'Automations', render: () => automationsTool() }, jobs: { name: 'Jobs', render: () => jobsTool() }, money: { name: 'Money', render: financeTool }, column: { name: 'Stacks', render: () => [stacksInSplit()] }, chat: { name: 'Chat', render: () => [chatInSplit()] }, tools: { name: 'Tools', render: toolsPage }, vault: { name: 'Vault', render: vaultTool }, news: { name: 'News', render: () => NEWS.render() } };
   let toolOpen = null;
   // The split (the owner, 2026-11-16): Tools, and every tool in it or in Settings → Business, opens in a panel on the
   // right of whatever page is showing, wherever it's opened from (a link, Home, Sidekick, Settings), with a button to
@@ -16338,7 +16365,7 @@
       whiteboard: { name: 'Whiteboard', sub: 'Plan it out together: stickies, shapes, arrows and cards for real work', ok: () => wbCan(), run: () => openWhiteboards() },
       templates: { name: 'Templates', sub: 'Emails, texts, replies, posts and paperwork to reuse, in automations and by your team', ok: () => memberMay('templates') },
       inventory: { name: 'Inventory', sub: INVS.data?.low.length ? `${INVS.data.low.length} low on stock` : 'Parts, materials and equipment: what you have and where', ok: () => toolOn('inventory') && memberMay('inventory') },
-      bills: { name: 'Finance', sub: [soon ? `${soon} due soon` : '', tight ? `${tight} budget${tight === 1 ? '' : 's'} nearly used` : ''].filter(Boolean).join(' · ') || 'Money in and out, budgets and bills', ok: () => toolOn('bills') && memberMay('bills') },
+      bills: { name: 'Money', sub: [soon ? `${soon} due soon` : '', tight ? `${tight} budget${tight === 1 ? '' : 's'} nearly used` : ''].filter(Boolean).join(' · ') || 'Money in and out, budgets and bills', ok: () => toolOn('bills') && memberMay('bills') },
       analytics: { name: 'Analytics', sub: amAdmin() ? 'Your business’s numbers: money, team, customers and marketing' : 'Your team’s numbers', run: () => openAnalytics(), ok: () => canAnalytics() },
       email: { name: 'Email', sub: (S.mail?.sends || []).some((x) => x.status === 'sending') ? 'Sending…' : 'Send to your contacts and lists', ok: () => toolOn('email') && mayEmail() },
       meetings: { name: 'Meeting notes', sub: 'Record a meeting, get notes and tasks', ok: () => toolOn('meetings') && memberMay('meetings') },
@@ -20009,7 +20036,7 @@
   const jbStages = (t) => { const f = (t?.fields || []).find((x) => x.type === 'select' && ['status', 'stage'].includes(x.key)) || (t?.fields || []).find((x) => x.type === 'select'); return f ? f.choices.map((c) => c.label) : []; };
   const jbStartable = () => (JB.flows || []).filter((f) => f.version && !f.archived && (amAdmin() || f.version.body.whoCreates === 'everyone'));
   const jbListOf = (f) => { const l = (f.version?.body || f.draft)?.list; const p = l && projById(l.projectId); const t = p && prType(p, l.typeId); return { p, t }; };
-  const jbRender = () => { if (toolOpen === 'jobs') renderTool(); };
+  const jbRender = () => { if (toolOpen === 'jobs' || toolOpen === 'money') renderTool(); };
   // A refresh asked for while one is loading runs again after it, so news that came in meanwhile isn't lost.
   function jbLoad(force) {
     if (JB.loading) { if (force) JB.again = true; return; }
@@ -20070,8 +20097,8 @@
   const jbTabs = () => {
     const admin = amAdmin();
     return [['overview', 'Overview'], ['map', 'Map'], ['jobs', 'Jobs'],
-      // Quotes and Invoices are Workspace tabs of their own now (the owner, 2026-11-29), not Jobs' sub-tabs.
-      ...(admin ? [['items', 'Items'], ['flows', 'Job Flows']] : [])];
+      // Items went to Money with Quotes and Invoices (the owner, 2026-11-29).
+      ...(admin ? [['flows', 'Job Flows']] : [])];
   };
   function jobsTool() {
     if (!JB.jobs || !JB.flows) { jbLoad(); return [h('p', { class: 'day-hint' }, 'Loading…')]; }
@@ -20081,7 +20108,7 @@
     const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
     const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
     // Quotes and Invoices are Finance's lists, here too (PHASE2.md §5); Items is the business's price list.
-    const body = tab === 'overview' ? jbOverview() : tab === 'map' ? jbMapTab() : tab === 'flows' ? jbFlowsList() : tab === 'items' ? jbItemsTab() : jbJobsList();
+    const body = tab === 'overview' ? jbOverview() : tab === 'map' ? jbMapTab() : tab === 'flows' ? jbFlowsList() : jbJobsList();
     return [tabs, ...body].filter(Boolean);
   }
 
@@ -20799,7 +20826,7 @@
       h('button', { type: 'button', class: 'jb-main', onclick: () => jbItemSheet(x) }, h('b', {}, x.name), h('small', {}, [money2(x.price) + (x.unit ? ' / ' + x.unit : ''), x.cost != null ? `cost ${money2(x.cost)}` : null, x.taxable === false ? 'not taxed' : null, x.description].filter(Boolean).join(' · '))),
       h('button', { class: 'btn small', 'data-act': x.archived ? 'restore' : 'archive', onclick: async () => { const y = await api('POST', `/job-items/${x.id}/${x.archived ? 'restore' : 'archive'}`).catch((e) => toast(e.message)); if (y) { Object.assign(x, y.item); jbRender(); } } }, x.archived ? 'Bring back' : 'Archive'));
     return [
-      h('p', { class: 'day-hint' }, 'Your price list: services, materials and fees. Flows fill a new job’s lines from it, and quotes and invoices are made from those lines. Only owners and admins see it.'),
+      h('p', { class: 'day-hint' }, 'Your price list: services, materials and fees. Flows fill a new job’s lines from it, and quotes and invoices are made from those lines. Owners, admins and roles with Quotes or Invoices see it.'),
       h('div', { class: 'jb-bar' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-item', onclick: () => jbItemSheet(null) }, '+ New item'), h('button', { class: 'btn', 'data-act': 'import-items', onclick: jbImport }, 'Copy from a board’s price list')),
       h('div', { class: 'jb-rows' }, live.length ? live.map(row) : [h('p', { class: 'day-hint' }, 'No items yet.')]),
       gone.length ? h('details', { class: 'jb-gone' }, h('summary', {}, `Archived (${gone.length})`), h('div', { class: 'jb-rows' }, gone.map(row))) : null,
@@ -27475,9 +27502,15 @@
     if (amAdmin() && store.get('billScope', null) == null && ![...(S.bills || []), ...(S.money || []), ...(S.budgets || [])].some((x) => x.scope !== 'business' && x.memberId === S.me?.memberId)) billScope = 'business';
     const tab = (k) => { FIN.tab = k; store.set('finTab', k); renderTool(); };
     const scope = (v) => { billScope = v; store.set('billScope', v); renderTool(); };
+    const allowed = moneyTabs();
+    if (!allowed.some(([k]) => k === FIN.tab)) FIN.tab = allowed[0]?.[0] || 'overview';
+    if (['quotes', 'invoices', 'budgets', 'items'].includes(FIN.tab)) {
+      const body = FIN.tab === 'quotes' ? quotesPage() : FIN.tab === 'invoices' ? invoicesPage() : FIN.tab === 'budgets' ? budgetsPage() : jbItemsTab();
+      return [moneyTabsBar(allowed, tab), ...body];
+    }
     return [
-      h('div', { class: 'seg fin-tabs' }, [['overview', 'Overview'], ['flow', 'In & out'], ['bills', 'Bills'], ...(amAdmin() ? [['invoices', 'Invoices'], ['quotes', 'Quotes'], ['reports', 'Reports']] : [])].map(([k, t]) => h('button', { class: FIN.tab === k ? 'on' : null, 'data-fin': k, onclick: () => tab(k) }, t))),
-      ...(FIN.tab === 'invoices' && amAdmin() ? finInvoicesTab() : FIN.tab === 'quotes' && amAdmin() ? finQuotesTab() : FIN.tab === 'reports' && amAdmin() ? finReportsTab() : [
+      h('div', { class: 'seg fin-tabs' }, allowed.map(([k, t]) => h('button', { class: FIN.tab === k ? 'on' : null, 'data-fin': k, onclick: () => tab(k) }, t))),
+      ...(FIN.tab === 'reports' && amAdmin() ? finReportsTab() : [
       hasBiz ? h('div', { class: 'seg seg-sm' }, [['all', 'All'], ['personal', 'Personal'], ['business', 'Business']].map(([v, t]) => h('button', { class: billScope === v ? 'on' : null, onclick: () => scope(v) }, t))) : null,
       // Full size: the overview is a dashboard, the month (totals, budgets, pipeline) beside the bills coming up.
       ...(FIN.tab === 'bills' ? billsTab() : FIN.tab === 'flow' ? flowTab() : document.body.classList.contains('wide')
@@ -27489,6 +27522,20 @@
   // ----- Finance step 2: the business's invoices and quotes in one place (owners and admins) -----
   // ----- Quotes, Invoices and Budgets as pages of their own (the owner, 2026-11-29) -----
   const canFin = (k) => amAdmin() || S.workspace?.myAccess?.[k] === true;
+  // The Money tab's pages this person may use, in order: Finance's own (their money and bills), then Quotes, Invoices,
+  // Budgets and Items as their role gives them, and Reports for owners and admins.
+  function moneyTabs() {
+    const fin = toolOn('bills') && memberMay('bills');
+    return [
+      ...(fin ? [['overview', 'Overview'], ['flow', 'In & out'], ['bills', 'Bills']] : []),
+      ...(toolOn('projects') && canFin('quotes') ? [['quotes', 'Quotes']] : []),
+      ...(canFin('invoices') ? [['invoices', 'Invoices']] : []),
+      ...(toolOn('bills') && (fin || canFin('budgets')) ? [['budgets', 'Budgets']] : []),
+      ...(canFin('quotes') || canFin('invoices') ? [['items', 'Items']] : []),
+      ...(fin && amAdmin() ? [['reports', 'Reports']] : []),
+    ];
+  }
+  const moneyTabsBar = (allowed, go) => h('div', { class: 'seg fin-tabs' }, allowed.map(([k, t]) => h('button', { class: FIN.tab === k ? 'on' : null, 'data-fin': k, onclick: () => go(k) }, t)));
   function quotesPage() {
     return [h('div', { class: 'btns fin-new' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-quote', onclick: (e) => newQuote(e.currentTarget) }, '+ New quote')), ...finQuotesTab()];
   }

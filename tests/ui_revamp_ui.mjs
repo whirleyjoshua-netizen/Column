@@ -141,7 +141,7 @@ try {
   ok(await A.ev(`document.querySelector('#appDock [data-go="tab:jobs"]').classList.contains('on')`), 'Jobs is lit');
   // ---- step 6: a page from the tab bar isn't a pop-up (no ✕); a row of tabs that runs off the edge scrolls ----
   ok(await A.until(`!${vis('#tool > h2 > .icon-btn')}`, 3000), 'Jobs, from the tab bar, has no ✕');
-  ok(await A.ev(`(() => { const t = document.querySelector('#tool .jb-tabs'); return getComputedStyle(t).overflowX === 'auto' && t.scrollWidth > t.clientWidth && [...t.children].every((b) => b.scrollWidth <= b.clientWidth + 1); })()`), 'Jobs’ tabs scroll sideways, none squashed');
+  ok(await A.ev(`(() => { const t = document.querySelector('#tool .jb-tabs'); return getComputedStyle(t).overflowX === 'auto' && [...t.children].every((b) => b.scrollWidth <= b.clientWidth + 1); })()`), 'Jobs’ tabs scroll sideways when they need to, none squashed');
   await A.until(`!!document.querySelector('#tool .jb-main')`, 8000);
   await A.ev(`[...document.querySelectorAll('#tool .jb-main')].find((b) => /Burns Home/.test(b.textContent)).click(); true`);
   ok(await A.until(`!document.querySelector('#projects').classList.contains('hidden') && document.querySelector('#projects').classList.contains('pj-solo') && !!document.querySelector('#projects .pj-panel')`, 8000), 'tapping a job opens it as its own page');

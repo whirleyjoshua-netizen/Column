@@ -58,7 +58,8 @@ try {
   // A computer set to dark mode: Kloomie stays white.
   await A.cmd('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
   await A.until(`document.readyState === 'complete'`, 15000);
-  await A.ev(`localStorage.setItem('column.token', ${JSON.stringify(JSON.stringify(a.token))}); location.reload(); true`);
+  // A device that had the full sidebar open (the strip is the start since 2026-11-29: side_rail_ui).
+  await A.ev(`localStorage.setItem('column.token', ${JSON.stringify(JSON.stringify(a.token))}); localStorage.setItem('column.sideFolded', 'false'); location.reload(); true`);
   ok(await A.until(`!document.querySelector('#app')?.classList.contains('hidden') && document.querySelectorAll('#tabs [data-tab]').length >= 6`, 20000), 'signed in');
   const colors = await A.ev(`(() => { const L = ${LIGHT}; const c = (s) => L(getComputedStyle(document.querySelector(s)).backgroundColor); return { body: c('body'), side: c('#side'), bar: c('#main > .bar'), card: c('#home .home-card'), text: L(getComputedStyle(document.body).color), scheme: getComputedStyle(document.documentElement).colorScheme, meta: document.querySelector('meta[name=theme-color]').content }; })()`);
   ok(colors.body > 0.9 && colors.side > 0.9 && colors.bar > 0.9 && colors.card > 0.9 && colors.text < 0.2, `white, with dark writing, even with the computer in dark mode (${JSON.stringify(colors)})`);
@@ -88,10 +89,10 @@ try {
   ok(over, 'a preview covers the sidebar');
   // Fold it to icons; this device remembers.
   await A.tap(`document.querySelector('#sideFold')`);
-  ok(await A.until(`document.querySelector('#side').getBoundingClientRect().width <= 64`), 'it folds to icons');
+  ok(await A.until(`document.querySelector('#side').getBoundingClientRect().width <= 84`), 'it folds to icons (the strip)');
   ok(await A.ev(`getComputedStyle(document.querySelector('#tabs [data-tab=agents] .tab-l')).display === 'none' && document.querySelector('#tabs [data-tab=agents]').title === 'Agents'`), 'folded, names show as tooltips');
   await A.ev(`location.reload(); true`);
-  ok(await A.until(`document.querySelectorAll('#tabs [data-tab]').length >= 6 && document.querySelector('#side').getBoundingClientRect().width <= 64`, 20000), 'and stays folded after a reload');
+  ok(await A.until(`document.querySelectorAll('#tabs [data-tab]').length >= 6 && document.querySelector('#side').getBoundingClientRect().width <= 84`, 20000), 'and stays folded after a reload');
   await A.tap(`document.querySelector('#sideFold')`);
   ok(await A.until(`document.querySelector('#side').getBoundingClientRect().width >= 220`), 'and opens again');
 
