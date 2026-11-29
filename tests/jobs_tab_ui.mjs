@@ -74,7 +74,7 @@ try {
   await A.until(`!!document.querySelector('#workTabs [data-tab=jobs]')`, 15000);
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
   ok(await A.until(`!!document.querySelector('#tool .jb-pipe')`), 'Jobs opens on Overview, with the pipeline');
-  ok(await A.ev(`['overview', 'jobs', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'an owner’s sub-tabs (Quotes, Invoices and Items are in Money now): Overview, Jobs, Job Flows');
+  ok(await A.ev(`['overview', 'map', 'jobs', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'an owner’s sub-tabs (Quotes, Invoices and Items are in Money now): Overview, Map, Jobs, Job Flows');
   const tileN = (k) => `document.querySelector('#tool [data-pipe=${k}] .jb-tile-n')?.textContent`;
   ok(await A.until(`${tileN('book')} === '2' && ${tileN('today')} === '1'`), 'To book 2 (one at a Book step, and Old job two: New, not on a flow, nothing booked), Booked today 1');
   await A.tap(TOOL('[data-pipe=book]'));
@@ -141,7 +141,7 @@ try {
   await B.ev(`localStorage.setItem('column.token', ${JSON.stringify(JSON.stringify(b.token))}); location.reload(); true`);
   await B.until(`!!document.querySelector('#workTabs [data-tab=jobs]')`, 15000);
   await B.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
-  ok(await B.until(`['overview', 'jobs'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'a member’s sub-tabs (Contacts off): Overview, Jobs');
+  ok(await B.until(`['overview', 'map', 'jobs'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'a member’s sub-tabs (Contacts off): Overview, Map, Jobs');
   await B.tap(TOOL('[data-jb=jobs]'));
   ok(await B.until(`!!document.querySelector('#tool .jb-row[data-job="${jToday.id}"]') && !document.querySelector('#tool .jb-row[data-job="${jBook.id}"]')`), 'Sam’s Jobs list: the job he’s on a visit for, not the other');
   await B.tap(TOOL(`.jb-row[data-job="${jToday.id}"] .jb-main`));
