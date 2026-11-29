@@ -15,7 +15,7 @@ const METHODS = ['cash', 'check', 'card', 'bank', 'other'];
 const DUE_DAYS = 14;
 const CHECK_MS = Number(process.env.INVOICE_CHECK_MS) || 5 * 60_000;
 
-export function invoicesModule({ sheetOf = null, pdfOf = null, sendPdf = null, mayInvoice = null, clockMinutes = () => null, docsOf = null, bizHtml = () => '', onInvoice = () => {}, bindInvoice = () => {}, flowDueDays = () => null, proofUrl = () => null, stockCost = () => 0, jobMoney = () => ({ expenses: 0, income: 0, committed: 0, entries: [] }), jobBack = () => {}, onPaymentGone = () => {}, notifyAdmins = null, db, save, broadcast, rid, hold = null, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, addMoney, dropMoneyId, publicUrl, emit = () => {} }) {
+export function invoicesModule({ emailIt = null, remindSend = null, sheetOf = null, pdfOf = null, sendPdf = null, mayInvoice = null, clockMinutes = () => null, docsOf = null, bizHtml = () => '', onInvoice = () => {}, bindInvoice = () => {}, flowDueDays = () => null, proofUrl = () => null, stockCost = () => 0, jobMoney = () => ({ expenses: 0, income: 0, committed: 0, entries: [] }), jobBack = () => {}, onPaymentGone = () => {}, notifyAdmins = null, db, save, broadcast, rid, hold = null, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, addMoney, dropMoneyId, publicUrl, emit = () => {} }) {
   db.invoices ||= {};
   db.payKeys ||= {};
   const money = (c) => ((c || 0) / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -35,8 +35,83 @@ export function invoicesModule({ sheetOf = null, pdfOf = null, sendPdf = null, m
     rows: (inv.lines?.rows || []).map((r) => ({ desc: r.desc, qty: r.qty, unit: r.unit || '', price: r.price, amount: Math.round((Number(r.qty) || 0) * (Number(r.price) || 0)) })),
     showPrices: true, totals: { ...totals(inv), taxRate: inv.lines?.taxRate || 0 }, note: inv.note || '',
   });
+  // A payment schedule (the invoice builder, the owner 2026-11-29): installments, each a fixed amount or a percent of the
+  // total, with its own due day. The last one takes up any difference from rounding or a changed total. Each says how
+  // much of it is paid, payments counting against them in order.
+  function scheduleOf(inv) {
+    const rows = inv.schedule || [];
+    if (!rows.length) return [];
+    const { total, paid } = totals(inv);
+    const out = rows.map((r) => ({ ...r, amount: r.pct != null ? Math.round((total * r.pct) / 100) : r.amount }));
+    const rest = total - out.slice(0, -1).reduce((n, r) => n + r.amount, 0);
+    out[out.length - 1].amount = Math.max(0, rest);
+    let left = paid;
+    for (const r of out) { r.paid = Math.min(r.amount, left); left -= r.paid; r.done = r.paid >= r.amount; }
+    return out;
+  }
+  // What the customer's Pay button takes now: with a schedule, what's due by today (else the next installment), up
+  // to the balance; without one, the balance.
+  function payNow(inv) {
+    const { balance } = totals(inv);
+    const sch = scheduleOf(inv);
+    if (!sch.length || balance <= 0) return balance;
+    const today = teamDay(inv.wsId);
+    const due = sch.filter((r) => r.due && r.due <= today).reduce((n, r) => n + r.amount - r.paid, 0);
+    const next = sch.find((r) => !r.done);
+    return Math.min(balance, due > 0 ? due : next ? next.amount - next.paid : balance);
+  }
+  function cleanSchedule(v, inv) {
+    const bad = (m) => Object.assign(new Error(m), { status: 400 });
+    if (v == null || (Array.isArray(v) && !v.length)) return null;
+    if (!Array.isArray(v) || v.length > 24) throw bad('A schedule is up to 24 payments.');
+    if (v.length === 1) throw bad('A schedule is two payments or more.');
+    const total = totals(inv).total;
+    const rows = v.map((r, i) => {
+      const pct = r?.pct != null && r.pct !== '' ? Number(String(r.pct).replace(/[%\s]/g, '')) : null;
+      const amount = pct == null ? Math.round(Number(String(r?.amount ?? '').replace(/[$,\s]/g, '')) * 100) : null;
+      if (pct != null && !(pct > 0 && pct <= 100)) throw bad(`Payment ${i + 1}: a percent from 1 to 100.`);
+      if (pct == null && !(amount > 0)) throw bad(`Payment ${i + 1}: an amount above $0, or a percent.`);
+      if (r?.due != null && r.due !== '' && !isDay(r.due)) throw bad(`Payment ${i + 1}: that due day isn’t a date.`);
+      return { id: typeof r?.id === 'string' && /^[\w-]{1,24}$/.test(r.id) ? r.id : rid(6), label: cleanText(r?.label, 80) || `Payment ${i + 1}`, due: isDay(r?.due) ? r.due : null, pct, amount };
+    });
+    const firstN = rows.slice(0, -1).reduce((n, r) => n + (r.pct != null ? Math.round((total * r.pct) / 100) : r.amount), 0);
+    if (firstN > total) throw bad('The payments come to more than the invoice’s total.');
+    return rows;
+  }
+  // Reminders the team turned on for an invoice: days after it's due (0 = on the day), each sent once while it's owed.
+  function cleanRemind(v) {
+    if (v == null || (Array.isArray(v) && !v.length)) return null;
+    if (!Array.isArray(v)) throw Object.assign(new Error('Reminders are a list of days after it’s due.'), { status: 400 });
+    const days = [...new Set(v.map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 90).sort((a, b) => a - b);
+    if (!days.length || days.length > 4) throw Object.assign(new Error('Pick one to four reminder days, from 0 to 90 after it’s due.'), { status: 400 });
+    return days;
+  }
+  let reminding = false;
+  async function remindAll() {
+    if (!remindSend || reminding) return;
+    reminding = true;
+    try {
+      for (const inv of Object.values(db.invoices)) {
+        if (!inv.remind?.length || !inv.due || !['sent', 'viewed', 'partial'].includes(inv.status) || offline(inv.wsId) || !(totals(inv).balance > 0)) continue;
+        const today = teamDay(inv.wsId);
+        const reached = inv.remind.filter((d) => addDays(inv.due, d) <= today);
+        if (!reached.length) continue;
+        inv.reminded ||= {};
+        const last = reached.at(-1);
+        if (inv.reminded[last]) continue;
+        for (const d of reached) inv.reminded[d] ||= { at: Date.now(), state: d === last ? 'sending' : 'passed' };
+        save();
+        const out = await remindSend(db.workspaces[inv.wsId], inv).catch((e) => ({ error: e.message }));
+        inv.reminded[last] = { at: Date.now(), state: out?.emailed || out?.texted ? 'sent' : 'not sent', why: out?.error || out?.blocked || (out?.emailed || out?.texted ? null : 'No email or text number') };
+        (inv.emails ||= []).push({ at: Date.now(), kind: 'reminder', auto: true, to: out?.email || null, ok: !!(out?.emailed || out?.texted) });
+        save();
+        news(inv);
+      }
+    } finally { reminding = false; }
+  }
+  setInterval(() => remindAll().catch(() => {}), CHECK_MS).unref?.();
   const overdue = (inv) => !!inv.due && ['sent', 'viewed', 'partial'].includes(inv.status) && inv.due < teamDay(inv.wsId);
-  const publicInvoice = ({ wsId, sessions, ...x }) => ({ ...x, ...totals({ ...x }), overdue: overdue({ wsId, ...x }), url: x.token ? `${publicUrl}/i/${x.token}` : null });
+  const publicInvoice = ({ wsId, sessions, ...x }) => ({ ...x, ...totals({ ...x }), overdue: overdue({ wsId, ...x }), url: x.token ? `${publicUrl}/i/${x.token}` : null, ...(x.schedule?.length ? { scheduleNow: scheduleOf({ wsId, ...x }), payNow: payNow({ wsId, ...x }) } : {}) });
   const news = (inv) => {
     inv.updatedAt = Date.now();
     broadcast(inv.wsId, { type: 'invoice', invoice: publicInvoice(inv), projectId: inv.projectId, forAdmins: true });
@@ -395,6 +470,10 @@ export function invoicesModule({ sheetOf = null, pdfOf = null, sendPdf = null, m
         closeSessions(inv).catch(() => {});
       }
       if (body.due !== undefined) inv.due = isDay(body.due) ? body.due : null;
+      try {
+        if (body.schedule !== undefined) inv.schedule = cleanSchedule(body.schedule, inv);
+        if (body.remind !== undefined) inv.remind = cleanRemind(body.remind);
+      } catch (e) { return send(res, e.status || 400, { error: e.message }); }
       if (body.note !== undefined) inv.note = String(body.note || '').replace(/\r\n?/g, '\n').trim().slice(0, 2000);
       if (body.title !== undefined) inv.title = cleanText(body.title, 200) || inv.title;
       if (body.to && typeof body.to === 'object') for (const k of ['name', 'email', 'phone', 'address']) if (body.to[k] !== undefined) inv.to[k] = cleanText(body.to[k], k === 'address' ? 300 : 120);
@@ -402,6 +481,15 @@ export function invoicesModule({ sheetOf = null, pdfOf = null, sendPdf = null, m
       save();
       news(inv);
       return send(res, 200, publicInvoice(inv));
+    }
+    // Emailing it (or a reminder) to the customer from the builder: shown first, sent on the OK (index.js emailIt).
+    if (c === 'email' && m === 'POST' && emailIt) {
+      const body = await readJson(req, 5_000).catch(() => ({}));
+      if (inv.status === 'void') return send(res, 400, { error: 'This invoice was voided.' });
+      if (!inv.token) { const out = sendIt(ws, auth, inv); if (out.status !== 200) return send(res, out.status, out.body); }
+      const out = await emailIt(ws, auth, inv, body.kind === 'reminder' ? 'reminder' : 'invoice', body.confirm);
+      if (out.status === 200) { (inv.emails ||= []).push({ at: Date.now(), kind: body.kind === 'reminder' ? 'reminder' : 'invoice', by: auth.member, to: out.body?.email || null, ok: !!(out.body?.emailed || out.body?.texted) }); save(); news(inv); }
+      return send(res, out.status, out.body);
     }
     // Sending: the customer's link, and the job moves to Invoiced.
     if (c === 'send' && m === 'POST') {
@@ -465,7 +553,7 @@ export function invoicesModule({ sheetOf = null, pdfOf = null, sendPdf = null, m
     const key = keyOf(inv.wsId);
     // Pay now: a Stripe Checkout page for what's still owed, in the team's own Stripe account.
     if (req.method === 'POST' && act === 'pay') {
-      const { balance } = totals(inv);
+      const balance = payNow(inv); // the balance, or what's due now on a payment schedule
       if (!key || balance <= 0 || inv.status === 'void') { res.writeHead(303, { Location: `/i/${token}` }); return res.end(); }
       const back = `${publicUrl}/i/${token}`;
       if (paying.has(inv.id)) { res.writeHead(303, { Location: `/i/${token}` }); return res.end(); }
@@ -478,7 +566,7 @@ export function invoicesModule({ sheetOf = null, pdfOf = null, sendPdf = null, m
           if (cur?.status === 'open' && s.amount === balance && cur.url) { res.writeHead(303, { Location: cur.url }); return res.end(); }
         }
         await closeSessions(inv);
-        if (totals(inv).balance !== balance || inv.status === 'void') { res.writeHead(303, { Location: `/i/${token}` }); return res.end(); }
+        if (payNow(inv) !== balance || inv.status === 'void') { res.writeHead(303, { Location: `/i/${token}` }); return res.end(); }
         const cs = await stripeCall(key, 'POST', '/checkout/sessions', {
           mode: 'payment', success_url: `${back}?paid={CHECKOUT_SESSION_ID}`, cancel_url: back,
           'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': 'usd', 'line_items[0][price_data][unit_amount]': String(balance),
@@ -518,12 +606,15 @@ export function invoicesModule({ sheetOf = null, pdfOf = null, sendPdf = null, m
     const paidRows = inv.payments.map((p) => `<div><span>Paid ${day(p.day)}${p.method === 'card' ? ' by card' : p.method === 'check' ? ' by check' : p.method === 'cash' ? ' in cash' : ''}</span><span>−${money(p.amount)}</span></div>`).join('');
     const state = inv.status === 'void' ? '<div class="done">This invoice was cancelled. Nothing is owed on it.</div>'
       : tot.balance <= 0 ? `<div class="done ok">✓ Paid in full${inv.paidAt ? ' on ' + new Date(inv.paidAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''}. Thank you!</div>`
-      : canPay ? `<form class="pay" method="post" action="/i/${token}/pay"><button>Pay ${money(tot.balance)} by card</button><small class="muted">You’ll pay on a secure Stripe page.</small></form>`
+      : canPay ? `<form class="pay" method="post" action="/i/${token}/pay"><button>Pay ${money(payNow(inv))} by card</button><small class="muted">${payNow(inv) < tot.balance ? `The payment due now; ${money(tot.balance)} is left in all. ` : ''}You’ll pay on a secure Stripe page.</small></form>`
       : `<div class="done">${money(tot.balance)} due${inv.due ? ' by ' + day(inv.due) : ''}. Contact ${escHtml(ws.name)} to pay.</div>`;
+    // The payment schedule, each payment with what's paid of it.
+    const sch = scheduleOf(inv);
+    const schedHtml = sch.length && inv.status !== 'void' ? `<div class="sched"><small style="display:block;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-size:11px;margin:22px 0 6px">Payment schedule</small><table><tbody>${sch.map((r) => `<tr><td>${escHtml(r.label)}</td><td>${r.due ? 'Due ' + day(r.due) : ''}</td><td class="n">${money(r.amount)}</td><td class="n">${r.done ? '✓ Paid' : r.paid ? money(r.paid) + ' paid' : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
     const pdfLink = pdfOf ? `<p class="pdf" style="text-align:center;margin-top:18px;font-size:14px"><a href="/i/${token}/pdf" target="_blank" rel="noopener">Download as PDF</a></p>` : '';
     // In the team's invoice template (Money → Brand & look), when they picked one: the invoice as it prints, then paying.
     const sheet = sheetOf?.(ws, docOf(inv));
-    if (sheet) return `${thanks ? '<div class="done ok top">✓ Thank you, your payment went through.</div>' : ''}${sheet}${state}${pdfLink}${(() => { const u = proofUrl(ws); return u ? `<p class="proof" style="text-align:center;margin-top:22px;font-size:14px"><a href="${escHtml(u)}" rel="noopener">🪪 Our licenses &amp; insurance</a></p>` : ''; })()}`;
+    if (sheet) return `${thanks ? '<div class="done ok top">✓ Thank you, your payment went through.</div>' : ''}${sheet}${schedHtml}${state}${pdfLink}${(() => { const u = proofUrl(ws); return u ? `<p class="proof" style="text-align:center;margin-top:22px;font-size:14px"><a href="${escHtml(u)}" rel="noopener">🪪 Our licenses &amp; insurance</a></p>` : ''; })()}`;
     return `${thanks ? '<div class="done ok top">✓ Thank you, your payment went through.</div>' : ''}
       <header>${brand.logo ? `<img class="brand" src="${logoUrl(brand.logo)}" alt="">` : ''}<div><b>${escHtml(ws.name)}</b></div></header>
       ${docsOf ? bizHtml(docsOf(ws).business, escHtml) : ''}
@@ -533,6 +624,7 @@ export function invoicesModule({ sheetOf = null, pdfOf = null, sendPdf = null, m
       <table><thead><tr><th>Description</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Amount</th></tr></thead><tbody>${lines || '<tr><td colspan="4" class="muted">No lines.</td></tr>'}</tbody></table>
       <div class="sums"><div><span>Subtotal</span><span>${money(tot.subtotal)}</span></div>${tot.discount ? `<div><span>Discount</span><span>−${money(tot.discount)}</span></div>` : ''}${inv.lines.taxRate ? `<div><span>Tax (${inv.lines.taxRate}%)</span><span>${money(tot.tax)}</span></div>` : ''}<div class="total"><span>Total</span><span>${money(tot.total)}</span></div>${paidRows}${inv.payments.length ? `<div class="total"><span>Balance</span><span>${money(tot.balance)}</span></div>` : ''}</div>
       ${inv.note ? `<div class="terms"><small>Note</small><p>${escHtml(inv.note).replace(/\n/g, '<br>')}</p></div>` : ''}
+      ${schedHtml}
       ${pdfLink}
       ${state}${docsOf && docsOf(ws).footer ? `<p class="foot" style="text-align:center;color:var(--muted);font-size:13px;margin-top:22px">${escHtml(docsOf(ws).footer)}</p>` : ''}${(() => { const u = proofUrl(ws); return u ? `<p class="proof" style="text-align:center;margin-top:22px;font-size:14px"><a href="${escHtml(u)}" rel="noopener">🪪 Our licenses &amp; insurance</a></p>` : ''; })()}`;
   }
@@ -557,5 +649,5 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
 </style></head><body><main>${inner}</main><footer>Sent with Kloomie</footer></body></html>`);
   }
 
-  return { docOf, makeDeposit, depositOf, route, page, dropFor, costing, publicInvoice, apiInvoice, addPayment, removePayment, totals, payInfo, checkAll, makeFor, sendIt, STATUSES, METHODS };
+  return { remindAll, scheduleOf, payNow, docOf, makeDeposit, depositOf, route, page, dropFor, costing, publicInvoice, apiInvoice, addPayment, removePayment, totals, payInfo, checkAll, makeFor, sendIt, STATUSES, METHODS };
 }

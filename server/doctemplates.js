@@ -9,7 +9,7 @@ import { drawDoc } from './pdf.js';
 const L = globalThis.DocLayout;
 const MAX = 30;
 
-export function docTemplatesModule({ quoteDataFor = null, quotePdfFor = null, mayQuotes = () => false, db, save, rid, readJson, send, isAdmin, broadcast, imageType, logoPath, logoUrl, brandOf, docsOf, fsp, logger = console }) {
+export function docTemplatesModule({ invoiceDataFor = null, mayInvoices = () => false, quoteDataFor = null, quotePdfFor = null, mayQuotes = () => false, db, save, rid, readJson, send, isAdmin, broadcast, imageType, logoPath, logoUrl, brandOf, docsOf, fsp, logger = console }) {
   const listOf = (ws) => (ws.docTemplates ||= []);
   const defaultsOf = (ws) => (ws.docDefaults ||= { quote: null, invoice: null });
   const out = (ws) => ({ templates: listOf(ws), defaults: defaultsOf(ws), for: ws.docFor || {}, presets: L.PRESETS.map((p) => ({ key: p.key, name: p.name })) });
@@ -73,6 +73,13 @@ export function docTemplatesModule({ quoteDataFor = null, quotePdfFor = null, ma
     const [, id, sub] = parts;
     const m = req.method;
     // A quote's PDF for the team, sent or not: owners, admins, and roles with Quotes.
+    // An invoice drawn in the invoice template, for its builder's preview: { html }.
+    if (id === 'invoice-sheet' && m === 'GET' && sub && invoiceDataFor) {
+      if (!isAdmin(auth) && !mayInvoices(ws, auth)) return send(res, 403, { error: 'Your role doesn’t give Invoices.' });
+      const data = invoiceDataFor(ws, sub);
+      if (!data) return send(res, 404, { error: 'That invoice is gone.' });
+      return send(res, 200, { html: L.toHtml(L.layout(templateFor(ws, 'invoice'), { ...teamBits(ws), ...data, kind: 'invoice' }), { fluid: true }) });
+    }
     // A quote drawn in its template for the builder's preview (Classic when none is picked): { html, templateId }.
     if (id === 'quote-sheet' && m === 'GET' && sub && quoteDataFor) {
       if (!isAdmin(auth) && !mayQuotes(ws, auth)) return send(res, 403, { error: 'Your role doesn’t give Quotes.' });

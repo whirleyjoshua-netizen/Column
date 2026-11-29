@@ -89,8 +89,8 @@ try {
 
   // Clients are in Contacts now (2026-11-29): Contacts → Clients.
   await A.ev(`document.querySelector('#workTabs [data-tab=contacts]').click(); true`);
-  await A.until(`!!document.querySelector('#tool .ct-kinds [data-kind=clients]')`, 8000);
-  await A.ev(`document.querySelector('#tool .ct-kinds [data-kind=clients]').click(); true`);
+  await A.until(`!!document.querySelector('#tool .ld-rail [data-view=clients]')`, 8000);
+  await A.ev(`document.querySelector('#tool .ld-rail [data-view=clients]').click(); true`);
   ok(await A.until(`[...document.querySelectorAll('#tool .contact-row')].some((r) => /Dana/.test(r.textContent) && /owed/.test(r.textContent))`, 8000), 'Contacts → Clients: Dana, with what she owes');
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
   await A.until(`!!document.querySelector('#tool [data-jb=jobs]')`);
