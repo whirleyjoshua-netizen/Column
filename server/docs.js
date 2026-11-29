@@ -2,7 +2,9 @@
 // checks, the business details block both pages show, and reading a drawn signature (a PNG) to tell ink from blank.
 import zlib from 'node:zlib';
 
-export const DOCS_DEFAULTS = { business: { name: '', address: '', phone: '', email: '', website: '', license: '' }, validDays: 30, terms: '', footer: '', showPrices: true, accept: 'type', showClientContact: false, signature: null };
+// deposit: the team's deposit on quotes ({ type: 'percent' | 'amount', value }, an amount in cents; null for none);
+// depositAfter: on accepting, 'pay' (straight to paying it) or 'invoice' (a deposit invoice, paid from its link).
+export const DOCS_DEFAULTS = { deposit: null, depositAfter: 'invoice', business: { name: '', address: '', phone: '', email: '', website: '', license: '' }, validDays: 30, terms: '', footer: '', showPrices: true, accept: 'type', showClientContact: false, signature: null };
 const BIZ = { name: 120, address: 300, phone: 40, email: 120, website: 200, license: 60 };
 
 export const docsOf = (ws) => ({ ...DOCS_DEFAULTS, ...(ws.docs || {}), business: { ...DOCS_DEFAULTS.business, ...(ws.docs?.business || {}) } });
@@ -30,6 +32,17 @@ export function cleanDocs(cur, body, cleanText) {
   if (body.footer !== undefined) { if (String(body.footer ?? '').length > 300) throw bad('Keep the footer under 300 characters.'); out.footer = cleanText(String(body.footer ?? ''), 300).trim(); }
   if (body.showPrices !== undefined) { if (typeof body.showPrices !== 'boolean') throw bad('Show prices is on or off.'); out.showPrices = body.showPrices; }
   if (body.showClientContact !== undefined) { if (typeof body.showClientContact !== 'boolean') throw bad('Showing the client’s email and phone is on or off.'); out.showClientContact = body.showClientContact; }
+  if (body.deposit !== undefined) {
+    if (body.deposit === null) out.deposit = null;
+    else {
+      const d = body.deposit;
+      const n = Number(String(d?.value ?? '').replace(/[$,%\s]/g, ''));
+      if (!d || !['percent', 'amount'].includes(d.type) || !Number.isFinite(n) || n <= 0) throw bad('A deposit is a percent or an amount, above 0.');
+      if (d.type === 'percent' && n > 100) throw bad('A deposit is up to 100% of the quote.');
+      out.deposit = d.type === 'percent' ? { type: 'percent', value: Math.round(n * 100) / 100 } : { type: 'amount', value: Math.round(n * 100) };
+    }
+  }
+  if (body.depositAfter !== undefined) { if (!['pay', 'invoice'].includes(body.depositAfter)) throw bad('After accepting, the customer pays the deposit then, or gets a deposit invoice.'); out.depositAfter = body.depositAfter; }
   if (body.accept !== undefined) { if (!['type', 'draw'].includes(body.accept)) throw bad('Customers accept by typing their name or drawing a signature.'); out.accept = body.accept; }
   return out;
 }
