@@ -354,7 +354,7 @@ export const TEMPLATES = {
   },
 };
 
-export function projectsModule({ quoteFile = null, depositMake = null, depositOf = null, trashRecord = null, mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
+export function projectsModule({ quotePdf = null, quoteFile = null, depositMake = null, depositOf = null, trashRecord = null, mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
   const bad = (msg) => badRequest(msg);
   db.projects ||= {};
   db.records ||= {};
@@ -2292,6 +2292,8 @@ export function projectsModule({ quoteFile = null, depositMake = null, depositOf
     const look = lookOf(rec);
     const until = rec.quoteLook ? rec.quoteLook.validUntil : valid && rec.values[valid.id];
     const expired = !!until && until < today(rec.wsId) && !['accepted', 'declined'].includes(status);
+    // The quote as a PDF, in the team's quote template (Money → Brand & look).
+    if (req.method === 'GET' && act === 'pdf' && quotePdf) { const { data, photos } = quoteDoc(q, token); return quotePdf(res, ws, data, photos); }
     // The customer's drawn signature, once accepted (served from here, never from outside).
     if (req.method === 'GET' && act === 'signature') {
       const png = rec.answer?.method === 'drawn' && rec.answer.signature && Buffer.from(String(rec.answer.signature).split(',')[1] || '', 'base64');
@@ -2378,6 +2380,41 @@ export function projectsModule({ quoteFile = null, depositMake = null, depositOf
     const ids = t.fields.filter((f) => f.type === 'files').flatMap((f) => rec.values[f.id] || []);
     return [...new Set(ids)].map((id) => db.items[id]).filter((it) => it && it.wsId === rec.wsId && it.type === 'file' && /^image\//.test(it.mime || '')).slice(0, 12);
   }
+  // The client: a job's contact, or (Bids & Quotes) the linked client record.
+  function quoteTo({ rec, p, t }, look) {
+    const cfield = t.fields.find((f) => f.type === 'contact' && rec.values[f.id]);
+    const contact = cfield && db.contacts?.[rec.values[cfield.id]];
+    if (contact) return { name: contact.name || '', lines: [contact.address, [contact.city, contact.state].filter(Boolean).join(', '), ...(look.showClientContact ? [contact.email, contact.phone] : [])].filter(Boolean) };
+    const cf = fieldOf(t, 'client');
+    const client = cf?.type === 'link' && rec.values[cf.id]?.[0] && db.records[rec.values[cf.id][0]];
+    const ct = client && typeOf(p, client.typeId);
+    const cv = (key) => { const f = ct && fieldOf(ct, key); return f && client.values[f.id] != null ? String(client.values[f.id]) : ''; };
+    return client ? { name: cv('name') || cv(ct.fields.find((f) => f.id === ct.primary)?.key), lines: [cv('contact'), cv('address'), ...(look.showClientContact ? [cv('email'), cv('phone')] : [])].filter(Boolean) } : null;
+  }
+  // A quote as a document to lay out (client/doclayout.js), as it was sent: its lines (add-ons it took, or all of them
+  // marked "optional" while it's open), totals, terms, the look it was sent with, and its photos (by its link).
+  function quoteDoc(q, token) {
+    const { rec, t } = q;
+    const v = (key) => { const f = fieldOf(t, key); return f ? rec.values[f.id] : undefined; };
+    const items = t.fields.find((f) => f.type === 'items');
+    const data = items ? rec.values[items.id] || { rows: [] } : { rows: [] };
+    const tot = itemsTotals(data);
+    const look = lookOf(rec);
+    const job = !!rec.quoteLook;
+    const answered = !!rec.answer || ['accepted', 'declined'].includes(quoteStatus(t, rec));
+    const rows = data.rows.filter((r) => !r.optional || r.on || !answered).map((r) => ({ desc: r.optional && !r.on ? `${r.desc} (optional)` : r.desc, qty: r.qty, unit: r.unit || '', price: r.price, amount: Math.round((r.qty || 0) * (r.price || 0)) }));
+    const photos = quotePhotos(rec, t);
+    return {
+      data: {
+        number: look.number || '', title: quoteTitle(t, rec), issued: job ? look.issued : v('issued'), validUntil: job ? look.validUntil : v('valid_until'),
+        to: quoteTo(q, look), rows, showPrices: look.showPrices !== false, totals: { subtotal: tot.subtotal, discount: tot.discount, tax: tot.tax, total: tot.total, taxRate: data.taxRate || 0 },
+        terms: v('terms') || look.terms || '', ...(look.business ? { business: { ...look.business, name: look.business.name || q.ws.name } } : {}),
+        signature: look.signature ? { url: `/brand/${look.signature.id}`, name: look.signature.name, title: look.signature.title || '' } : null,
+        photos: photos.filter((it) => /^image\/(png|jpeg)$/.test(it.mime || '')).map((it) => `/q/${token}/photo/${it.id}`),
+      },
+      photos: new Map(photos.map((it) => [`/q/${token}/photo/${it.id}`, it])),
+    };
+  }
   function quoteBody({ rec, p, t, ws }, token, expired, nonce = null) {
     const v = (key) => { const f = fieldOf(t, key); return f ? rec.values[f.id] : undefined; };
     const items = t.fields.find((f) => f.type === 'items');
@@ -2385,18 +2422,7 @@ export function projectsModule({ quoteFile = null, depositMake = null, depositOf
     const tot = itemsTotals(data);
     const look = lookOf(rec);
     const job = !!rec.quoteLook;
-    // The client: a job's contact, or (Bids & Quotes) the linked client record.
-    let to = null;
-    const cfield = t.fields.find((f) => f.type === 'contact' && rec.values[f.id]);
-    const contact = cfield && db.contacts?.[rec.values[cfield.id]];
-    if (contact) to = { name: contact.name || '', lines: [contact.address, [contact.city, contact.state].filter(Boolean).join(', '), ...(look.showClientContact ? [contact.email, contact.phone] : [])].filter(Boolean) };
-    else {
-      const cf = fieldOf(t, 'client');
-      const client = cf?.type === 'link' && rec.values[cf.id]?.[0] && db.records[rec.values[cf.id][0]];
-      const ct = client && typeOf(p, client.typeId);
-      const cv = (key) => { const f = ct && fieldOf(ct, key); return f && client.values[f.id] != null ? String(client.values[f.id]) : ''; };
-      if (client) to = { name: cv('name') || cv(ct.fields.find((f) => f.id === ct.primary)?.key), lines: [cv('contact'), cv('address'), ...(look.showClientContact ? [cv('email'), cv('phone')] : [])].filter(Boolean) };
-    }
+    const to = quoteTo({ rec, p, t }, look);
     const status = quoteStatus(t, rec);
     const brand = brandOf(ws);
     const prices = look.showPrices !== false;
@@ -2442,7 +2468,7 @@ export function projectsModule({ quoteFile = null, depositMake = null, depositOf
       <div class="sums">${prices ? `<div><span>Subtotal</span><span>${money(tot.subtotal)}</span></div>${tot.discount ? `<div><span>Discount${data.discount?.type === 'percent' ? ` (${data.discount.value}%)` : ''}</span><span>−${money(tot.discount)}</span></div>` : ''}${data.taxRate ? `<div><span>Tax (${data.taxRate}%)</span><span>${money(tot.tax)}</span></div>` : ''}` : ''}<div class="total"><span>Total</span><span>${money(tot.total)}</span></div></div>
       ${terms ? `<div class="terms"><small>Terms</small><p>${escHtml(terms).replace(/\n/g, '<br>')}</p></div>` : ''}
       ${sig ? `<div class="sig"><small>Prepared by</small><img src="/brand/${escHtml(sig.id)}" alt=""><div><b>${escHtml(sig.name)}</b>${sig.title ? `, ${escHtml(sig.title)}` : ''}</div></div>` : ''}
-      ${(() => { const ph = quotePhotos(rec, t); return ph.length ? `<div class="photos" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin:16px 0">${ph.map((it) => `<img src="/q/${token}/photo/${escHtml(it.id)}" alt="${escHtml(it.name || 'Photo')}" style="width:100%;border-radius:8px;object-fit:cover;aspect-ratio:4/3">`).join('')}</div>` : ''; })()}${depositLine}${answer}${depositLink}${optScript}${look.footer ? `<p class="foot">${escHtml(look.footer)}</p>` : ''}${proofLine(ws)}`;
+      ${(() => { const ph = quotePhotos(rec, t); return ph.length ? `<div class="photos" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin:16px 0">${ph.map((it) => `<img src="/q/${token}/photo/${escHtml(it.id)}" alt="${escHtml(it.name || 'Photo')}" style="width:100%;border-radius:8px;object-fit:cover;aspect-ratio:4/3">`).join('')}</div>` : ''; })()}${depositLine}${answer}${depositLink}${optScript}${look.footer ? `<p class="foot">${escHtml(look.footer)}</p>` : ''}${quotePdf ? `<p class="pdf" style="text-align:center;margin-top:18px;font-size:14px"><a href="/q/${token}/pdf" target="_blank" rel="noopener">Download as PDF</a></p>` : ''}${proofLine(ws)}`;
   }
   // Our licenses & insurance, when the team shows them on its quotes (the workspace profile, step 3).
   const proofLine = (ws) => { const u = proofUrl(ws); return u ? `<p class="proof" style="text-align:center;margin-top:22px;font-size:14px"><a href="${escHtml(u)}" rel="noopener">🪪 Our licenses &amp; insurance</a></p>` : ''; };

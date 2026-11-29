@@ -5809,6 +5809,39 @@ body.wide #projects .pj-board .pj-col { min-height: calc(100vh - 330px); }
 .mn-look { display: flex; flex-direction: column; gap: 18px; max-width: 820px; }
 .fin-reports { margin-top: 22px; }
 
+/* Quote & invoice templates (Money → Brand & look) and the page designer (the owner, 2026-11-29). */
+.dz-cards { display: flex; flex-wrap: wrap; gap: 14px; margin: 8px 0 14px; }
+.dz-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); width: 172px; }
+.dz-card .btns { margin: 0; }
+.dz-card-pic, .dz-new { border: 0; background: none; padding: 0; cursor: pointer; text-align: left; font: inherit; color: var(--text); }
+.dz-new { border: 1px dashed var(--line); border-radius: 12px; padding: 10px; width: auto; align-items: center; }
+.dz-thumb { overflow: hidden; border-radius: 4px; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12); background: #fff; pointer-events: none; }
+.dz { outline: none; display: flex; flex-direction: column; gap: 12px; }
+.dz-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dz-top .dz-name { font: inherit; font-weight: 600; font-size: 15px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; min-width: 200px; }
+.dz-top select { padding: 6px 8px; border-radius: 9px; border: 1px solid var(--line); font: inherit; }
+.dz-color { display: flex; align-items: center; gap: 6px; }
+.dz-color input { width: 34px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; }
+.dz-gap { flex: 1; }
+.dz-body { display: grid; grid-template-columns: 170px minmax(0, 1fr) 250px; gap: 16px; align-items: start; }
+.dz-palette, .dz-panel { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; }
+.dz-add { text-align: left; border: 0; background: none; padding: 7px 9px; border-radius: 8px; font: inherit; font-size: 13.5px; color: var(--text); cursor: pointer; }
+.dz-add:hover { background: var(--card-hover); }
+.dz-canvas { background: #ececf1; border-radius: 12px; padding: 18px; overflow: auto; max-height: calc(100vh - 210px); }
+.dz-stage { position: relative; margin: 0 auto; }
+.dz-inner { position: absolute; left: 0; top: 0; }
+.dz-frame { position: absolute; box-sizing: border-box; border: 1px dashed transparent; cursor: move; touch-action: none; }
+.dz-frame:hover { border-color: rgba(91, 78, 224, 0.55); }
+.dz-frame.on { border: 1.5px solid var(--accent); background: rgba(91, 78, 224, 0.05); }
+.dz-tag { position: absolute; left: -1px; top: -16pt; font: 600 8pt/1 -apple-system, sans-serif; color: #fff; background: var(--accent); padding: 3pt 5pt; border-radius: 4pt 4pt 0 0; display: none; white-space: nowrap; }
+.dz-frame.on .dz-tag, .dz-frame:hover .dz-tag { display: block; }
+.dz-grip { position: absolute; right: -5pt; bottom: -5pt; width: 9pt; height: 9pt; background: #fff; border: 1.5px solid var(--accent); border-radius: 2pt; cursor: nwse-resize; display: none; }
+.dz-frame.on .dz-grip { display: block; }
+.dz-panel .dz-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dz-f { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; }
+.dz-f small { color: var(--muted); font-size: 11.5px; }
+.dz-f input[type=number], .dz-f input:not([type]), .dz-f textarea { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; width: 100%; box-sizing: border-box; }
+.dz-row { display: flex; align-items: center; gap: 8px; }
 /* ---------- Shared 3D tiles (the owner, 2026-11-29: "cooler, more 3D, crisper text, colour"), for Jobs and Boards ----------
    .kl-tile: a raised card with a soft glossy top edge that lifts on hover. .kl-orb: a 40px gradient sphere in --orb.
    .kl-chip: a small date or tag chip. */
