@@ -143,7 +143,7 @@ ok(await A.until(`${pjT('files')}[...document.querySelectorAll('#projects .pj-ta
 await A.tap(`document.querySelector('#projects [aria-label="Close"]')`);
 await A.tap(`document.querySelector('#projects .pj-top [aria-label="All boards"]')`);
 await A.tap(`document.querySelector('#projects [aria-label="Close Boards"]')`);
-await openTools('Finance');
+await openTools('Money'); // Tools → Finance is Tools → Money (the owner, 2026-11-29)
 ok(await A.until(`[...document.querySelectorAll('#split .pj-fc')].some((x) => x.textContent.includes('Sales · Deals') && x.textContent.includes('$6,200 won') && x.textContent.includes('$12,500'))`), 'Finance shows the pipeline: $12,500 open closing this month, $6,200 won');
 ok(await A.until(`[...document.querySelectorAll('#split .pj-fc')].some((x) => x.textContent.includes('Estimating · Quotes') && /1 quote open, \\$3,000/.test(x.textContent))`), 'and the quotes: the sent one is open, the draft isn’t: ' + await A.ev(`[...document.querySelectorAll('#split .pj-fc')].map((x) => x.textContent).join(' | ')`));
 // Full size (2026-11-14): Finance's overview is a dashboard, the month on the left and bills beside it.

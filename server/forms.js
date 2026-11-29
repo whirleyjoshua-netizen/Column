@@ -16,6 +16,14 @@
 // seen by whoever sees that chat, on the card, and deleted with it. One never sent is cleared after PENDING_MS. A form
 // takes only the sender's own waiting image files from the same chat, each once. Stock used on a job and stock moved
 // between places are Inventory's own moves, as the sender. A contact needs Contacts, as Contacts does.
+import crypto from 'node:crypto';
+//
+// Step 5: a public link (/f/<key>) for people outside the team. Owners and admins turn it on for a form and pick the
+// chat its answers go to; they can turn it off or make a new link, and the old one stops working. Only fields someone
+// outside can fill in are on the page (PUBLIC_TYPES), and only forms that keep the answers or make a task can be
+// public: nothing from outside moves stock or money. A card sent through it is from that person (form.from), posted
+// as whoever turned the link on, whose task it makes. Bots: a hidden field and a time check; limits per address and
+// per day. What they type goes into the page as text, and the page runs no script.
 const FORMS_MAX = 50, FIELDS_MAX = 30, OPTIONS_MAX = 30, SENDS_A_MINUTE = 60, PHOTOS_MAX = 10;
 const PENDING_MS = Number(process.env.FORM_PENDING_MS) || 24 * 3600_000;
 export const FIELD_TYPES = ['text', 'long', 'number', 'date', 'yesno', 'choice', 'member', 'job', 'equipment', 'place', 'photo', 'signature', 'contact', 'stock'];
@@ -27,12 +35,18 @@ export const RESERVED = new Set(['task', 'day', 'todo', 'saved', 'preset', 'bund
   'sign', 'signature', 'email', 'folders', 'request', 'form', 'forms', 'help']);
 const CMD = /^[a-z][a-z0-9]{1,29}$/;
 
-export function formsModule({ db, save, broadcast, rid, cleanText, readJson, send, isAdmin, isDay, replayAs, addItem, baseItem, validStack, validChannel, chatOff = () => false, canSeeItem, recordAt, recordName, inventoryOk = () => false, automate = () => {}, audience = () => 'team', contactOk = () => false, contactIn = () => null, dropItem = () => {}, publicItem = (x) => x, today = () => new Date().toISOString().slice(0, 10) }) {
+export function formsModule({ db, save, broadcast, rid, cleanText, readJson, send, isAdmin, isDay, replayAs, addItem, baseItem, validStack, validChannel, chatOff = () => false, canSeeItem, recordAt, recordName, inventoryOk = () => false, automate = () => {}, audience = () => 'team', contactOk = () => false, contactIn = () => null, dropItem = () => {}, publicItem = (x) => x, today = () => new Date().toISOString().slice(0, 10),
+  escHtml = (t) => String(t), clientIp = () => '?', publicUrl = '', offline = () => false }) {
   db.forms ||= {};
   const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
   const formsOf = (wsId) => Object.values(db.forms).filter((x) => x.wsId === wsId).sort((a, b) => a.createdAt - b.createdAt);
   const formIn = (ws, id) => { const x = id && db.forms[id]; return x && x.wsId === ws.id ? x : null; };
-  const publicForm = (x) => { const { wsId, ...rest } = x; return rest; };
+  // The link's key and address only for owners and admins.
+  const publicForm = (x, admin = false) => {
+    const { wsId, ...rest } = x;
+    if (rest.public) rest.public = admin ? { ...rest.public, url: `${publicUrl}/f/${rest.public.key}` } : { on: !!rest.public.on };
+    return rest;
+  };
   const news = (wsId) => broadcast(wsId, { type: 'forms' });
   const sent = new Map(); // memberId -> when they sent a form in the last minute
   function tooMany(auth) {
@@ -103,6 +117,14 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
     if (fresh || body.fields !== undefined) x.fields = cleanFields(body.fields);
     if (fresh || body.action !== undefined || body.fields !== undefined) x.action = cleanAction(body.action !== undefined ? body.action : x.action, x.fields);
     if (fresh || body.about !== undefined) x.about = cleanText(body.about, 200);
+    if (x.public?.on) publicOk(x);
+  }
+  const PUBLIC_TYPES = ['text', 'long', 'number', 'date', 'yesno', 'choice'];
+  const TYPE_NAME = { member: 'teammate', job: 'job', equipment: 'equipment', place: 'place', contact: 'contact', stock: 'stock', photo: 'photo', signature: 'signature' };
+  function publicOk(x) {
+    if (!['save', 'task'].includes(x.action.kind)) throw err('A form on a public link can only keep the answers or make a task, so nothing from outside touches stock, money or jobs.');
+    const f = x.fields.find((y) => y.required && !PUBLIC_TYPES.includes(y.type));
+    if (f) throw err(`“${f.label}” is a ${TYPE_NAME[f.type] || f.type} field, which people outside the team can’t fill in. Make it not needed, or take it off, to put the form on a link.`);
   }
 
   // ---------- the answers ----------
@@ -271,7 +293,7 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
     }
     return { stackId: null, channelId: null };
   }
-  const cardText = (x, answers, result) => [`${x.icon} ${x.name}`, ...answers.map((a) => `${a.label}: ${a.show}`), result.text].filter(Boolean).join('\n');
+  const cardText = (x, answers, result, from = null) => [`${x.icon} ${x.name}`, from ? `From: ${[from.name, from.email, from.phone].filter(Boolean).join(' · ')} (public link)` : '', ...answers.map((a) => `${a.label}: ${a.show}`), result.text].filter(Boolean).join('\n');
 
   async function sendForm(ws, auth, x, b) {
     if (x.who === 'admins' && !isAdmin(auth)) throw err(`Only owners and admins can send /${x.cmd}.`, 403);
@@ -362,7 +384,7 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
   async function route(req, res, parts, auth, ws) {
     const m = req.method, [, b, c, d] = parts;
     try {
-      if (!b && m === 'GET') return send(res, 200, { forms: formsOf(ws.id).map(publicForm) });
+      if (!b && m === 'GET') return send(res, 200, { forms: formsOf(ws.id).map((x) => publicForm(x, isAdmin(auth))) });
       if (!b && m === 'POST') {
         if (!isAdmin(auth)) throw err('Only owners and admins make forms.', 403);
         if (formsOf(ws.id).length >= FORMS_MAX) throw err(`A team can keep ${FORMS_MAX} forms. Delete one first.`);
@@ -370,7 +392,7 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
         apply(ws, x, await readJson(req, 100_000), true);
         db.forms[x.id] = x;
         save(); news(ws.id);
-        return send(res, 200, publicForm(x));
+        return send(res, 200, publicForm(x, true));
       }
       if (b === 'pick' && m === 'GET') { const u = new URL(req.url, 'http://x'); return send(res, 200, { options: pick(ws, auth, u.searchParams.get('kind'), u.searchParams.get('q')) }); }
       if (b === 'sent' && c && d === 'return' && m === 'POST') {
@@ -381,7 +403,26 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
       }
       const x = formIn(ws, b);
       if (!x) throw err('That form is gone.', 404);
-      if (!c && m === 'GET') return send(res, 200, publicForm(x));
+      if (!c && m === 'GET') return send(res, 200, publicForm(x, isAdmin(auth)));
+      if (c === 'public' && m === 'PATCH') {
+        if (!isAdmin(auth)) throw err('Only owners and admins put a form on a public link.', 403);
+        const body = await readJson(req, 10_000);
+        const pb = { ...(x.public || { on: false }) };
+        if (body.on !== undefined) pb.on = !!body.on;
+        if (body.channelId !== undefined) {
+          const ch = body.channelId ? validChannel(ws, body.channelId, auth.memberId) : null;
+          if (body.channelId && !ch) throw err('That chat is gone, or you aren’t in it.', 404);
+          pb.channelId = ch || null;
+        }
+        if (body.thanks !== undefined) pb.thanks = cleanText(body.thanks, 300);
+        if (pb.on) publicOk(x);
+        if (pb.on && (!pb.key || body.renew)) pb.key = crypto.randomBytes(18).toString('base64url');
+        // Whoever turns it on (or makes it a new link) is who its cards are posted as, and whose tasks they make.
+        if (body.on || body.renew || body.channelId !== undefined) Object.assign(pb, { byId: auth.memberId, by: auth.member });
+        x.public = pb;
+        save(); news(ws.id);
+        return send(res, 200, publicForm(x, true));
+      }
       if (c === 'send' && m === 'POST') {
         const it = await sendForm(ws, auth, x, await readJson(req, 100_000));
         return send(res, 200, { item: (({ wsId, ...rest }) => rest)(it) });
@@ -397,13 +438,103 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
         if (m === 'DELETE') delete db.forms[x.id];
         else { const y = { ...x }; apply(ws, y, await readJson(req, 100_000), false); Object.assign(x, y, { editedAt: Date.now() }); }
         save(); news(ws.id);
-        return send(res, 200, m === 'DELETE' ? { ok: true } : publicForm(x));
+        return send(res, 200, m === 'DELETE' ? { ok: true } : publicForm(x, true));
       }
       return send(res, 405, { error: 'Method not allowed' });
     } catch (e) {
       if (!e.status) throw e;
       return send(res, e.status, { error: e.message });
     }
+  }
+
+  // ---------- the public link: /f/<key> ----------
+  const linked = (key) => {
+    if (typeof key !== 'string' || !/^[\w-]{20,40}$/.test(key)) return null;
+    const x = Object.values(db.forms).find((y) => y.public?.on && y.public.key === key);
+    const ws = x && db.workspaces[x.wsId];
+    const owner = ws?.members.find((m) => m.id === x.public.byId);
+    if (!ws || ws.deleteAt || offline(ws.id) || !owner || owner.paused || chatOff(ws, owner.id)) return null;
+    // Its chat gone (or its maker no longer in it): it stops taking answers rather than post somewhere else.
+    if (x.public.channelId && !validChannel(ws, x.public.channelId, owner.id)) return null;
+    return { x, ws, owner };
+  };
+  const hits = new Map(); // `${formId}:${ip}` → times this hour; `${formId}:${day}` → count today
+  function allowed(x, ws, ip) {
+    const now = Date.now(), k = `${x.id}:${ip}`, day = `${x.id}:${today(ws.id)}`;
+    const mine = (hits.get(k) || []).filter((t) => now - t < 3600_000);
+    if (mine.length >= 10 || (hits.get(day) || 0) >= 300) return false;
+    mine.push(now);
+    hits.set(k, mine);
+    hits.set(day, (hits.get(day) || 0) + 1);
+    if (hits.size > 20_000) hits.clear();
+    return true;
+  }
+  function pubPage(res, code, title, body) {
+    res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" });
+    res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(title)}</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f4f2fc;color:#16161a}
+main{max-width:560px;margin:0 auto;padding:36px 16px}.card{background:#fff;border:1px solid #e4e0f5;border-radius:16px;padding:24px;box-shadow:0 2px 0 #e7e1fb,0 14px 30px -18px rgba(80,50,200,.35)}
+h1{font-size:22px;margin:0 0 4px}.team{color:#6b6b76;margin:0 0 18px}label{display:block;font-size:14px;font-weight:600;margin:14px 0 4px}small{display:block;color:#6b6b76;font-weight:400}
+input,textarea,select{width:100%;font:inherit;padding:10px 12px;border:1px solid #d6d2e6;border-radius:10px;background:#fff}textarea{min-height:100px;resize:vertical}
+button{margin-top:20px;width:100%;font:inherit;font-weight:600;color:#fff;background:#6b4cf0;border:0;border-radius:11px;padding:12px;cursor:pointer}.hp{position:absolute;left:-5000px}.err{color:#b42318;font-weight:600}.muted{color:#8a8a94;font-size:13px;text-align:center}
+</style></head><body><main><div class="card">${body}</div><p class="muted">Sent with Kloomie</p></main></body></html>`);
+  }
+  function pubForm(L, key, error = '', v = {}) {
+    const { x, ws } = L, e = escHtml;
+    const val = (n) => e(v[n] ?? '');
+    const field = (f) => {
+      const n = 'a_' + f.id, req = f.required ? ' required' : '', lab = `<label for="${n}">${e(f.label)}${f.required ? ' *' : ''}${f.hint ? `<small>${e(f.hint)}</small>` : ''}</label>`;
+      if (f.type === 'long') return `${lab}<textarea id="${n}" name="${n}" maxlength="5000"${req}>${val(n)}</textarea>`;
+      if (f.type === 'number') return `${lab}<input id="${n}" name="${n}" inputmode="decimal" value="${val(n)}"${req}>`;
+      if (f.type === 'date') return `${lab}<input id="${n}" name="${n}" type="date" value="${val(n)}"${req}>`;
+      if (f.type === 'yesno') return `${lab}<select id="${n}" name="${n}"${req}><option value="">—</option><option value="yes"${v[n] === 'yes' ? ' selected' : ''}>Yes</option><option value="no"${v[n] === 'no' ? ' selected' : ''}>No</option></select>`;
+      if (f.type === 'choice') return `${lab}<select id="${n}" name="${n}"${req}><option value="">Pick one</option>${f.options.map((o) => `<option${v[n] === o ? ' selected' : ''}>${e(o)}</option>`).join('')}</select>`;
+      return `${lab}<input id="${n}" name="${n}" maxlength="2000" value="${val(n)}"${req}>`;
+    };
+    return `<h1>${e(x.icon || '')} ${e(x.name)}</h1><p class="team">${e(ws.name)}${x.about ? ' · ' + e(x.about) : ''}</p>${error ? `<p class="err">${e(error)}</p>` : ''}
+<form method="post" action="/f/${e(key)}"><label for="name">Your name *</label><input id="name" name="name" required maxlength="80" autocomplete="name" value="${val('name')}">
+<label for="email">Email</label><input id="email" name="email" type="email" maxlength="200" autocomplete="email" value="${val('email')}"><label for="phone">Phone</label><input id="phone" name="phone" type="tel" maxlength="40" autocomplete="tel" value="${val('phone')}">
+${x.fields.filter((f) => PUBLIC_TYPES.includes(f.type)).map(field).join('\n')}
+<div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label></div><input type="hidden" name="t" value="${Date.now()}">
+<button type="submit">Send</button></form>`;
+  }
+  async function readForm(req) {
+    let body = '';
+    for await (const chunk of req) { body += chunk; if (body.length > 40_000) throw err('That’s too much to send.', 413); }
+    return Object.fromEntries(new URLSearchParams(body));
+  }
+  async function publicPage(req, res, url) {
+    const key = url.pathname.split('/')[2];
+    const L = linked(key);
+    if (!L) return pubPage(res, 404, 'Not available', '<h1>Not available</h1><p class="team">This form isn’t taking answers. Ask whoever sent you the link for a new one.</p>');
+    const { x, ws, owner } = L;
+    if (req.method === 'GET') {
+      if (url.searchParams.has('sent')) return pubPage(res, 200, x.name, `<h1>Thank you!</h1><p class="team">${escHtml(x.public.thanks || `${ws.name} has your answers.`)}</p>`);
+      return pubPage(res, 200, x.name, pubForm(L, key));
+    }
+    if (req.method !== 'POST') return pubPage(res, 405, x.name, '<h1>Not here</h1>');
+    let v;
+    try { v = await readForm(req); } catch (e) { return pubPage(res, e.status || 400, x.name, pubForm(L, key, e.message)); }
+    const thanks = () => { res.writeHead(303, { Location: `/f/${key}?sent=1` }); res.end(); };
+    // Bots: the hidden field filled in, or sent faster than a person could. Thanked, and nothing is kept.
+    if (v.website || (Number(v.t) && Date.now() - Number(v.t) < 2500)) return thanks();
+    if (!allowed(x, ws, clientIp(req))) return pubPage(res, 429, x.name, pubForm(L, key, 'That’s a lot sent from here. Please wait a while and try again.', v));
+    const from = { name: cleanText(v.name, 80), email: cleanText(v.email, 200), phone: cleanText(v.phone, 40) };
+    try {
+      if (!from.name) throw err('Say your name.');
+      const auth = { wsId: ws.id, ws, memberId: owner.id, member: owner.name, role: owner.role, device: 'Public link', deviceId: 'public-link' };
+      const where = { stackId: null, channelId: x.public.channelId || null };
+      const answers = x.fields.filter((f) => PUBLIC_TYPES.includes(f.type)).map((f) => answer(ws, auth, f, f.type === 'yesno' ? (v['a_' + f.id] === '' || v['a_' + f.id] == null ? '' : v['a_' + f.id] === 'yes') : v['a_' + f.id], where)).filter(Boolean);
+      const result = await runAction(ws, auth, x, answers);
+      const item = addItem({ ...baseItem(auth, { type: 'message', text: cardText(x, answers, result, from), ...where, form: { id: x.id, name: x.name, icon: x.icon, cmd: x.cmd, answers, result, from } }), by: `${from.name} (via link)` });
+      automate(ws.id, 'form.sent', { form: x.name, formId: x.id, who: from.name, whoId: null, text: answers.map((a) => `${a.label}: ${a.show}`).join('\n'),
+        private: audience(ws, item) !== 'team', seenBy: (memberId) => canSeeItem({ wsId: ws.id, memberId }, item) });
+    } catch (e) {
+      if (!e.status) throw e;
+      return pubPage(res, e.status, x.name, pubForm(L, key, e.message, v));
+    }
+    return thanks();
   }
 
   // A card waiting for an OK says what happened once it's decided (rules.js decide).
@@ -427,5 +558,5 @@ export function formsModule({ db, save, broadcast, rid, cleanText, readJson, sen
   }
   setInterval(() => { try { sweep(); } catch {} }, Math.min(PENDING_MS, 3600_000)).unref?.();
 
-  return { route, formsOf, publicForm, RESERVED, sweep, decided };
+  return { route, formsOf, publicForm, RESERVED, sweep, decided, publicPage };
 }

@@ -1,6 +1,6 @@
 // Filling in and signing PDFs: marks (text, checks, signatures) drawn onto the pages, form fields filled in,
 // and a signing certificate added at the end of a signed copy.
-import { PDFDocument, StandardFonts, rgb, degrees, PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, degrees, PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList, pushGraphicsState, popGraphicsState, rectangle, clip, endPath } from 'pdf-lib';
 
 export class PdfError extends Error {}
 
@@ -452,4 +452,57 @@ export async function writeForm({ base = null, team = '', title = '', rows = [],
   page.drawLine({ start: { x: M + 270, y: y - 66 }, end: { x: M + 430, y: y - 66 }, thickness: 0.7, color: GREY });
   y -= 80;
   return { bytes: Buffer.from(await doc.save()), fields, pages: doc.getPageCount() };
+}
+
+// A laid-out document (client/doclayout.js layout()) as a PDF: the same ops the designer and the customer's page draw,
+// at the same places. img(src) gives an image's bytes and type, or null to leave it out.
+const hexRgb = (h) => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(h || '') || [0, '16', '16', '1a']; return rgb(parseInt(m[1], 16) / 255, parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255); };
+export async function drawDoc(lay, img = async () => null, meta = {}) {
+  const doc = await PDFDocument.create();
+  if (meta.title) doc.setTitle(String(meta.title).slice(0, 200));
+  doc.setProducer('Kloomie');
+  doc.setCreator('Kloomie');
+  const reg = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const images = new Map();
+  const embed = async (src) => {
+    if (images.has(src)) return images.get(src);
+    let out = null;
+    try {
+      const x = await img(src);
+      if (x?.bytes?.length) out = /png/.test(x.mime) ? await doc.embedPng(x.bytes) : /jpe?g/.test(x.mime) ? await doc.embedJpg(x.bytes) : null;
+    } catch { out = null; }
+    images.set(src, out);
+    return out;
+  };
+  const { w: W, h: H } = lay.size;
+  for (const ops of lay.pages) {
+    const page = doc.addPage([W, H]);
+    for (const o of ops) {
+      if (o.t === 'rect') page.drawRectangle({ x: o.x, y: H - o.y - o.h, width: o.w, height: o.h, color: hexRgb(o.fill) });
+      else if (o.t === 'line') page.drawLine({ start: { x: o.x1, y: H - o.y1 }, end: { x: o.x2, y: H - o.y2 }, thickness: o.width, color: hexRgb(o.color) });
+      else if (o.t === 'img') {
+        const im = await embed(o.src);
+        if (!im) continue;
+        const r = Math.min(o.w / im.width, o.h / im.height), cr = Math.max(o.w / im.width, o.h / im.height);
+        if (o.cover) {
+          // Fill the box and crop what's outside it.
+          const w = im.width * cr, h = im.height * cr;
+          page.pushOperators(pushGraphicsState(), rectangle(o.x, H - o.y - o.h, o.w, o.h), clip(), endPath());
+          page.drawImage(im, { x: o.x + (o.w - w) / 2, y: H - o.y - o.h + (o.h - h) / 2, width: w, height: h });
+          page.pushOperators(popGraphicsState());
+        } else {
+          const w = im.width * r, h = im.height * r;
+          const x = o.al === 'right' ? o.x + o.w - w : o.al === 'center' ? o.x + (o.w - w) / 2 : o.x;
+          page.drawImage(im, { x, y: H - o.y - (o.h + h) / 2, width: w, height: h });
+        }
+      } else if (o.t === 'text') {
+        const font = o.bold ? bold : reg;
+        const str = safeText(font, o.str);
+        const tw = font.widthOfTextAtSize(str, o.size);
+        const x = o.align === 'right' ? o.x + o.w - tw : o.align === 'center' ? o.x + (o.w - tw) / 2 : o.x;
+        page.drawText(str, { x, y: H - o.y - o.size * 0.8465, size: o.size, font, color: hexRgb(o.color) });
+      }
+    }
+  }
+  return doc.save();
 }

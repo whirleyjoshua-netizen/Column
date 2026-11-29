@@ -19,6 +19,7 @@ import { providers as calProviders, ics as ICS } from './calendar.js';
 import { llms, llmError, complete } from './llm.js';
 import { fileText, officeKind } from './extract.js';
 import { PdfError, stampPdf, addCertificate, pageCount, writeDoc, writeForm } from './pdf.js';
+import { docTemplatesModule } from './doctemplates.js';
 import { routesOn, dayRoute, driveDistance, geocodeOnce } from './routes.js';
 import { projectsModule } from './projects.js';
 import { invoicesModule } from './invoices.js';
@@ -12152,7 +12153,9 @@ async function api(req, res, url) {
     return send(res, 200, publicWorkspace(ws, auth.memberId));
   }
 
-  // Settings → Quotes & invoices (PHASE3B.md §3): owners and admins.
+  // Quote and invoice templates (Money → Brand & look): owners and admins.
+  if (a === 'money-templates') return DT.route(req, res, ws, auth, parts);
+  // Money → Brand & look (was Settings → Quotes & invoices; PHASE3B.md §3): owners and admins.
   if (a === 'docs-settings') {
     if (!isAdmin(auth)) return send(res, 403, { error: 'Only team owners and admins change how quotes and invoices look.' });
     const out = () => { const d = docsOf(ws); return { ...d, signature: d.signature ? { url: logoUrl(d.signature), name: d.signature.name, title: d.signature.title || '' } : null }; };
@@ -13227,7 +13230,7 @@ async function api(req, res, url) {
 // so devices that stay open (like the desktop app in the tray) pick up updates.
 let clientVer = { key: '', hash: '' };
 function clientVersion() {
-  const files = ['index.html', 'app.js', 'style.css', 'pdfkit.js', 'wordkit.js', 'dockit.js', 'boardkit.js', 'news.js', 'news.css', 'applogos.js'].map((f) => path.join(CLIENT_DIR, f));
+  const files = ['index.html', 'app.js', 'style.css', 'pdfkit.js', 'wordkit.js', 'dockit.js', 'boardkit.js', 'doclayout.js', 'news.js', 'news.css', 'applogos.js'].map((f) => path.join(CLIENT_DIR, f));
   const key = files.map((f) => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs || 0).join(':');
   if (key !== clientVer.key) {
     const h = crypto.createHash('sha256');
@@ -13325,7 +13328,7 @@ async function replayAs(ws, memberId, approvalId, { method, path: p, body }, as 
   return { status, body: parsed };
 }
 const hold = (...a) => RULES.hold(...a);
-const PJ = projectsModule({ quoteFile: (req, res, it) => serveFile(req, res, path.join(FILES_DIR, it.id), { name: it.name, mime: it.mime, cache: 'no-store' }), depositMake: (rec, t, amt) => INV.makeDeposit(rec, t, amt), depositOf: (rec) => INV.depositOf(rec), trashRecord: (ws, auth, rec) => trashRecord(ws, auth, rec), mayDo: (wsId, memberId, k) => mayDo(wsId, memberId, k), jobCurrentWho: (rec) => JF.currentWho(rec), onTouch: (rec) => JF.wake(rec.id), docsOf, bizHtml, inkedPng, jobQuote: (rec) => JF.jobQuote(rec), seesLinked: (kind, x, memberId) => canSee({ memberId }, kind, x), proofUrl: (ws) => pagesProof(ws), onEvent: (...a) => recordEvent(...a), onPrice: (...a) => priceChanged(...a), canSeeItem: (auth, it) => canSee(auth, 'item', it), seal, unseal, db, save, broadcast, rid, hold, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, allowLocalHooks: process.env.ALLOW_LOCAL_WEBHOOKS === '1', qrSvg, publicUrl: PUBLIC_URL,
+const PJ = projectsModule({ quotePdf: async (res, ws, data, photos) => DT.sendPdf(res, await DT.pdf(ws, 'quote', data, async (src) => { const it = photos.get(src); return it ? { bytes: await fsp.readFile(path.join(FILES_DIR, it.id)), mime: it.mime } : null; }), `${ws.name} ${data.number || 'quote'}`), quoteFile: (req, res, it) => serveFile(req, res, path.join(FILES_DIR, it.id), { name: it.name, mime: it.mime, cache: 'no-store' }), depositMake: (rec, t, amt) => INV.makeDeposit(rec, t, amt), depositOf: (rec) => INV.depositOf(rec), trashRecord: (ws, auth, rec) => trashRecord(ws, auth, rec), mayDo: (wsId, memberId, k) => mayDo(wsId, memberId, k), jobCurrentWho: (rec) => JF.currentWho(rec), onTouch: (rec) => JF.wake(rec.id), docsOf, bizHtml, inkedPng, jobQuote: (rec) => JF.jobQuote(rec), seesLinked: (kind, x, memberId) => canSee({ memberId }, kind, x), proofUrl: (ws) => pagesProof(ws), onEvent: (...a) => recordEvent(...a), onPrice: (...a) => priceChanged(...a), canSeeItem: (auth, it) => canSee(auth, 'item', it), seal, unseal, db, save, broadcast, rid, hold, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, allowLocalHooks: process.env.ALLOW_LOCAL_WEBHOOKS === '1', qrSvg, publicUrl: PUBLIC_URL,
   onRecordGone: (rec) => recordGoneAll(rec), stageGate: (...a) => stageGate(...a),
  onMade: (rec) => jobMade(rec),
   onRecordNews: (rec) => { jobChanged(rec); jobChatFollow(rec); jcFromField(rec); if (rec.share || rec.qbo?.estId) QB.soon(rec.wsId); },
@@ -13717,7 +13720,8 @@ const JF = jobFlowsModule({ mayItems: (ws, auth) => mayDo(ws.id, auth.memberId, 
   geocode: (addr) => (routesOn() ? geocodeOnce(addr, 5000) : Promise.resolve(undefined)), mapsOn: () => routesOn(),
   presetsOf: (wsId) => presetsOf(wsId), templateFor: (ws, auth, id) => { const t = db.templates[id]; return t && t.wsId === ws.id && seesTemplate(t, auth.memberId) ? t : null; },
   campaignFromSnapshot: (...a) => campaignFromSnapshot(...a), stockMove: (...a) => STOCK.move(...a) });
-const INV = invoicesModule({ mayInvoice: (ws, auth) => isAdmin(auth) || mayDo(ws.id, auth.memberId, 'invoices'), clockMinutes: (recId) => TC.jobMinutes(recId), docsOf, bizHtml, onInvoice: (inv) => { JF.invoiceNews(inv); stepsSoon(inv.wsId); }, flowDueDays: (rec) => JF.dueDaysFor(rec), bindInvoice: (rec, inv, stepId) => JF.bindInvoice(rec, inv, stepId), proofUrl: (ws) => pagesProof(ws), stockCost: (recId) => STOCK.stockCost(recId), jobMoney: (recId) => jobMoney(recId), notifyAdmins: (...a) => notifyAdmins(...a), jobBack: (rec) => jobBack(rec), onPaymentGone: (...a) => QB.paymentGone(...a), db, save, broadcast, rid, hold, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall: stripe.callWith, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, publicUrl: PUBLIC_URL, emit: (...a) => { PJ.emit(...a); QB.soon(a[0]); try { eventFromHook(a[0], a[1], a[2], a[3]); } catch (e) { alarm('An automation event failed to build', e); } },
+const DT = docTemplatesModule({ db, save, rid, readJson, send, isAdmin, broadcast, imageType, logoPath, logoUrl, brandOf, docsOf, fsp });
+const INV = invoicesModule({ pdfOf: (ws, data) => DT.pdf(ws, 'invoice', data), sendPdf: DT.sendPdf, mayInvoice: (ws, auth) => isAdmin(auth) || mayDo(ws.id, auth.memberId, 'invoices'), clockMinutes: (recId) => TC.jobMinutes(recId), docsOf, bizHtml, onInvoice: (inv) => { JF.invoiceNews(inv); stepsSoon(inv.wsId); }, flowDueDays: (rec) => JF.dueDaysFor(rec), bindInvoice: (rec, inv, stepId) => JF.bindInvoice(rec, inv, stepId), proofUrl: (ws) => pagesProof(ws), stockCost: (recId) => STOCK.stockCost(recId), jobMoney: (recId) => jobMoney(recId), notifyAdmins: (...a) => notifyAdmins(...a), jobBack: (rec) => jobBack(rec), onPaymentGone: (...a) => QB.paymentGone(...a), db, save, broadcast, rid, hold, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall: stripe.callWith, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, publicUrl: PUBLIC_URL, emit: (...a) => { PJ.emit(...a); QB.soon(a[0]); try { eventFromHook(a[0], a[1], a[2], a[3]); } catch (e) { alarm('An automation event failed to build', e); } },
   // A payment is money in on the business's Finance, under the team's owner.
   addMoney: (ws, { amount, day, note, invoiceId = null }) => {
     const owner = ws.members.find((m) => m.role === 'owner') || ws.members[0];
@@ -13734,7 +13738,7 @@ const FORMS = formsModule({ db, save, broadcast, rid, cleanText, readJson, send,
   canSeeItem: (auth, it) => canSee(auth, 'item', it), recordAt: (id, wsId, memberId) => PJ.recordAt(id, wsId, memberId), recordName: (at) => PJ.recName(at.p, at.rec),
   inventoryOk: (ws, auth) => !!toolsOf(ws).inventory && memberMay(ws, auth, 'inventory'), automate: (...a) => automate(...a), audience: (ws, it) => placeAudience(ws, topItem(it)),
   contactOk: (ws, auth) => !!toolsOf(ws).contacts && memberMay(ws, auth, 'contacts'), contactIn: (ws, id) => { const c = db.contacts[id]; return c && c.wsId === ws.id ? c : null; },
-  dropItem: (id) => deleteItem(id), publicItem, today: (wsId) => teamDay(wsId) });
+  dropItem: (id) => deleteItem(id), publicItem, today: (wsId) => teamDay(wsId), escHtml, clientIp, publicUrl: PUBLIC_URL, offline: (...a) => offline(...a) });
 const ANALYTICS = analyticsModule({ db, save, rid, readJson, cleanText, notifyAdmins: (...a) => notifyAdmins(...a), automate: (...a) => automate(...a), offline, send, isAdmin, isDay, addDays, teamDay, memberMay, memberOff, taskDoers, canSee, INV, PJ });
 // Goals and alerts are checked every 15 minutes (and whenever one is set).
 setInterval(() => { try { ANALYTICS.checkAll(); } catch (e) { alarm('Checking goals and alerts failed', e); } }, Number(process.env.KPI_WATCH_MS) || 15 * 60_000).unref?.();
@@ -14002,6 +14006,8 @@ async function handleRequest(req, res) {
     res.writeHead(302, { Location: `/?go=asset:${tag}`, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' });
     return res.end();
   }
+  // A team's form on a public link (forms.js, docs/forms/PLAN.md step 5).
+  if (url.pathname.startsWith('/f/') && (req.method === 'GET' || req.method === 'POST')) return FORMS.publicPage(req, res, url).catch((e) => { alarm('A public form failed', e); if (!res.headersSent) send(res, 500, 'Something went wrong. Please try again.'); });
   if (url.pathname === '/card.js' && req.method === 'GET') return CARDS.script(req, res);
   if (url.pathname.startsWith('/c/')) return CARDS.publicRoute(req, res, url).catch((e) => { alarm('A business card page failed', e); if (!res.headersSent) send(res, 500, 'Something went wrong. Please try again.'); });
   if (url.pathname.startsWith('/l/') && (req.method === 'GET' || req.method === 'POST')) return LEADS.formPage(req, res, url).catch((e) => { alarm('A lead form failed', e); if (!res.headersSent) send(res, 500, 'Something went wrong. Please try again.'); });
