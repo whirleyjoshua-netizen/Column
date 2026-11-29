@@ -5724,7 +5724,7 @@
     }
     const ts = tasksOf(g.id);
     const n = ts.filter((t) => t.done).length;
-    return { n, of: ts.length, frac: ts.length ? n / ts.length : 0, label: ts.length ? `${n} / ${ts.length} tasks` : 'No tasks yet' };
+    return { n, of: ts.length, frac: ts.length ? n / ts.length : 0, label: ts.length ? `${n} / ${ts.length} tasks` : g.later ? `${plural(g.later, 'task')} once the phase before is done` : 'No tasks yet' };
   }
   // A main campaign's sub-campaigns each count like one of its goals (same as the server).
   const subsOf = (c) => (c.parentId ? [] : S.campaigns.filter((x) => x.parentId === c.id));
@@ -7505,7 +7505,9 @@
     renderCamps();
     p.then(() => renderCamps());
   }
-  const ccWho = (t) => (t.assigneeId ? memberName(t.assigneeId) : t.roleId ? roleById(t.roleId)?.name || 'A role' : t.castId ? 'A role' : '');
+  // A task for a campaign's role (a playbook's seat) says which one.
+  const castName = (t) => castOf(campById(goalById(t.goalId)?.campaignId) || {}).find((r) => r.id === t.castId)?.name || 'A role';
+  const ccWho = (t) => (t.assigneeId ? memberName(t.assigneeId) : t.roleId ? roleById(t.roleId)?.name || 'A role' : t.castId ? castName(t) : '');
   function ccCard(t, { phase = true } = {}) {
     const g = goalById(t.goalId), [sc, sl] = ccStatus(t);
     const cl = t.checklist?.length ? `☑ ${t.checklist.filter((x) => x.done).length}/${t.checklist.length}` : '';
@@ -8458,7 +8460,7 @@
         pick.length ? h('div', { class: 'cc-table', role: 'table' },
           h('div', { class: 'cc-tr cc-th', role: 'row' }, ['Task', 'Phase', 'Who', 'Due', 'Priority', 'Status'].map((x) => h('span', { role: 'columnheader' }, x))),
           pick.map((t) => { const [sc, sl] = status(t); const g = goalById(t.goalId); return h('div', { class: 'cc-tr' + (t.done ? ' done' : ''), role: 'row', 'data-task': t.id, tabindex: '0', onclick: () => taskWindow(t), onkeydown: (e) => { if (e.key === 'Enter') taskWindow(t); } },
-            h('span', { class: 'cc-tt' }, t.text, t.wo ? h('span', { class: 'wo-chip' }, t.wo.no) : null), h('span', {}, g?.title || ''), h('span', {}, t.assigneeId ? [avatar(t.assigneeId), ' ', memberName(t.assigneeId)] : t.roleId || t.castId ? 'A role' : h('small', { class: 'muted' }, 'Nobody')),
+            h('span', { class: 'cc-tt' }, t.text, t.wo ? h('span', { class: 'wo-chip' }, t.wo.no) : null), h('span', {}, g?.title || ''), h('span', {}, t.assigneeId ? [avatar(t.assigneeId), ' ', memberName(t.assigneeId)] : t.roleId || t.castId ? ccWho(t) : h('small', { class: 'muted' }, 'Nobody')),
             h('span', { class: isOverdue(t) ? 'late' : '' }, t.due ? dueLabel(t.due) : ''), h('span', {}, t.priority ? h('span', { class: 'cc-prio p' + t.priority }, PRIO[t.priority]) : ''), h('span', {}, h('span', { class: 'cc-status ' + sc }, sl))); }))
           : h('p', { class: 'day-hint' }, ccEmptyText(wf)));
     };
@@ -8601,7 +8603,7 @@
       const waits = goalBlockers(g);
       return h('section', { class: 'cc-rphase' + (gp.frac >= 1 ? ' done' : g === nowPhase ? ' is-now' : ''), 'data-goal': g.id },
         h('div', { class: 'cc-rphase-h' }, h('b', {}, g.title), h('small', {}, [gp.label, g.due ? 'by ' + dueLabel(g.due) : '', waits.length ? 'waits for ' + waits.map((x) => x.title).join(', ') : ''].filter(Boolean).join(' · ')), bar(gp.frac, c.color)),
-        top.length ? h('div', { class: 'cc-rtasks' }, top.flatMap((t) => [row(t), ...subtasksOf(t).map((x) => row(x, true))])) : h('p', { class: 'day-hint' }, 'No tasks in this phase yet.'));
+        top.length ? h('div', { class: 'cc-rtasks' }, top.flatMap((t) => [row(t), ...subtasksOf(t).map((x) => row(x, true))])) : h('p', { class: 'day-hint cc-rlater' }, g.later ? `Its ${plural(g.later, 'task')} come once the phase before is done.` : 'No tasks in this phase yet.'));
     };
     return h('div', { class: 'cc-read' },
       h('section', { class: 'cc-card cc-read-brief' },
@@ -8982,7 +8984,7 @@
         h('b', { class: 'cc-phase-t' }, g.title),
         waits.length ? h('small', { class: 'cc-phase-wait', title: 'Opens when ' + waits.map((x) => `“${x.title}”`).join(' and ') + ' is met' }, '⏳ waiting') : null,
         na ? h('small', { class: 'cc-auto-n', title: plural(na, 'automation') }, '⚡' + na) : null,
-        h('span', { class: 'cc-phase-meta' }, `Phase ${i + 1} (${dn}/${roots.length} tasks done)`),
+        h('span', { class: 'cc-phase-meta' }, !roots.length && g.later ? `Phase ${i + 1} (${plural(g.later, 'task')} once the phase before is done)` : `Phase ${i + 1} (${dn}/${roots.length} tasks done)`),
         h('span', { class: 'cc-phase-bar' }, bar(roots.length ? dn / roots.length : 0, c.color)),
         h('button', { type: 'button', class: 'icon-btn small', title: 'What it waits for, its job stage, resources and automations', 'aria-label': 'Phase settings for ' + g.title, html: I.more, onclick: (e) => { e.stopPropagation(); stepWindow(c, g); } })),
       closed ? null : h('div', { class: 'cc-phase-rows' },
@@ -11080,6 +11082,66 @@
   // covering what a campaign is now): what it is, the job it's for, who's on it and their roles, its steps (each can
   // finish a job stage), how work runs, what gets logged, money, and who sees it. A summary of what you'll get stays
   // beside it. The server takes all of it in one go (createCampaign → applyCampaign); steps are added right after.
+  // ---- playbooks ----
+  const PB = { list: null };
+  const pbList = () => api('GET', '/playbooks').then((y) => (PB.list = y.playbooks)).catch(() => (PB.list = []));
+  // A playbook: what you want from it, your numbers, the outline it makes (worked out by the server as you type), and
+  // every phase now or one at a time. Making it opens the campaign in Edit, to name the seats and adjust.
+  function playbookSheet(pb) {
+    const A = { variant: null, answers: Object.fromEntries(pb.questions.map((q) => [q.key, q.def])), pace: 'all' };
+    const box = h('div', { class: 'pb-outline' });
+    const qs = h('div', { class: 'pb-qs' });
+    const variants = h('div', { class: 'pb-variants' });
+    let timer = null, seq = 0;
+    const fetchOutline = () => {
+      clearTimeout(timer);
+      if (!A.variant) return box.replaceChildren(h('p', { class: 'day-hint' }, 'Pick one to see the plan.'));
+      timer = setTimeout(async () => {
+        const my = ++seq;
+        try {
+          const o = await api('POST', `/playbooks/${pb.key}/outline`, { variant: A.variant, answers: A.answers });
+          if (my === seq && box.isConnected) drawOutline(o);
+        } catch (e) { box.replaceChildren(h('p', { class: 'err' }, e.message)); }
+      }, 250);
+    };
+    const drawOutline = (o) => {
+      const start = todayKey();
+      box.replaceChildren(...[
+        h('h3', { class: 'pb-goal' }, o.goal),
+        h('dl', { class: 'pb-numbers' }, o.numbers.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
+        h('ol', { class: 'pb-phases' }, o.phases.map((ph) => h('li', { class: 'pb-phase' },
+          h('details', {}, h('summary', {}, h('b', {}, ph.title), h('small', {}, ` · ${plural(ph.tasks.length, 'task')} · by ${dueLabel(addDaysKey(start, ph.dueIn))}`)),
+            h('ul', {}, ph.tasks.map((t) => h('li', {}, t.text, h('small', { class: 'muted' }, ` · ${o.seats.find((x) => x.id === t.seat)?.name || ''}`)))),
+            ph.watch ? h('p', { class: 'day-hint' }, 'Watch: ' + ph.watch) : null)))),
+        o.targets.length ? h('p', { class: 'pb-targets' }, h('b', {}, 'Targets: '), o.targets.map((x) => `${x.title} ${x.target}`).join(' · ')) : null,
+        o.wrong.length ? h('p', { class: 'day-hint pb-wrong' }, h('b', {}, 'Usually goes wrong: '), o.wrong.join('; ')) : null,
+        h('p', { class: 'day-hint' }, 'Seats: ' + o.seats.map((x) => x.name).join(', ') + '. You’re in Owner; name the rest once it’s made.')].filter(Boolean));
+    };
+    const drawQs = () => qs.replaceChildren(...pb.questions.filter((q) => !q.only || q.only.includes(A.variant)).map((q) => {
+      const i = h('input', { 'data-key': q.key, type: q.kind === 'text' ? 'text' : 'number', min: 0, value: A.answers[q.key] ?? '', inputmode: q.kind === 'text' ? null : 'numeric' });
+      i.addEventListener('input', () => { A.answers[q.key] = i.value; fetchOutline(); });
+      return h('label', {}, q.label + (q.kind === 'money' ? ' ($)' : ''), i);
+    }));
+    const drawVariants = () => variants.replaceChildren(...pb.variants.map((v) => h('button', { type: 'button', class: 'pb-variant' + (A.variant === v.key ? ' on' : ''), 'data-variant': v.key,
+      onclick: () => { A.variant = v.key; drawVariants(); drawQs(); fetchOutline(); } }, h('b', {}, v.label), h('small', {}, v.about))));
+    const pace = h('div', { class: 'seg pb-pace' }, [['all', 'Every phase now'], ['phase', 'One phase at a time']].map(([k, l]) => {
+      const b = h('button', { type: 'button', 'data-pace': k, class: A.pace === k ? 'on' : null, onclick: () => { A.pace = k; pace.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.pace === k)); } }, l);
+      return b;
+    }));
+    drawVariants(); drawQs(); fetchOutline();
+    sheet(`${pb.icon} ${pb.name} playbook`, [h('div', { class: 'pb' },
+      h('h3', {}, pb.ask), variants,
+      h('h3', {}, 'Your numbers'), qs,
+      h('h3', {}, 'The plan'), box,
+      h('label', {}, 'Phases', pace), h('p', { class: 'day-hint' }, 'One at a time: each phase’s tasks arrive when the one before is done.'))],
+    async () => {
+      if (!A.variant) throw new Error('Pick what you want from it first.');
+      const c = await api('POST', `/playbooks/${pb.key}/make`, { variant: A.variant, answers: A.answers, pace: A.pace });
+      if (!S.campaigns.some((x) => x.id === c.id)) S.campaigns.push(c);
+      openCampaign(c.id, { edit: true });
+      toast('Campaign made from the playbook');
+    }, 'Make the campaign');
+  }
   function campaignSheet(c, main, focus, seed = null) {
     const isNew = !c;
     const D = {
@@ -11125,6 +11187,13 @@
       h('div', { class: 'cb-tpls' }, h('button', { type: 'button', class: 'cb-tpl on', disabled: true }, h('b', {}, '✦ From scratch'), h('small', {}, 'Fill it in below')),
         tpls.slice(0, 12).map((t) => h('button', { type: 'button', class: 'cb-tpl', 'data-tpl': t.id, onclick: () => { closeSheet(); runTemplate(t, null, D.recordId || null); } },
           h('b', {}, t.name), h('small', {}, [t.campaign?.goals?.length ? plural(t.campaign.goals.length, 'step') : '', t.campaign?.cast?.length ? plural(t.campaign.cast.length, 'role') : ''].filter(Boolean).join(' · ') || 'Saved campaign'))))) : null;
+
+    // A playbook (docs/campaigns/CAMPAIGNS-PLAN.md): a researched outline, for a new top-level Campaign.
+    const pbPicks = h('div', { class: 'cb-tpls pb-picks' });
+    const drawPicks = () => pbPicks.replaceChildren(...(PB.list || []).map((x) => h('button', { type: 'button', class: 'cb-tpl pb-pick', 'data-pb': x.key, onclick: () => { closeSheet(); playbookSheet(x); } },
+      h('b', {}, `${x.icon} ${x.name}`), h('small', {}, x.about))));
+    const pbSec = isNew && !main ? sec('Start from a playbook', 'A ready plan from research: answer a few questions and it fills in the phases, tasks and targets.', pbPicks) : null;
+    if (pbSec) { drawPicks(); if (!PB.list) pbList().then(drawPicks); }
 
     // ---- the basics ----
     const sw = h('div', { class: 'swatches' });
@@ -11383,7 +11452,7 @@
     const mainBox = h('div', { class: 'cb-main' });
     function drawMain() {
       drawKinds();
-      const parts = D.type === 'checklist' ? [clSec] : D.type === 'campaign' ? [startFrom, basics, stepsSec, boardOpt, more] : [h('p', { class: 'day-hint cb-pick' }, 'Pick one to start.')];
+      const parts = D.type === 'checklist' ? [clSec] : D.type === 'campaign' ? [pbSec, startFrom, basics, stepsSec, boardOpt, more] : [h('p', { class: 'day-hint cb-pick' }, 'Pick one to start.')];
       mainBox.replaceChildren(...[kinds, ...parts].filter(Boolean));
       sideBox.hidden = D.type !== 'campaign';
       const btn = $('#sheet .sheet > .btns .primary-btn');
