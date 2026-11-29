@@ -20746,6 +20746,16 @@
   // The builder's Fields per phase: each stage of the list and what a worker fills in there. A board field (every
   // flow) is saved on the board at once; a flow field goes with the draft and is live when the flow is published.
   function jbPhaseFields(p, t, E, redraw) {
+    const kit = jbPhaseKit(p, t, E, redraw);
+    if (!kit) return null;
+    return h('div', { class: 'pf-sec', 'data-sec': 'phase-fields' },
+      h('h4', {}, 'Fields per phase'),
+      h('small', { class: 'muted' }, `What the worker fills in at each stage of ${t.name}. “Every flow” fields belong to the board and are saved now; “This flow” ones go live when you publish. A required one is filled in before the job moves on.`),
+      h('div', { class: 'pf-phases' }, kit.sf.choices.map((c) => kit.phase(c))));
+  }
+  // A phase's fields, for the builder: phase(c) edits them (Required, take off, + Field, a new field); fieldsOf(c)
+  // lists them ({ f, req, flow }) for the worker's sample card.
+  function jbPhaseKit(p, t, E, redraw) {
     const sf = jbStageField(t);
     if (!sf) return null;
     E.phases ||= {};
@@ -20809,10 +20819,86 @@
         h('div', { class: 'pf-ph' }, h('b', {}, c.label), h('small', { class: 'muted' }, have.length ? plural(have.length, 'field') : 'Nothing asked here')),
         ...have.map(row), add);
     };
-    return h('div', { class: 'pf-sec', 'data-sec': 'phase-fields' },
-      h('h4', {}, 'Fields per phase'),
-      h('small', { class: 'muted' }, `What the worker fills in at each stage of ${t.name}. “Every flow” fields belong to the board and are saved now; “This flow” ones go live when you publish. A required one is filled in before the job moves on.`),
-      h('div', { class: 'pf-phases' }, sf.choices.map(phase)));
+    return { sf, phase, fieldsOf };
+  }
+  // ----- the flow as its board (the flow editor rework, step 2) -----
+  // Each stage of the board is a column. A step sits in the column where its work is done: the job's stage until a
+  // step moves it on (a step that moves it to Scheduled is done in the column before). Each column ends with the job
+  // card a worker sees in that phase: what to fill in, and the step that's next. Preview as worker shows the card
+  // alone, as the worker sees it.
+  function jbFlowBoard(p, t, E, redraw, { stepCard, addMenu }) {
+    const kit = jbPhaseKit(p, t, E, redraw);
+    if (!kit) return h('p', { class: 'day-hint' }, 'This board has no stages to lay the flow out on.');
+    const cols = kit.sf.choices;
+    const colOf = [];
+    let cur = 0;
+    E.steps.forEach((s, i) => {
+      colOf[i] = cur;
+      if (s.stage) { const k = cols.findIndex((c) => c.label.toLowerCase() === s.stage.toLowerCase()); if (k >= 0) cur = k; }
+    });
+    const inCol = (k) => E.steps.map((s, i) => i).filter((i) => colOf[i] === k);
+    // Where a step added to column k goes: after its last step; an empty column takes it after the steps before it,
+    // and the step before is made to bring the job here when it doesn't move it anywhere yet.
+    const addTo = (anchor, k) => {
+      const mine = inCol(k);
+      const at = mine.length ? mine.at(-1) + 1 : E.steps.map((s, i) => i).filter((i) => colOf[i] < k).reduce((m, i) => Math.max(m, i + 1), 0);
+      addMenu(anchor, at, (s) => {
+        if (!mine.length && k > 0) {
+          const prev = E.steps[at - 1];
+          if (prev && !prev.stage) prev.stage = cols[k].label;
+          else if (prev) toast(`Set which step moves the job to ${cols[k].label}.`);
+        }
+        E.open = at;
+      });
+    };
+    const chip = (i) => {
+      const s = E.steps[i];
+      return h('button', { type: 'button', class: 'fb-step' + (E.open === i ? ' on' : ''), 'data-i': i, 'data-kind': s.kind, onclick: () => { E.open = E.open === i ? null : i; redraw(); } },
+        h('span', { class: 'jb-dot' }, String(i + 1)), h('span', { class: 'fb-sname' }, `${JB_KIND[s.kind]?.[0] || ''} ${s.name || JB_KIND[s.kind]?.[1] || ''}`),
+        s.stage ? h('small', { class: 'fb-to' }, `→ ${s.stage}`) : null);
+    };
+    // The card a worker sees in this phase.
+    const sample = (c, k) => {
+      const want = kit.fieldsOf(c);
+      const next = inCol(k)[0];
+      const n = next != null ? E.steps[next] : null;
+      return h('div', { class: 'fb-card' + (E.preview ? ' preview' : ''), 'data-phase': c.label },
+        h('div', { class: 'fb-ch' }, h('small', { class: 'muted' }, `${t.icon || ''} ${t.singular || 'Job'}`), h('b', {}, 'A sample job'), h('span', { class: 'fb-stage' }, c.label)),
+        n ? h('div', { class: 'fb-next' }, h('small', {}, `Next: ${JB_KIND[n.kind]?.[0] || ''} ${n.name}`), h('span', { class: 'btn small primary-btn fb-fake' }, JB_NEXT[n.kind] || 'Done')) : h('small', { class: 'muted fb-next' }, 'No step here: the job waits.'),
+        E.preview
+          ? (want.length ? h('div', { class: 'fb-fields' }, h('small', { class: 'fb-what' }, `${c.label}: what to fill in`), want.map(({ f, req }) => h('div', { class: 'fb-frow' + (req ? ' req' : ''), 'data-pf': f.key },
+            h('span', { class: 'pj-fic' }, PF_IC[f.type] || ''), h('span', {}, f.name), h('span', { class: 'fb-empty' }, 'Empty')))) : h('small', { class: 'muted' }, 'Nothing to fill in here.'))
+          : kit.phase(c));
+    };
+    const addPhase = () => {
+      const nm = h('input', { placeholder: 'Measured', maxlength: 60, 'data-field': 'phase-name' });
+      const after = h('select', { 'aria-label': 'After', 'data-field': 'phase-after' }, cols.map((c, i) => h('option', { value: c.id, selected: i === cols.length - 1 }, `After ${c.label}`)));
+      sheet(`New phase on ${t.name}`, [h('label', {}, 'Name', nm), h('label', {}, 'Where', after), h('small', { class: 'muted' }, `It’s added to the board ${t.name}, so every flow and job on it can use it. Flows that don’t move a job there skip it.`)], async () => {
+        const label = nm.value.trim();
+        if (!label) throw new Error('Give the phase a name.');
+        if (cols.some((c) => c.label.toLowerCase() === label.toLowerCase())) throw new Error(`${t.name} already has ${label}.`);
+        const i = cols.findIndex((c) => c.id === after.value);
+        const next = [...cols.slice(0, i + 1).map((c) => ({ id: c.id, label: c.label, color: c.color })), { label }, ...cols.slice(i + 1).map((c) => ({ id: c.id, label: c.label, color: c.color }))];
+        const y = await prSchema(p, { op: 'updateField', typeId: t.id, fieldId: kit.sf.id, choices: next });
+        if (!y) throw new Error('Couldn’t add the phase.');
+        redraw();
+      }, 'Add it');
+      setTimeout(() => nm.focus(), 50);
+    };
+    const board = h('div', { class: 'fb-board' + (E.preview ? ' preview' : ''), 'data-view': 'board' },
+      cols.map((c, k) => h('div', { class: 'fb-col', 'data-phase': c.label },
+        h('div', { class: 'fb-colh' }, h('b', {}, c.label), h('small', { class: 'muted' }, plural(inCol(k).length, 'step'))),
+        E.preview ? null : h('div', { class: 'fb-steps' }, inCol(k).map(chip), h('button', { type: 'button', class: 'linkish fb-add', 'data-act': 'col-add-step', onclick: (e) => addTo(e.currentTarget, k) }, '+ Step')),
+        sample(c, k))),
+      E.preview ? null : h('button', { type: 'button', class: 'fb-col fb-newcol', 'data-act': 'add-phase', onclick: addPhase }, '+ Phase'));
+    const open = E.open != null && E.steps[E.open] ? E.open : null;
+    return h('div', { class: 'fb-wrap' },
+      h('div', { class: 'fb-bar' },
+        h('small', { class: 'muted' }, E.preview ? 'What a worker sees on a job in each phase.' : `Each column is a stage of ${t.name}. Steps sit where their work is done; the card at the bottom is what the worker fills in there.`),
+        h('span', { style: 'flex:1' }),
+        h('label', { class: 'pick fb-preview' }, (() => { const b = h('input', { type: 'checkbox', checked: !!E.preview, 'data-act': 'preview' }); b.addEventListener('change', () => { E.preview = b.checked; redraw(); }); return b; })(), 'Preview as worker')),
+      board,
+      E.preview ? null : open != null ? h('div', { class: 'fb-edit', 'data-open': open }, stepCard(E.steps[open], open)) : h('p', { class: 'day-hint fb-pick' }, 'Pick a step to change it, or + Step in a column to add one.'));
   }
   // The builder: name, list, who starts jobs, and the steps (add, rename, reorder, remove, who, stage, settings).
   function jbBuilder() {
@@ -20838,12 +20924,12 @@
     const who = h('select', { 'aria-label': 'Who starts jobs' }, h('option', { value: 'admins', selected: E.whoCreates !== 'everyone' }, 'Owners and admins'), h('option', { value: 'everyone', selected: E.whoCreates === 'everyone' }, 'Everyone on the team'));
     who.addEventListener('change', () => { E.whoCreates = who.value; });
     const roles = S.workspace?.roles || [], members = S.workspace?.members || [];
-    const move = (i, by) => { const j = i + by; if (j < 0 || j >= E.steps.length) return; [E.steps[i], E.steps[j]] = [E.steps[j], E.steps[i]]; redraw(); };
+    const move = (i, by) => { const j = i + by; if (j < 0 || j >= E.steps.length) return; [E.steps[i], E.steps[j]] = [E.steps[j], E.steps[i]]; if (E.open === i) E.open = j; redraw(); };
     const stepCard = (s, i) => {
       const nm = h('input', { value: s.name || '', maxlength: 80, 'aria-label': 'Step name', 'data-field': 'name' });
       nm.addEventListener('input', () => { s.name = nm.value; });
       const st = h('select', { 'aria-label': 'Stage it moves the job to', 'data-field': 'stage' }, h('option', { value: '' }, 'No stage change'), ...stages.map((l) => h('option', { value: l, selected: s.stage === l }, `Moves the job to ${l}`)));
-      st.addEventListener('change', () => { s.stage = st.value || null; });
+      st.addEventListener('change', () => { s.stage = st.value || null; if (E.view === 'board') redraw(); });
       const wv = s.who?.type === 'role' || s.who?.type === 'member' ? `${s.who.type}:${s.who.id}` : s.who?.type || 'anyone';
       const wsel = h('select', { 'aria-label': 'Who does it', 'data-field': 'who' }, h('option', { value: 'anyone', selected: wv === 'anyone' }, 'Anyone on the job'), h('option', { value: 'admins', selected: wv === 'admins' }, 'Owners and admins'),
         ...roles.map((r) => h('option', { value: 'role:' + r.id, selected: wv === 'role:' + r.id }, `The ${r.name} role`)), ...members.map((m) => h('option', { value: 'member:' + m.id, selected: wv === 'member:' + m.id }, m.name)));
@@ -20942,14 +21028,24 @@
         h('div', { class: 'jb-sh' }, h('span', { class: 'jb-dot' }, String(i + 1)), h('span', { class: 'jb-kind' }, `${JB_KIND[s.kind]?.[0]} ${JB_KIND[s.kind]?.[1]}`), h('span', { style: 'flex:1' }),
           h('button', { class: 'icon-btn', 'aria-label': 'Move up', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
           h('button', { class: 'icon-btn', 'aria-label': 'Move down', disabled: i === E.steps.length - 1, onclick: () => move(i, 1) }, '↓'),
-          h('button', { class: 'icon-btn', html: I.close, 'aria-label': 'Remove step', onclick: () => { E.steps.splice(i, 1); redraw(); } })),
+          h('button', { class: 'icon-btn', html: I.close, 'aria-label': 'Remove step', onclick: () => { E.steps.splice(i, 1); E.open = null; redraw(); } })),
         h('small', { class: 'muted' }, JB_HOW[s.kind]),
         nm, h('div', { class: 'row2' }, whoEl, st), extra,
         s.kind === 'invoice' && E.billing === 'auto' ? h('small', { class: 'jb-auto' }, 'Automatic: made from the job’s lines when the step before it is done, and its link is ready. Whether its email goes by itself or asks you first is set below.') : null,
         ['remind', 'review', 'quote', 'payment'].includes(s.kind) || (s.kind === 'invoice' && E.billing === 'auto') ? jbSendPick(s) : null,
         h('label', { class: 'pick' }, skip, 'Whoever does it may skip it (with a reason)'));
     };
-    const add = h('button', { class: 'btn', 'data-act': 'add-step', onclick: (e) => openMenu(e.currentTarget, Object.entries(JB_KIND).filter(([k]) => (k !== 'quote' || (E.billing === 'quote' && !E.steps.some((x) => x.kind === 'quote'))) && (!['gearOut', 'gearIn'].includes(k) || toolOn('inventory'))).map(([k, [ic, l]]) => ({ label: `${ic} ${l}`, run: () => { E.steps.push({ kind: k, name: l, stage: null, who: { type: JB_MONEY.includes(k) || JB_AUTO.includes(k) || k === 'campaign' ? 'admins' : 'anyone' }, canSkip: false, settings: k === 'tasks' ? { tasks: [] } : k === 'review' ? { delayHours: 1 } : k === 'gearOut' ? { items: [] } : {} }); redraw(); } }))) }, '+ Add a step');
+    // The kinds of step to add, at a place in the flow (the end unless the board's + Step says where).
+    const addMenu = (anchor, at = E.steps.length, then = null) => openMenu(anchor, Object.entries(JB_KIND).filter(([k]) => (k !== 'quote' || (E.billing === 'quote' && !E.steps.some((x) => x.kind === 'quote'))) && (!['gearOut', 'gearIn'].includes(k) || toolOn('inventory'))).map(([k, [ic, l]]) => ({ label: `${ic} ${l}`, run: () => {
+      const s = { kind: k, name: l, stage: null, who: { type: JB_MONEY.includes(k) || JB_AUTO.includes(k) || k === 'campaign' ? 'admins' : 'anyone' }, canSkip: false, settings: k === 'tasks' ? { tasks: [] } : k === 'review' ? { delayHours: 1 } : k === 'gearOut' ? { items: [] } : {} };
+      E.steps.splice(at, 0, s);
+      then?.(s);
+      redraw();
+    } })));
+    const add = h('button', { class: 'btn', 'data-act': 'add-step', onclick: (e) => addMenu(e.currentTarget) }, '+ Add a step');
+    // Board (the flow laid out on its board, the default) or List (every step's settings in a row).
+    E.view ||= store.get('jbView') === 'list' ? 'list' : 'board';
+    const viewSeg = h('div', { class: 'seg fb-views', role: 'tablist' }, [['board', 'Board'], ['list', 'List']].map(([k, l]) => h('button', { type: 'button', class: E.view === k ? 'on' : null, 'data-view': k, 'aria-selected': String(E.view === k), onclick: () => { E.view = k; store.set('jbView', k); redraw(); } }, l)));
     const stackBox = h('input', { type: 'checkbox', checked: !!E.stack, 'data-field': 'stack' });
     stackBox.addEventListener('change', () => { E.stack = stackBox.checked; });
     // Billing: by hand, quote first (puts a Send the quote step before the invoice), or automatic.
@@ -20999,9 +21095,11 @@
       h('div', { class: 'row2' }, h('label', {}, 'For the jobs on', list), h('label', {}, 'Who starts jobs on it', who)),
       h('label', { class: 'pick' }, stackBox, 'Give each job a 📁 Files stack (photos, plans, notes), seen by whoever sees the job'),
       h('div', { class: 'jb-money' }, h('label', {}, 'Billing', bill), h('div', { class: 'row2' }, h('div', {}, h('small', { class: 'muted' }, 'Default items on a new job'), itemRows, itemPick), h('label', {}, 'Invoices due in (days)', due))),
-      h('div', { class: 'jb-scards' }, E.steps.map(stepCard)),
-      add,
-      at ? jbPhaseFields(at.p, t, E, redraw) : null,
+      h('div', { class: 'fb-head' }, h('h4', {}, 'Steps'), viewSeg),
+      ...(E.view === 'board' && at ? [jbFlowBoard(at.p, t, E, redraw, { stepCard, addMenu })] : [
+        h('div', { class: 'jb-scards' }, E.steps.map(stepCard)),
+        add,
+        at ? jbPhaseFields(at.p, t, E, redraw) : null]),
       E.err ? h('p', { class: 'err' }, E.err) : null,
       h('div', { class: 'jb-save' }, h('button', { class: 'btn', 'data-act': 'save', onclick: () => save(false) }, 'Save draft'), h('button', { class: 'btn primary-btn', 'data-act': 'publish', onclick: () => save(true) }, f?.version ? 'Publish changes' : 'Publish')),
       h('small', { class: 'muted' }, 'Publishing makes a new version. Jobs already on this flow keep the version they started on.'),
