@@ -51,7 +51,8 @@ const api = call(tok);
 const st = await api('GET', '/state');
 const sam = call((await call()('POST', '/auth', { mode: 'join', workspace: team, code: st.workspace.inviteCode, name: 'Sam', email: `sam${team}@t.test`, password: 'longenoughsam', device: 'Mac', deviceId: 'sam' })).token);
 const samId = (await sam('GET', '/state')).me.memberId;
-const today = await A.ev(`todayKey ? todayKey() : new Date().toISOString().slice(0, 10)`).catch(() => new Date().toISOString().slice(0, 10));
+// Today where the app is (its local day, as the Team page counts weeks), not UTC: after 7pm in the US the UTC day is tomorrow.
+const today = await A.ev(`new Date().toLocaleDateString('en-CA')`);
 const plus = (k, n) => new Date(Date.parse(k + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const next = plus(today, 7 - new Date(today + 'T12:00:00Z').getUTCDay()), wed = plus(next, 3);
 // Sam works Monday to Friday 8–4 and is off next Wednesday, but has 3 hours booked that day.
