@@ -3859,10 +3859,12 @@
   // The side toolbar (#tabs), and your pins: after Workspace's tabs at full size (#workTabs), across the top in a docked
   // column or on a phone (#topTabs). Not in the sidebar (the owner, 2026-11-16), so it stays short.
   const tabNavs = () => [$('#tabs'), $('#topTabs')].filter(Boolean);
+  // Short names under the icons in the strip.
+  const TAB_SHORT = { apps: 'Apps', work: 'Workspace', sidekick: 'Sidekick', column: 'Stacks', camps: 'Campaigns', docs: 'Docs' };
   function renderTabs() {
     const nav = $('#tabs');
     if (!nav) return;
-    const btn = (k, label) => h('button', { 'data-tab': k, title: label }, h('span', { class: 'tab-ic', html: TAB_IC[k] || TAB_IC.docs }), h('span', { class: 'tab-l' }, label));
+    const btn = (k, label) => h('button', { 'data-tab': k, 'data-s': TAB_SHORT[k] || label, title: label }, h('span', { class: 'tab-ic', html: TAB_IC[k] || TAB_IC.docs }), h('span', { class: 'tab-l' }, label));
     const pin = (x) => {
       const b = h('button', { class: 'tab-pin', 'data-pin': x.go, title: PIN_KINDS[pinParts(x.go)[0]].name + ': ' + pinLabel(x) }, h('span', { class: 'tab-pin-ic' }, PIN_KINDS[pinParts(x.go)[0]].icon), h('span', { class: 'tab-pin-name' }, pinLabel(x)));
       b.addEventListener('contextmenu', (e) => { e.preventDefault(); pinMenu(x, b); });
@@ -3992,7 +3994,9 @@
   // When there's room (900px and wider) it's a sidebar, which can fold to icons (this device remembers). In a docked
   // column or on a phone it's a drawer: ☰ opens it, so does a swipe in from the left edge; picking something, tapping
   // outside it, Escape or a swipe back closes it.
-  const SIDE = { folded: !!store.get('sideFolded', false) };
+  // The strip (the owner, 2026-11-29: "condense our side bar to a strip with icons and giving the platform more space"):
+  // at full size the sidebar starts folded to icons with short names; the button at the top opens it (this device remembers).
+  const SIDE = { folded: !!store.get('sideFolded', true) };
   const wideMq = matchMedia('(min-width: 900px)');
   const mouseMq = matchMedia('(hover: hover) and (pointer: fine)');
   const sideOpen = () => $('#app').classList.contains('side-open');
