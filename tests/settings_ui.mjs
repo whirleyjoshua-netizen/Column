@@ -103,6 +103,12 @@ try {
   ok(await A.until(`[...document.querySelectorAll('#settings .srow')].some((r) => r.textContent.startsWith('Dispatcher') && r.textContent.includes('Gives: Every job, Contacts'))`), 'the role is saved and says what it gives');
   const dr = (await api('GET', '/state')).workspace.roles.find((x) => x.name === 'Dispatcher');
   ok(dr?.access?.contacts === true && dr.access.allJobs === true && dr.access.chat === undefined, 'only what was changed is saved; the rest follows the team');
+  // Invite as a Dispatcher (the team audit, step 6: the invite had no role choice).
+  await open('members');
+  ok(await A.until(`!!document.querySelector('#settings .inv-sec .inv-role[data-role="${dr.id}"]')`), 'Invite by email offers the team’s roles');
+  await A.ev(`(() => { const s = document.querySelector('#settings .inv-sec'); s.querySelector('input').value = 'rosa${t}@t.test'; s.querySelector('.inv-role[data-role="${dr.id}"]').click(); [...s.querySelectorAll('button')].find((b) => b.textContent === 'Invite').click(); return true; })()`);
+  ok(await A.until(`[...document.querySelectorAll('#settings .inv-sec .srow')].some((r) => r.textContent.includes('rosa${t}@t.test') && r.textContent.includes('as Dispatcher'))`), 'the invite is made as a Dispatcher, and Waiting to join says so');
+  ok((await api('GET', '/invites')).find((x) => x.email === `rosa${t}@t.test`)?.roleIds?.join() === dr.id, 'and the server has it');
   // A member sees their own pages and the team's people, not the owners' ones (the invite code is new after a removal).
   const st = await api('GET', '/state');
   const mo = await (await fetch(APP + 'api/auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'join', workspace: 'Set ' + t, code: st.workspace.inviteCode, name: 'Mo', email: `mo${t}@t.test`, password: 'longenough2', device: 'Mac', deviceId: 'd2' }) })).json();

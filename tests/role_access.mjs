@@ -106,6 +106,19 @@ try {
   const priceFor = async (C) => (await seen(C)).find((x) => x.id === item.id)?.values[priceF.id];
   ok((await priceFor(rosa)) != null, 'Rosa, the Estimator, sees the price list’s prices');
   ok((await priceFor(marcus)) == null && (await priceFor(luis)) == null, 'Marcus and Luis don’t (their roles don’t give prices)');
+  // A job's Value and its parts' costs are prices too (the team audit, step 6).
+  const jobAs = async (C) => (await seen(C)).find((x) => x.id === job.id);
+  const val0 = (await jobAs(dana))?.values[valF.id];
+  ok(val0 != null && (await jobAs(luis))?.values[valF.id] == null, 'Luis doesn’t see his job’s Value; Dana does: ' + val0);
+  ok((await luis('PATCH', `/records/${job.id}`, { values: { [valF.id]: 1 } })).status === 403, 'and Luis can’t change it');
+  const partsF = tp.fields.find((f) => f.type === 'materials');
+  await dana('PATCH', `/records/${job.id}`, { values: { [partsF.id]: { rows: [{ id: 'cap1', item: 'Capacitor 45/5', qty: 1, unit: 'each', cost_cents: 2800 }] } } });
+  const lp = (await jobAs(luis))?.values[partsF.id];
+  ok(lp?.rows?.[0]?.item === 'Capacitor 45/5' && lp.rows[0].cost == null, 'Luis sees the parts used, without their cost');
+  r = await luis('PATCH', `/records/${job.id}`, { values: { [partsF.id]: { rows: [{ ...lp.rows[0], qty: 2 }, { id: 'tape1', item: 'Foil tape', qty: 1, unit: 'roll', cost_cents: 1 }] } } });
+  const dp = (await jobAs(dana))?.values[partsF.id]?.rows || [];
+  ok(r.status === 200 && dp.find((x) => x.id === 'cap1')?.qty === 2 && dp.find((x) => x.id === 'cap1')?.cost === 2800, 'he records 2 capacitors: the line keeps its $28 cost');
+  ok(dp.find((x) => x.id === 'tape1') && dp.find((x) => x.id === 'tape1').cost == null, 'and a line he adds has no cost (what he sends isn’t taken as one)');
   // A role taken away takes its access with it.
   await dana('DELETE', '/roles/' + disp.id);
   ok((await marcus('GET', '/contacts')).status === 403, 'deleting the Dispatcher role takes Contacts away from Marcus');

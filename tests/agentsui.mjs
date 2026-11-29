@@ -328,6 +328,7 @@ try {
   await sleep(500);
   await A.click('#tabs [data-tab=agents]');
   ok(await A.until(`!!document.querySelector('#tool .ag-nokey') && [...document.querySelectorAll('#tool .ag-box button')].find((b) => b.textContent === 'Ask your team').disabled`), 'without an AI key: a banner to add one, and asking is off');
+  ok(await A.ev(`[...document.querySelectorAll('#tool .ag-state')].length > 0 && [...document.querySelectorAll('#tool .ag-state')].every((x) => x.textContent !== 'Ready')`), 'and no agent says Ready (the team audit, step 6): ' + await A.ev(`[...document.querySelectorAll('#tool .ag-state')].map((x) => x.textContent).join(', ')`));
   await A.ev(`document.querySelector('#tool .ag-nokey button').click()`);
   ok(await A.until(`!document.querySelector('#apps').classList.contains('hidden') && !!document.querySelector('#apps .app-detail .ai-sec')`), 'the banner opens the AI keys (Apps & Integrations → Claude)');
   await A.ev(`document.querySelector('#settings').classList.add('hidden')`);

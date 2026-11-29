@@ -337,8 +337,9 @@
   // Sign in is by email; logins from before accounts sign in with the team and their name ("teamname").
   // Forgot asks only for the email.
   const LOGIN_MODES = {
-    signin: { btn: 'Sign in', hint: '', fields: ['email', 'pass', 'device'] },
-    teamname: { btn: 'Sign in', hint: 'For logins that don’t have an email yet.', fields: ['team', 'name', 'pass', 'device'] },
+    // No "This device" field (the team audit, step 6): the device is named for them, as when creating a team.
+    signin: { btn: 'Sign in', hint: '', fields: ['email', 'pass'] },
+    teamname: { btn: 'Sign in', hint: 'For logins that don’t have an email yet.', fields: ['team', 'name', 'pass'] },
     join: { btn: 'Join team', hint: 'New to a team? Ask someone on it for the invite code. Already have an account? Use its email and password.', fields: ['team', 'code', 'name', 'email', 'pass'] },
     create: { btn: 'Start free trial', hint: 'For your business, on your own or with a team. You can invite people any time.', fields: ['team', 'name', 'email', 'pass'] },
     forgot: { btn: 'Send reset link', hint: 'We’ll email you a link to choose a new password.', fields: ['email'] },
@@ -359,7 +360,7 @@
     for (const k of ['team', 'code', 'name', 'email', 'pass', 'device']) $(`#${k}Field`).classList.toggle('hidden', !M.fields.includes(k));
     // Starting out it's the business's name (someone on their own has no “team”); this device is named for them.
     $('#teamField').firstChild.textContent = adding ? 'Workspace name' : mode === 'create' ? 'Business name' : 'Team name';
-    $('#loginForm').workspace.placeholder = mode === 'create' ? 'e.g. Premier Shade Solutions' : 'e.g. premier-studio';
+    $('#loginForm').workspace.placeholder = mode === 'create' ? 'e.g. Rivera Roofing' : 'Your team’s name';
     // The two-step code only shows once the server asks for it.
     $('#otpField').classList.add('hidden');
     $('#loginForm').otp.value = '';
@@ -1207,9 +1208,18 @@
     const box = h('input', { type: 'text', placeholder: 'sam@company.com, lee@company.com', 'aria-label': 'Email addresses to invite' });
     const made = h('div', { class: 'inv-made' });
     const pending = h('div', {});
+    // Roles for the people invited (the team audit, step 6): they join with them, and with what they give.
+    const roles = S.workspace?.roles || [];
+    const pickRoles = new Set();
+    const roleRow = roles.length ? h('div', { class: 'inv-roles' }, h('small', { class: 'muted' }, 'As'), ...roles.map((rl) => {
+      const b = h('button', { type: 'button', class: 'chip inv-role', 'data-role': rl.id, 'aria-pressed': 'false' }, rl.name);
+      b.onclick = () => { pickRoles.has(rl.id) ? pickRoles.delete(rl.id) : pickRoles.add(rl.id); b.setAttribute('aria-pressed', String(pickRoles.has(rl.id))); b.classList.toggle('on', pickRoles.has(rl.id)); };
+      return b;
+    })) : null;
+    const roleNames = (ids) => (ids || []).map((id) => roles.find((rl) => rl.id === id)?.name).filter(Boolean).join(', ');
     const drawPending = (list) => pending.replaceChildren(...(list.length ? [h('p', { class: 'day-hint', style: 'margin:10px 0 4px' }, 'Waiting to join'),
       ...list.map((x) => h('div', { class: 'srow' },
-        h('span', {}, x.email, h('small', {}, `invited by ${x.by} · ${ago(x.createdAt)} · works until ${new Date(x.expiresAt).toLocaleDateString()}`)),
+        h('span', {}, x.email, h('small', {}, [`invited by ${x.by}`, roleNames(x.roleIds) && 'as ' + roleNames(x.roleIds), ago(x.createdAt), `works until ${new Date(x.expiresAt).toLocaleDateString()}`].filter(Boolean).join(' · '))),
         h('span', { class: 'btns' },
           h('button', { class: 'btn small', onclick: () => api('POST', `/invites/${x.id}/resend`).then((r) => { showMade([r.invite]); drawPending(r.pending); }, (e) => toast(e.message)) }, S.me.mail ? 'Send again' : 'New link'),
           h('button', { class: 'btn small danger', onclick: () => api('DELETE', '/invites/' + x.id).then((r) => drawPending(r.pending), (e) => toast(e.message)) }, 'Cancel'))))] : []));
@@ -1218,7 +1228,7 @@
       : h('div', { class: 'req-link' }, h('code', {}, x.link), h('button', { type: 'button', class: 'btn small', onclick: () => copyText(x.link) }, 'Copy'), h('small', {}, x.sent ? `emailed to ${x.email}` : `for ${x.email}`))));
     const go = async () => {
       try {
-        const r = await api('POST', '/invites', { emails: box.value });
+        const r = await api('POST', '/invites', { emails: box.value, ...(pickRoles.size ? { roleIds: [...pickRoles] } : {}) });
         box.value = '';
         showMade(r.invites);
         drawPending(r.pending);
@@ -1230,7 +1240,7 @@
     };
     box.addEventListener('keydown', (e) => e.key === 'Enter' && go());
     sec.append(h('p', { class: 'day-hint' }, S.me.mail ? 'Each person gets an email with a link that joins them to the team.' : 'Each person gets their own link to join. Copy it and send it to them.'),
-      h('div', { class: 'stack-row' }, box, h('button', { class: 'btn', onclick: go }, 'Invite')), made, pending);
+      h('div', { class: 'stack-row' }, box, h('button', { class: 'btn', onclick: go }, 'Invite')), roleRow, made, pending);
     api('GET', '/invites').then(drawPending, () => {});
     return sec;
   }
@@ -5878,7 +5888,7 @@
   // A campaign's budget: what's been spent on it (and its sub-campaigns) against the budget, and whether
   // spending is running ahead of the calendar. The tick on the bar is where spending would be at an even pace.
   // ----- the leader's view: how every campaign is going, and what needs you -----
-  const HEALTH_L = { onTrack: 'On track', atRisk: 'At risk', offTrack: 'Off track' };
+  const HEALTH_L = { onTrack: 'On track', atRisk: 'At risk', offTrack: 'Off track', empty: 'No steps yet' };
   const pctOf = (n) => Math.round(n * 100) + '%';
   const dayGap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
   const campTasks = (c) => goalsOf(c.id).flatMap((g) => tasksOf(g.id));
@@ -5917,7 +5927,8 @@
     if (c.budget && (c.budgetSpent || 0) > c.budget) bump(1, 'Over budget');
     const empty = castOf(c).filter((r) => !r.memberIds.length && open.some((t) => t.castId === r.id));
     if (empty.length) bump(1, `Nobody plays ${empty.map((r) => r.name).join(', ')}`);
-    const worked = ['onTrack', 'atRisk', 'offTrack'][level];
+    // A campaign with nothing in it isn't "On track · 0%" (the team audit, step 6).
+    const worked = !campTasks(c).length && !level ? 'empty' : ['onTrack', 'atRisk', 'offTrack'][level];
     const ci = lastCheckin(c);
     const said = ci && Date.now() - ci.at < 14 * 864e5 ? ci : null;
     return { status: said ? said.status : worked, worked, why, said, late, stuck, open };
@@ -7149,7 +7160,7 @@
     campaign: ['Start your first campaign', 'A launch, an outreach push, anything with a finish line. Sidekick can plan it with you.', () => { setTab('camps'); openCampaign(null); campaignSheet(); }],
     ai: ['Add your AI key', 'Your agents and Sidekick plan and draft for you, on your own Claude, OpenAI or Gemini key.', () => openSettings('connections', '.ai-sec')],
     hq: ['Tell Kloomie about your business', 'Read your website, or answer a few questions. Every AI feature then sounds like you.', () => openTool('hq')],
-    job: ['Add your first job', 'Put a real job in Projects: who it’s for, where, and when you’re going.', () => showProjects()],
+    job: ['Add your first job', 'Put a real job on your Jobs board: who it’s for, where, and when you’re going.', () => showProjects()],
     work: ['Add your first piece of work', 'A story, task or bug on your development board.', () => showProjects()],
     agents: ['Tell Kloomie what you want help with', 'Grow, get more leads, run your jobs, get your time back: Sidekick asks what it needs and lays out a plan for your yes.', () => openDock('home')],
   };
@@ -12504,12 +12515,19 @@
   }
 
   // ---------- settings ----------
+  // Settings over what's open: a board or a doc is closed first, or it was drawn over Settings (the team audit, step 6:
+  // "Settings opens underneath an open board", every time).
+  function settingsUncover() {
+    if (!$('#projects').classList.contains('hidden')) closeProjects();
+    if ($('#docview') && !$('#docview').classList.contains('hidden')) closeDoc();
+  }
   $('#settingsBtn').addEventListener('click', () => {
     closeSide();
     closeTool();
     const s = $('#settings');
     setTimeout(shellMark);
     if (s.classList.toggle('hidden')) return;
+    settingsUncover();
     S.setDeep = false; // a phone opens on the list of pages
     renderSettings();
   });
@@ -12518,6 +12536,7 @@
     if (tab === 'connections' || at === '.tools-sec') return openApps(APP_AT[at]); // their own page since 2026-11-20
     S.setTab = SET_AT[at] || setPage(tab);
     S.setDeep = true;
+    settingsUncover();
     $('#settings').classList.remove('hidden');
     renderSettings();
     $('#settings ' + at)?.scrollIntoView({ block: 'start' });
@@ -14164,6 +14183,8 @@
     if (a.busy) return h('span', { class: 'ag-state busy' }, 'Working…');
     if (a.paused) return h('span', { class: 'ag-state' }, 'Paused');
     if (a.stats.waiting) return h('span', { class: 'ag-state wait' }, `${a.stats.waiting} to approve`);
+    // Not Ready under a banner saying they can't work without a key (the team audit, step 6).
+    if (AG.data && !AG.data.ai) return h('span', { class: 'ag-state', title: 'Agents work on your own AI key: add one in Apps & Integrations → AI' }, 'Needs an AI key');
     return h('span', { class: 'ag-state ok' }, 'Ready');
   }
   function agTeam(d) {
@@ -17039,6 +17060,7 @@
     const set = (val) => prSet(p, r, f, val);
     if (f.type === 'checkbox') return set(!v);
     if (f.type === 'autonumber') return toast('Kloomie numbers these itself.');
+    if (pricesHidden(r, f) && f.type !== 'materials') return toast('Prices are for owners, admins, and roles that give prices.');
     if (CALC_T.has(f.type)) return toast(`Kloomie works this out: ${calcAbout(p, f)}`);
     if (f.type === 'items') { PR.panel = r.id; return renderProjects(); }
     if (f.type === 'contact') return pickContact((x) => set(x.id));
@@ -19080,7 +19102,9 @@
   function prRows(p, t, r, f) {
     const v = JSON.parse(JSON.stringify(r.values[f.id] || { rows: [] }));
     v.rows ||= [];
-    const cols = ROW_COLS[f.type](f);
+    // A job's parts: their costs are prices (the team audit, step 6), hidden from people who don't see prices.
+    const noCost = f.type === 'materials' && (!!r.values[f.id]?.hidden || ((t.trade || t.key === 'jobs') && !amAdmin() && S.workspace?.myAccess?.prices !== true));
+    const cols = ROW_COLS[f.type](f).filter((c) => !(noCost && c[0] === 'cost'));
     const sv = prSaver(r, f);
     const stock = f.type === 'materials' && toolOn('inventory') && !t.scan && p.template !== 'assets';
     const out = () => ({ rows: v.rows.map((x) => (f.type === 'materials' ? { ...x, cost_cents: x.cost ?? null, cost: undefined } : x)) });
@@ -26633,7 +26657,7 @@
     const f = FIN.invFilter || 'open';
     const shown = f === 'open' ? open : f === 'late' ? late : f === 'draft' ? list.filter((x) => x.status === 'draft') : f === 'paid' ? list.filter((x) => x.status === 'paid') : FIN.invoices;
     const row = (x) => h('button', { class: 'fin-row fin-inv', 'data-inv': x.id, onclick: () => invoiceSheet(x) },
-      h('span', { class: 'fin-row-t' }, h('b', {}, x.number), h('small', {}, [x.to?.name, x.title].filter(Boolean).join(' · '))),
+      h('span', { class: 'fin-row-t' }, h('b', {}, x.number), h('small', {}, [...new Set([x.to?.name, ...String(x.title || '').split(' · ')].map((y) => (y || '').trim()).filter(Boolean))].join(' · '))), // a job's title can end with the client's name: once
       h('span', { class: 'pj-inv-st s-' + x.status + (x.overdue ? ' late' : '') }, x.overdue ? 'Overdue' : INV_LABEL[x.status]),
       h('span', { class: 'fin-row-n' }, h('b', { class: 'pj-num' }, money2(x.total)), x.balance && x.status !== 'draft' && x.status !== 'void' ? h('small', {}, `${money2(x.balance)} left${x.due ? ' · due ' + dueLabel(x.due).toLowerCase() : ''}`) : null));
     return [
@@ -26763,7 +26787,7 @@
         h('div', {}, h('small', {}, 'Left'), h('b', { class: left < 0 ? 'down' : null }, (left < 0 ? '−' : '') + money(Math.abs(left)))),
         owed ? h('div', {}, h('small', {}, 'Safe to spend', h('span', { title: 'What’s left after the bills still due this month' }, ' ⓘ')), h('b', { class: left - owed < 0 ? 'down' : null }, (left - owed < 0 ? '−' : '') + money(Math.abs(left - owed))), h('small', {}, `after ${money(owed)} in bills`)) : null),
       h('section', {}, h('h3', {}, 'Budgets'),
-        budgets.length ? budgets.map(budgetRow) : h('p', { class: 'day-hint' }, 'Set a monthly limit for what you spend on, like groceries or ads, and Kloomie shows how much is left. It warns you on your Day when one is nearly used.'),
+        budgets.length ? budgets.map(budgetRow) : h('p', { class: 'day-hint' }, 'Set a monthly limit for what you spend on, like fuel, materials or ads, and Kloomie shows how much is left. It warns you on your Day when one is nearly used.'),
         h('div', { class: 'btns' },
           h('button', { class: 'add-goal', onclick: () => budgetSheet() }, '+ Set a budget'),
           h('button', { class: 'add-goal', onclick: suggestBudgets }, '✦ Suggest budgets'),
@@ -26785,7 +26809,9 @@
       if (!pl.mf || !pl.g || !when) continue;
       const label = (r) => pl.g.choices.find((c) => c.id === r.values[pl.g.id])?.label || '';
       const done = t.fields.find((f) => f.key === 'accepted_on');
-      const open = pl.recs.filter((r) => !WON.test(label(r)) && !LOST.test(label(r)));
+      // A draft quote hasn't gone to anyone, so it isn't open (the team audit, step 6: Finance said $19,950 open where
+      // Jobs → Quotes said $17,600 waiting).
+      const open = pl.recs.filter((r) => !WON.test(label(r)) && !LOST.test(label(r)) && !/^draft$/i.test(label(r)));
       const soon = open.filter((r) => String(r.values[when.id] || '').startsWith(ym));
       const won = pl.recs.filter((r) => WON.test(label(r)) && String((done && r.values[done.id]) || r.values[when.id] || new Date(r.updatedAt).toISOString()).startsWith(ym));
       const sum = (xs) => xs.reduce((n, r) => n + pl.amt(r), 0);

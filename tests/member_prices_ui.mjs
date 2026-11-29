@@ -89,9 +89,11 @@ try {
   await O.until(`[...document.querySelectorAll('#projects tbody tr')].some((r) => r.textContent.includes('Window film'))`);
   c = await cells(O);
   ok(/4,321\.77/.test(c.price || '') && /1,234\.56/.test(c.cost || '') && /8,643\.54/.test(c.marked || '') && /4,321\.77/.test(c.total || ''), 'the owner’s shows them, and the total: ' + JSON.stringify(c));
-  // A money field that isn't a price (a job's Value) still shows for the member, with its total on the board.
+  // A job's Value is a price too (the team audit, step 6: an apprentice saw an $18,400 roof job's Value).
   await toType(M, 'Jobs');
-  ok(await M.until(`document.querySelector('#projects').textContent.includes('9,000')`), 'a member still sees a job’s Value ($9,000), which isn’t a price');
+  await toType(O, 'Jobs');
+  ok(await O.until(`document.querySelector('#projects').textContent.includes('9,000')`), 'the owner sees the job’s Value ($9,000)');
+  ok(await M.until(`document.querySelector('#projects').textContent.includes('Ruiz install')`) && await M.ev(`!document.querySelector('#projects').textContent.includes('9,000')`), 'a member doesn’t: a job’s Value is a price');
   ok(M.errors.length === 0 && O.errors.length === 0, 'no errors on the page: ' + [...M.errors, ...O.errors].join(' | ').slice(0, 300));
 } catch (e) {
   ok(false, 'threw: ' + (e.stack || e.message));

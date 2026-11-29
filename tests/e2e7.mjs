@@ -129,12 +129,23 @@ await A.tap(`document.querySelector('#docview .dk-ref-record')`);
 ok(await A.until(`!document.querySelector('#projects').classList.contains('hidden') && document.querySelector('#projects .pj-panel .pj-title')?.value === 'Ben Ortiz'`), 'clicking the chip opens Ben in Projects');
 ok(await A.until(`${pjT('activity')}[...document.querySelectorAll('#projects .pj-tl')].some((x) => x.textContent.includes('Jo called · Booked') && x.textContent.includes('Call qualified'))`), 'his timeline has the call logged from the campaign');
 ok(await A.until(`${pjT('files')}[...document.querySelectorAll('#projects .pj-tasks .pj-link')].some((x) => x.textContent.includes('Weekly'))`), 'and lists the doc that mentions him');
+// Finance pipeline. A draft quote hasn't gone to anyone, so it isn't open (the team audit, step 6).
+{
+  const qp = await api('POST', '/projects', { template: 'bids', name: 'Estimating' });
+  const qt = qp.types.find((x) => x.key === 'quotes');
+  const sf = qt.fields.find((f) => f.key === 'status');
+  const ch = (l) => sf.choices.find((c) => c.label === l).id;
+  const ym = new Date().toLocaleDateString('en-CA').slice(0, 7);
+  await api('POST', `/projects/${qp.id}/records`, { typeId: qt.id, values: { title: 'Draft one', status: ch('Draft'), valid_until: ym + '-28', items: { rows: [{ desc: 'Film', qty: 1, price: 5000 }] } } });
+  await api('POST', `/projects/${qp.id}/records`, { typeId: qt.id, values: { title: 'Sent one', status: ch('Sent'), valid_until: ym + '-28', items: { rows: [{ desc: 'Film', qty: 1, price: 3000 }] } } });
+}
 // Finance pipeline
 await A.tap(`document.querySelector('#projects [aria-label="Close"]')`);
 await A.tap(`document.querySelector('#projects .pj-top [aria-label="All boards"]')`);
 await A.tap(`document.querySelector('#projects [aria-label="Close Boards"]')`);
 await openTools('Finance');
 ok(await A.until(`[...document.querySelectorAll('#split .pj-fc')].some((x) => x.textContent.includes('Sales · Deals') && x.textContent.includes('$6,200 won') && x.textContent.includes('$12,500'))`), 'Finance shows the pipeline: $12,500 open closing this month, $6,200 won');
+ok(await A.until(`[...document.querySelectorAll('#split .pj-fc')].some((x) => x.textContent.includes('Estimating · Quotes') && /1 quote open, \\$3,000/.test(x.textContent))`), 'and the quotes: the sent one is open, the draft isn’t: ' + await A.ev(`[...document.querySelectorAll('#split .pj-fc')].map((x) => x.textContent).join(' | ')`));
 // Full size (2026-11-14): Finance's overview is a dashboard, the month on the left and bills beside it.
 ok(await A.until(`(() => { const c = document.querySelectorAll('#split .fin-dash > .fin-col'); return c.length === 2 && c[0].getBoundingClientRect().right <= c[1].getBoundingClientRect().left + 1 && !!c[0].querySelector('.fin-sum') && c[1].querySelector('h3')?.textContent === 'Bills'; })()`), 'at full size Finance’s overview has the month and the bills side by side');
 ok(!A.errors.length, 'no page errors' + (A.errors.length ? ': ' + A.errors.join(' / ') : ''));

@@ -109,6 +109,7 @@ try {
   await openCamp('Quiet one');
   await tabTo('progress');
   ok(await A.until(`!!${T('.ccp-health')} && !!${T('.ccp-log')} && !!${T('.ccr-top')}`), 'with no tasks: how it’s going, the numbers, the log');
+  ok(await A.ev(`/No steps yet/.test(${T('.ccp-health')}.textContent) && !/On track/.test(${T('.ccp-health')}.textContent)`), 'a campaign with nothing in it says No steps yet, not On track (the team audit, step 6): ' + await A.ev(`${T('.ccp-health')}.textContent.slice(0, 80)`));
   void quiet;
   // A phone.
   await A.cmd('Emulation.setDeviceMetricsOverride', { width: 400, height: 860, deviceScaleFactor: 2, mobile: true });

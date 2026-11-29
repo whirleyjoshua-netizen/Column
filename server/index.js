@@ -558,11 +558,12 @@ const inviteByToken = (t) => {
   const inv = t && Object.values(db.invites).find((x) => x.hash === sha('invite:' + t));
   return inv && inv.expiresAt > Date.now() && db.workspaces[inv.wsId] ? inv : null;
 };
-const publicInvite = (x) => ({ id: x.id, email: x.email, by: x.by, createdAt: x.createdAt, expiresAt: x.expiresAt });
-function makeInvite(ws, auth, email) {
+const publicInvite = (x) => ({ id: x.id, email: x.email, by: x.by, createdAt: x.createdAt, expiresAt: x.expiresAt, roleIds: x.roleIds || [] });
+// An invite can carry roles (the team audit, step 6): whoever joins with it has them from their first sign-in.
+function makeInvite(ws, auth, email, roleIds = []) {
   for (const x of Object.values(db.invites)) if (x.wsId === ws.id && x.email === email) delete db.invites[x.id];
   const token = crypto.randomBytes(24).toString('base64url');
-  const x = { id: rid(), wsId: ws.id, email, hash: sha('invite:' + token), by: auth.member, byId: auth.memberId, createdAt: Date.now(), expiresAt: Date.now() + INVITE_DAYS * 86_400_000 };
+  const x = { id: rid(), wsId: ws.id, email, hash: sha('invite:' + token), by: auth.member, byId: auth.memberId, createdAt: Date.now(), expiresAt: Date.now() + INVITE_DAYS * 86_400_000, ...(roleIds.length ? { roleIds } : {}) };
   db.invites[x.id] = x;
   return { x, link: `${PUBLIC_URL}/join/${token}` };
 }
@@ -8963,6 +8964,9 @@ async function api(req, res, url) {
     if (member.paused) return send(res, 403, { error: PAUSED_MSG });
     const token = session(ws, member);
     if (inv) {
+      // The invite's roles (still the team's): what they give is theirs from this first sign-in.
+      const give = (inv.roleIds || []).filter((id) => (ws.roles || []).some((x) => x.id === id) && !(member.roleIds || []).includes(id));
+      if (give.length) member.roleIds = [...(member.roleIds || []), ...give];
       delete db.invites[inv.id];
       // Opening the invite proves the address it was sent to.
       if (user && user.email === inv.email) user.emailVerified = true;
@@ -9460,7 +9464,9 @@ async function api(req, res, url) {
     for (const rec of Object.values(db.records)) {
       if (rec.wsId !== ws.id || waiting.length >= 60) continue;
       const j = jobOfRecord(rec);
-      if (!j || !PJ.recordAt(rec.id, ws.id, auth.memberId)) continue;
+      // Only jobs (a Jobs list, a trade's list): not a service plan or a customer's equipment, which have a customer too
+      // (the team audit, step 6).
+      if (!j || !PJ.isJobT(j.t) || !PJ.recordAt(rec.id, ws.id, auth.memberId)) continue;
       // A job on a flow waits to be scheduled when its run is at a Book step; one not on a flow by the old rule below.
       const run = JF.activeRun(rec.id);
       const st = j.t.fields.find((f) => f.key === 'status');
@@ -11577,7 +11583,9 @@ async function api(req, res, url) {
     const mine = () => Object.values(db.invites).filter((x) => x.wsId === ws.id && x.expiresAt > Date.now()).sort((x, y) => y.createdAt - x.createdAt).map(publicInvite);
     if (m === 'GET' && !b) return send(res, 200, mine());
     if (m === 'POST' && !b) {
-      const { emails } = await readJson(req);
+      const { emails, roleIds: rIn } = await readJson(req);
+      const roleIds = Array.isArray(rIn) ? [...new Set(rIn.map(String))] : [];
+      if (roleIds.some((id) => !(ws.roles || []).some((x) => x.id === id))) return send(res, 400, { error: 'Pick roles this team has.' });
       const list = [...new Set((Array.isArray(emails) ? emails : String(emails || '').split(/[\s,;]+/)).map(cleanEmail).filter(Boolean))];
       if (!list.length) return send(res, 400, { error: 'Enter at least one email address.' });
       if (list.length > 20) return send(res, 400, { error: 'Up to 20 at a time.' });
@@ -11592,7 +11600,7 @@ async function api(req, res, url) {
           out.push({ email, already: true });
           continue;
         }
-        const { x, link } = makeInvite(ws, auth, email);
+        const { x, link } = makeInvite(ws, auth, email, roleIds);
         let sent = false;
         if (mailer.mode !== 'off') {
           sent = await mailer.inviteEmail(email, { team: ws.name, by: auth.member, url: link }).then(() => true, (e) => (alarm('Invite email failed', e), false));

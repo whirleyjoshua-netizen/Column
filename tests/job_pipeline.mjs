@@ -60,6 +60,17 @@ try {
   ok(has('today', todayJob), 'booked today: the job with a visit today');
   ok(ov.counts.quote === 2 && ov.counts.book === 2 && ov.counts.invoice === 1 && ov.counts.payment === 1 && ov.counts.today === 1, 'the counts add up, and Paid is in none: ' + JSON.stringify(ov.counts));
 
+  // Jobs to schedule (the dispatch board): jobs only, not a service plan or a customer's equipment (they have a
+  // customer too; the team audit, step 6).
+  const cust = (await dana('POST', '/contacts', { name: 'Mei Chen', phone: '555-0101' })).body;
+  const cid = cust.id ?? cust.contact?.id;
+  const plans = p.types.find((x) => x.key === 'plans'), equip = p.types.find((x) => x.key === 'equipment');
+  ok(!!plans && !!equip, '(setup) the Jobs project has Service plans and Customer equipment');
+  const plan = (await dana('POST', `/projects/${p.id}/records`, { typeId: plans.id, values: { plan: 'Chen comfort club', customer: cid } })).body;
+  const unit = (await dana('POST', `/projects/${p.id}/records`, { typeId: equip.id, values: { name: 'Upstairs AC', customer: cid } })).body;
+  const waiting = ((await dana('GET', '/schedule?date=' + today)).body.waiting || []).map((w) => w.recordId);
+  ok(waiting.includes(appr.id) && !waiting.includes(plan.id) && !waiting.includes(unit.id), 'Jobs to schedule has the job to book, not the service plan or the customer’s AC');
+
   // A member counts only their jobs.
   const lv = (await luis('GET', '/jobs/overview')).body;
   ok(lv.counts.book === 1 && lv.counts.invoice === 1 && lv.counts.quote === 0 && lv.counts.payment === 0, 'Luis (members see only theirs) counts only his: ' + JSON.stringify(lv.counts));

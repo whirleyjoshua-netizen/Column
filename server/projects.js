@@ -465,7 +465,8 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
     if (!f || !t) return false;
     if (depth > 8) return true;
     if (f.type === 'items') return true;
-    if (f.type === 'money') return t.key === 'price_list';
+    // A job's money (its Value) is a price too (the team audit, step 6: an apprentice saw an $18,400 roof job's Value).
+    if (f.type === 'money') return t.key === 'price_list' || isJobT(t);
     if (f.type === 'formula') {
       let ids;
       try { ids = FX.refs(treeOf(f)); } catch { return true; }
@@ -483,16 +484,19 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
   const pricedIds = (p, t) => (p && t ? t.fields.filter((f) => isPriced(p, t, f)).map((f) => f.id) : []);
   // A copy of the values without prices: price lines keep what and how many; anything else priced is null and named
   // in hidden. With view.prices, the values as they are.
+  // Parts used on a job: what and how many are for everyone (the crew records them), what each cost isn't (step 6).
+  const costFields = (t) => (isJobT(t) ? t.fields.filter((f) => f.type === 'materials') : []);
   function redactValues(p, t, values, view) {
     if (view?.prices) return { values, hidden: [] };
     const ids = pricedIds(p, t);
-    if (!ids.length) return { values, hidden: [] };
+    if (!ids.length && !costFields(t).length) return { values, hidden: [] };
     const out = { ...values }, hidden = [];
     for (const id of ids) {
       const f = fieldOf(t, id);
       if (f.type === 'items') { const x = values[id]; if (x != null) out[id] = { rows: (Array.isArray(x.rows) ? x.rows : []).map((r) => ({ id: r.id, desc: r.desc ?? '', qty: r.qty, unit: r.unit ?? '' })), hidden: true }; }
       else { out[id] = null; hidden.push(id); }
     }
+    for (const f of costFields(t)) { const x = values[f.id]; if (x != null) out[f.id] = { rows: (Array.isArray(x.rows) ? x.rows : []).map(({ cost, ...r }) => r), hidden: true }; }
     return { values: out, hidden };
   }
   // A timeline entry as this reader may see it: a change to a price reads "changed". An entry is shown in full only
@@ -503,7 +507,7 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
     let f = null;
     if (e.fieldId) f = t && fieldOf(t, e.fieldId);
     else if (t && e.field) { const m = t.fields.filter((x) => x.name === e.field); f = m.length === 1 ? m[0] : null; }
-    if (f && !isPriced(p, t, f)) return e;
+    if (f && !isPriced(p, t, f) && !costFields(t).includes(f)) return e;
     return { ...e, from: '', to: 'changed' };
   }
   // A write that sets or changes a price, by someone who doesn't see prices: the field's name (the write is refused
@@ -514,6 +518,12 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
     for (const [k, v] of Object.entries(values)) {
       const f = fieldOf(t, k);
       if (f && isPriced(p, t, f) && !(blank(v) && blank(rec?.values[f.id]))) return f.name;
+      // Parts used: the crew writes what and how many; each line keeps the cost it had (a new line has none). They
+      // never see costs, so what they send is never taken as one.
+      if (f && costFields(t).includes(f) && v && typeof v === 'object' && Array.isArray(v.rows)) {
+        const had = new Map((rec?.values[f.id]?.rows || []).map((x) => [x.id, x.cost]));
+        values[k] = { ...v, rows: v.rows.map((x) => { const { cost, cost_cents, ...rest } = x || {}; const c = had.get(x?.id); return c != null ? { ...rest, cost_cents: c } : rest; }) };
+      }
     }
     return null;
   }

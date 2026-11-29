@@ -195,6 +195,11 @@ try {
   await A.until(`!!${P('.pjn')}`);
   await A.cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   ok(await A.until(`${P('.pj-name')}?.textContent === 'Board 2'`), 'Esc goes back to the blank board');
+  // Settings over an open board (the team audit, step 6: it opened underneath, every time).
+  await A.ev(`document.querySelector('#settingsBtn').click(); true`);
+  ok(await A.until(`(() => { const st = document.querySelector('#settings'); if (!st || st.classList.contains('hidden')) return false; const r = st.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 200)); return !!e?.closest('#settings'); })()`), 'Settings opens on top of an open board, not under it');
+  await A.ev(`document.querySelector('#settingsBtn').click(); document.querySelector('#tabs [data-tab=projects]').click(); true`);
+  await A.until(`!!document.querySelector('#projects .pj-top [aria-label="All boards"]') || [...document.querySelectorAll('#projects .pj-card')].length > 0`);
   // + Campaign → New campaign for this job; its empty brief takes a real click.
   await A.tap(`document.querySelector('#projects .pj-top [aria-label="All boards"]')`);
   await A.tap(`[...document.querySelectorAll('#projects .pj-card')].find((c) => c.querySelector('b')?.textContent.trim() === 'Board')`);

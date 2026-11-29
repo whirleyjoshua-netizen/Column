@@ -1391,6 +1391,7 @@ body.viewer .preview pre, body.viewer .preview .pv-edit, body.viewer .preview .d
 .step-tag.tool { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
 .pill.health { font-weight: 600; border: 1px solid transparent; }
 .health.onTrack { color: #2f9e5b; background: color-mix(in srgb, #2f9e5b 14%, transparent); }
+.health.empty { color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, transparent); }
 .health.atRisk { color: #b7791f; background: color-mix(in srgb, #f5a524 16%, transparent); }
 .health.offTrack { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
 .pill.health small { font-weight: 400; opacity: 0.8; }
@@ -2364,6 +2365,7 @@ body:not(.wide) .pj-bar .pj-views { flex: 1 1 100%; }
 .confirm-bar > span { flex: 1 1 220px; min-width: 0; }
 .confirm-bar .cb-code { width: 128px; padding: 5px 8px; letter-spacing: 2px; }
 .inv-made { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.inv-roles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .inv-made .req-link small { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .sess-row small { display: block; }
 
