@@ -83,18 +83,36 @@ try {
   ok(await A.until(`!document.querySelector('#day').classList.contains('hidden') && document.querySelector('#workTabs [data-tab=day]')?.textContent.trim() === 'Calendar'`), 'Workspace opens on Calendar (its first tab)');
   ok(await A.ev(`[...document.querySelectorAll('#day .day-modes button:not(.hidden)')].map((b) => b.textContent).join('|') === 'Month|Week|Day'`), 'Calendar’s views are Month, Week and Day (the list is in Home)');
   ok(await A.ev(`!document.querySelector('#day .home-subs')`), 'Calendar has no Home sub-tabs');
-  const layers = `[...document.querySelectorAll('#day .cal-layers [data-layer]')].map((b) => b.dataset.layer + (b.getAttribute('aria-pressed') === 'true' ? '+' : '-')).join(' ')`;
+  // The owner, 2026-11-29: "a nice drop down menu right under the month/week/day/crew toggle. simple just Views, and
+  // have the items with boxes i can check on and off".
+  ok(await A.until(`document.querySelector('#day .cal-views-btn')?.textContent.trim().startsWith('Views')`), 'one Views button, no row of switches');
+  ok(await A.ev(`(() => { const m = document.querySelector('#day .day-modes').getBoundingClientRect(), v = document.querySelector('#day .cal-views-btn').getBoundingClientRect(), d = document.querySelector('#day .day-head').getBoundingClientRect(); return v.top >= m.bottom - 1 && v.bottom <= d.top + 1 && Math.abs(v.left - m.left) < 4; })()`), 'right under Month / Week / Day, before the dates');
+  ok(await A.ev(`document.querySelector('#day .cal-views-menu').hidden`), 'its menu is closed');
+  await A.ev(`document.querySelector('#day .cal-views-btn').click(); true`);
+  ok(await A.until(`!document.querySelector('#day .cal-views-menu').hidden && document.querySelectorAll('#day .cal-views-menu input[type=checkbox][data-layer]').length === 7`), 'Views opens a list with a box to check for each');
+  await sleep(300); await A.shot('cal-desk-views');
+  ok(await A.ev(`[...document.querySelectorAll('#day .cal-views-menu label')].map((l) => l.textContent.trim()).slice(0, 7).join('|') === 'My plans|Job visits|Google & Apple|To-dos|Campaign & job steps|Campaigns|Money'`), 'named: ' + await A.ev(`[...document.querySelectorAll('#day .cal-views-menu label')].map((l) => l.textContent.trim()).join('|')`));
+  await A.ev(`document.querySelector('#day .cal-views-menu [data-layer=camps]').click(); true`);
+  await sleep(300);
+  ok(await A.ev(`!document.querySelector('#day .cal-views-menu').hidden && document.querySelector('#day .cal-views-menu [data-layer=camps]').checked`), 'checking one keeps the menu open');
+  await A.ev(`document.querySelector('#day .cal-views-menu [data-layer=camps]').click(); true`);
+  await A.cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  ok(await A.until(`document.querySelector('#day .cal-views-menu').hidden`), 'Escape closes it');
+  await A.ev(`document.querySelector('#day .cal-views-btn').click(); true`);
+  await A.ev(`document.querySelector('#day .day-scroll').dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); true`);
+  ok(await A.until(`document.querySelector('#day .cal-views-menu').hidden`), 'and so does tapping outside it');
+  const layers = `[...document.querySelectorAll('#day .cal-views-menu input[data-layer]')].map((b) => b.dataset.layer + (b.checked ? '+' : '-')).join(' ')`;
   ok(await A.until(`(${layers}) === 'plans+ visits+ linked+ todo+ work+ camps- money-'`), 'Show: plans, visits, linked calendars, to-dos and steps on; campaigns and money off: ' + await A.ev(layers));
   await A.ev(`document.querySelector('#day .day-modes [data-view=day]').click(); true`);
   const txt = `document.querySelector('#day .day-scroll').textContent`;
   ok(await A.until(`/CAL-PLAN gym/.test(${txt}) && /CAL-TODO buy tape/.test(${txt}) && /CAL-STEP post flyers/.test(${txt})`), 'today’s plan, to-do and campaign step are on the day');
   ok(!(await A.ev(`/CAL-BILL/.test(${txt})`)), 'the bill isn’t (money is off)');
-  await A.ev(`document.querySelector('#day .cal-layers [data-layer=money]').click(); true`);
+  await A.ev(`(document.querySelector('#day .cal-views-menu').hidden && document.querySelector('#day .cal-views-btn').click(), document.querySelector('#day .cal-views-menu [data-layer=money]').click()); true`);
   ok(await A.until(`/CAL-BILL van insurance/.test(${txt})`), 'Money on: the bill shows');
   await A.shot('cal-desk-day');
-  await A.ev(`document.querySelector('#day .cal-layers [data-layer=todo]').click(); true`);
+  await A.ev(`(document.querySelector('#day .cal-views-menu').hidden && document.querySelector('#day .cal-views-btn').click(), document.querySelector('#day .cal-views-menu [data-layer=todo]').click()); true`);
   ok(await A.until(`!/CAL-TODO/.test(${txt}) && /CAL-STEP/.test(${txt})`), 'To-dos off: the to-do goes, the campaign step stays');
-  await A.ev(`document.querySelector('#day .cal-layers [data-layer=plans]').click(); true`);
+  await A.ev(`(document.querySelector('#day .cal-views-menu').hidden && document.querySelector('#day .cal-views-btn').click(), document.querySelector('#day .cal-views-menu [data-layer=plans]').click()); true`);
   ok(await A.until(`!/CAL-PLAN/.test(${txt})`), 'Plans off: the plan goes');
   await A.ev(`document.querySelector('#day .day-modes [data-view=week]').click(); true`);
   ok(await A.until(`/CAL-BILL/.test(${txt}) && /CAL-STEP/.test(${txt}) && !/CAL-TODO/.test(${txt}) && !/CAL-PLAN/.test(${txt})`), 'the week follows the same switches');
@@ -131,6 +149,7 @@ try {
   await A.ev(`document.querySelector('#menuPage [data-go="go:todo"]').click(); true`);
   ok(await A.until(`!document.querySelector('#day').classList.contains('hidden') && !!document.querySelector('#day .home-subs [data-sub=todo].on')`), 'More → To-do opens the list');
   await tapGo(A, 'tab:day'); await sleep(800); await A.shot('cal-phone-cal');
+  await A.ev(`document.querySelector('#day .cal-views-btn')?.click(); true`); await sleep(400); await A.shot('cal-phone-views');
   ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
 
   // ----- step 2: Crew, everyone's visits (what was Jobs → Schedule) -----
@@ -190,13 +209,13 @@ try {
   const goDate = (k) => A.ev(`(() => { const p = document.querySelector('#day .date-pick'); p.value = ${JSON.stringify(k)}; p.dispatchEvent(new Event('change')); return true; })()`);
   await goDate(dayK);
   ok(await A.until(`!!document.querySelector('#day .timeline')`) && !(await A.ev(`/CAL-CAMP/.test(${txt})`)), 'campaigns are off at first');
-  await A.ev(`document.querySelector('#day .cal-layers [data-layer=camps]').click(); true`);
+  await A.ev(`(document.querySelector('#day .cal-views-menu').hidden && document.querySelector('#day .cal-views-btn').click(), document.querySelector('#day .cal-views-menu [data-layer=camps]').click()); true`);
   ok(await A.until(`/CAL-CAMP fall push starts/.test(${txt})`), 'Campaigns on: the day it starts says so');
   await goDate(end10);
   ok(await A.until(`/CAL-CAMP fall push ends/.test(${txt})`), 'and the day it ends');
   await goDate(inv.due);
   ok(await A.until(`!!document.querySelector('#day .timeline')`) && !(await A.ev(`/CAL-INV/.test(${txt})`)), 'money off: no invoice');
-  await A.ev(`document.querySelector('#day .cal-layers [data-layer=money]').click(); true`);
+  await A.ev(`(document.querySelector('#day .cal-views-menu').hidden && document.querySelector('#day .cal-views-btn').click(), document.querySelector('#day .cal-views-menu [data-layer=money]').click()); true`);
   ok(await A.until(`/${inv.number} due/.test(${txt}) && /CAL-INV job/.test(${txt})`, 8000), 'Money on: the invoice on the day it’s due: ' + inv.number);
   // A quote has a last day once it's sent from a job flow (quoteLook.validUntil); a board's quote link doesn't expire.
   if (quote.validUntil) {
@@ -247,13 +266,14 @@ try {
   await A.ev(`localStorage.clear(); localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(b.token)})); localStorage.setItem('column.dayView', JSON.stringify('day')); location.reload(); true`).catch(() => {});
   await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('[data-tab=work]')`, 15000);
   await A.ev(`(document.querySelector('#side [data-tab=work]') || document.querySelector('[data-tab=work]')).click(); true`);
-  ok(await A.until(`!!document.querySelector('#day .cal-layer-add') && document.querySelector('#day .cal-layer-add').textContent === '+ Layer'`), 'Calendar offers + Layer');
-  await A.ev(`document.querySelector('#day .cal-layer-add').click(); true`);
+  await A.ev(`document.querySelector('#day .cal-views-btn').click(); true`);
+  ok(await A.until(`!!document.querySelector('#day .cal-views-menu .cal-layer-add') && document.querySelector('#day .cal-views-menu .cal-layer-add').textContent === '+ Add a layer'`), 'Views offers + Add a layer');
+  await A.ev(`document.querySelector('#day .cal-views-menu .cal-layer-add').click(); true`);
   await A.until(`!!document.querySelector('#sheet .cl-add')`);
   await A.ev(`document.querySelector('#sheet .cl-add').click(); true`);
   await A.until(`!!document.querySelector('#sheet input[name=layername]')`);
   await A.ev(`(() => { const i = document.querySelector('#sheet input[name=layername]'); i.value = 'Time off'; i.dispatchEvent(new Event('input')); document.querySelector('#sheet .btns .primary-btn').click(); return true; })()`);
-  ok(await A.until(`[...document.querySelectorAll('#day .cal-layers [data-layer^="u:"]')].some((b) => b.textContent === 'Time off' && b.getAttribute('aria-pressed') === 'true')`), 'a Time off layer: its own switch, on');
+  ok(await A.until(`[...document.querySelectorAll('#day .cal-views-menu input[data-layer^="u:"]')].some((b) => b.closest('label').textContent.trim() === 'Time off' && b.checked)`), 'a Time off layer: its own switch, on');
   const layer = ((await ada('GET', '/state')).me.calLayers || [])[0];
   ok(layer?.name === 'Time off', 'kept on Ada’s account');
   await ada('POST', '/entries', { text: 'CAL-OFF dentist', date: dayK, start: 8 * 60, end: 9 * 60, layer: layer.id });
@@ -261,9 +281,9 @@ try {
   await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('[data-tab=work]')`, 15000);
   await A.ev(`(document.querySelector('#side [data-tab=work]') || document.querySelector('[data-tab=work]')).click(); true`);
   ok(await A.until(`/CAL-OFF dentist/.test(${txt})`), 'an entry on it shows');
-  await A.ev(`document.querySelector('#day .cal-layers [data-layer="u:${layer.id}"]').click(); true`);
+  await A.ev(`(document.querySelector('#day .cal-views-menu').hidden && document.querySelector('#day .cal-views-btn').click(), document.querySelector('#day .cal-views-menu [data-layer="u:${layer.id}"]').click()); true`);
   ok(await A.until(`!/CAL-OFF/.test(${txt})`), 'Time off switched off: it’s hidden');
-  ok(await A.ev(`!document.querySelector('#day .cal-layers [data-layer="plans"]') || document.querySelector('#day .cal-layers [data-layer="plans"]').getAttribute('aria-pressed') === 'true'`), '(My plans is still on)');
+  ok(await A.ev(`document.querySelector('#day .cal-views-menu [data-layer="plans"]').checked`), '(My plans is still on)');
   await A.ev(`document.querySelector('#day .timeline').dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 700, clientY: 500 })); true`);
   ok(await A.until(`[...document.querySelectorAll('#sheet select[name=layer] option')].map((o) => o.textContent).join('|') === 'My plans|Time off'`), 'a new entry can go on a layer: My plans or Time off');
   ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));

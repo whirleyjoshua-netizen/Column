@@ -3580,12 +3580,35 @@
     }
     return out;
   }
-  function calLayersBar() {
-    const chip = (k, l, cls) => h('button', { type: 'button', class: 'cal-layer ' + cls + (calOn(k) ? ' on' : ''), 'data-layer': k, 'aria-pressed': String(calOn(k)),
-      onclick: () => { const v = { ...CAL_DEF, ...(store.get('calLayers', null) || {}) }; v[k] = !calOn(k); store.set('calLayers', v); renderDay(); } }, h('i', { 'aria-hidden': 'true' }), l);
-    return [...CAL_LAYERS.map(([k, l]) => chip(k, l, 'l-' + k)), ...myLayers().map((x) => chip('u:' + x.id, x.name, 'l-u c-' + x.color)),
-      h('button', { type: 'button', class: 'cal-layer cal-layer-add', title: 'Add or change your own layers', onclick: calLayersSheet }, myLayers().length ? '✎ Layers' : '+ Layer')];
+  // What's on it, in one Views menu under Month / Week / Day (the owner, 2026-11-29: "a nice drop down menu right under
+  // the month/week/day/crew toggle. simple just Views … with boxes i can check on and off"). It stays open while you
+  // check boxes; tapping outside or Escape closes it.
+  const CALV = { open: false };
+  function closeCalViews() {
+    if (!CALV.open) return;
+    CALV.open = false;
+    const m = D.layers?.querySelector('.cal-views-menu');
+    if (m) m.hidden = true;
+    D.layers?.querySelector('.cal-views-btn')?.setAttribute('aria-expanded', 'false');
   }
+  function calLayersBar() {
+    const box = (k, l, cls) => {
+      const cb = h('input', { type: 'checkbox', 'data-layer': k, checked: calOn(k), onchange: () => { const v = { ...CAL_DEF, ...(store.get('calLayers', null) || {}) }; v[k] = cb.checked; store.set('calLayers', v); renderDay(); } });
+      return h('label', { class: 'cal-view ' + cls }, cb, h('i', { 'aria-hidden': 'true' }), h('span', {}, l));
+    };
+    const menu = h('div', { class: 'cal-views-menu', role: 'group', 'aria-label': 'Show on the calendar' },
+      ...CAL_LAYERS.map(([k, l]) => box(k, l, 'l-' + k)),
+      ...(myLayers().length ? [h('div', { class: 'cal-views-sep', 'aria-hidden': 'true' }), ...myLayers().map((x) => box('u:' + x.id, x.name, 'l-u c-' + x.color))] : []),
+      h('button', { type: 'button', class: 'cal-layer-add', onclick: () => { closeCalViews(); calLayersSheet(); } }, myLayers().length ? '✎ Your layers' : '+ Add a layer'));
+    menu.hidden = !CALV.open;
+    const on = CAL_LAYERS.filter(([k]) => calOn(k)).length + myLayers().filter((x) => calOn('u:' + x.id)).length;
+    const btn = h('button', { type: 'button', class: 'btn small cal-views-btn', 'aria-haspopup': 'true', 'aria-expanded': String(CALV.open), title: `${on} of ${CAL_LAYERS.length + myLayers().length} showing`,
+      onclick: (e) => { e.stopPropagation(); CALV.open = !CALV.open; menu.hidden = !CALV.open; btn.setAttribute('aria-expanded', String(CALV.open)); } }, 'Views ', h('span', { class: 'cal-views-caret', 'aria-hidden': 'true' }, '▾'));
+    return [btn, menu];
+  }
+  document.addEventListener('pointerdown', (e) => { if (CALV.open && !e.target.closest?.('.cal-layers')) closeCalViews(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && CALV.open) { e.stopPropagation(); closeCalViews(); } }, true);
+
   // Your own layers: a name and a colour each, up to 12. One taken away leaves what was on it on My plans.
   function calLayersSheet() {
     const rows = myLayers().map((x) => ({ ...x }));
@@ -4263,6 +4286,7 @@
     D.layers = h('div', { class: 'cal-layers', role: 'group', 'aria-label': 'Show on the calendar' });
     root.append(
       D.top,
+      D.layers,
       D.shelf,
       D.head = h('div', { class: 'day-head' },
         D.prevBtn = h('button', { class: 'icon-btn', 'aria-label': 'Previous day', html: I.left, onclick: () => goDay(dayStep(-1)) }),
@@ -4270,7 +4294,6 @@
         D.todayBtn,
         D.nextBtn = h('button', { class: 'icon-btn', 'aria-label': 'Next day', html: I.right, onclick: () => goDay(dayStep(1)) }),
       ),
-      D.layers,
       D.scroll,
       dayComposer()
     );
