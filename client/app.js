@@ -21478,25 +21478,75 @@
       gone.length ? h('details', { class: 'jb-gone' }, h('summary', {}, `Archived (${gone.length})`), h('div', { class: 'jb-rows' }, gone.map(row))) : null,
     ].filter(Boolean);
   }
+  // Job Flows as a page like Jobs (the owner, 2026-11-29: "match the jobs page, more solid rows, spreadsheet look … the
+  // new button in the column on the right with the template options and where you can save flows … the theme you chose
+  // stated somewhere: Construction, or HVAC"). The team's trade at the top; the flows as table rows; on the right
+  // + New flow (column-50's template gallery), your trade's templates, and your saved drafts.
+  function jbTplLoad() {
+    if (JB.tplList || JB.tplBusy) return;
+    JB.tplBusy = true;
+    api('GET', '/job-flows/templates').then((y) => { JB.tplList = y.families || []; }).catch(() => { JB.tplList = []; }).finally(() => { JB.tplBusy = false; if (toolOpen === 'jobs' && JB.tab === 'flows') jbRender(); });
+  }
+  // The team's trades: the trades of its job lists, in the order they were added.
+  function jbTeamTrades() {
+    const keys = [...new Set(jbLists().map(({ t }) => t.trade).filter(Boolean))];
+    const all = (JB.tplList || []).flatMap((f) => (f.trades || []).map((x) => ({ ...x, family: f.key, familyName: f.name })));
+    return keys.map((k) => all.find((x) => x.key === k) || { key: k, name: jbLists().find(({ t }) => t.trade === k)?.t.name || k, icon: jbLists().find(({ t }) => t.trade === k)?.t.icon || '🛠️' });
+  }
+  const jbOpenTpl = (key) => { if (typeof jbTplPage === 'function') { JB.tpl = { key, start: '', name: '' }; JB.tplPv = null; renderTool(true); } else jbTemplateFlow(); };
   function jbFlowsList() {
-    const rows = JB.flows.map((f) => {
+    jbTplLoad();
+    const trades = jbTeamTrades();
+    const kind = AUTO_FOR[S.workspace?.setup?.kind] || null;
+    const running = (f) => (JB.jobs || []).filter((j) => j.run?.flowId === f.id && j.run.status !== 'done').length;
+    const status = (f) => (f.archived ? ['Archived', ORB_C.gray] : !f.version ? ['Draft', ORB_C.violet] : jbChanged(f) ? ['Live · changes not published', ORB_C.amber] : [`Live · v${f.version.n}`, ORB_C.green]);
+    const menu = (f) => h('button', { class: 'icon-btn', html: I.more, 'aria-label': 'Flow options', onclick: (e) => openMenu(e.currentTarget, [
+      { label: 'Edit…', run: () => jbEdit(f) },
+      f.version && !f.archived ? { label: 'Start a job on it…', run: () => jbNewJob(f.id) } : null,
+      { label: 'Make a copy', run: async () => { const y = await api('POST', `/job-flows/${f.id}/copy`).catch((er) => toast(er.message)); if (y) { JB.flows.push(y); jbEdit(y); } } },
+      jbLists().length > 1 ? { label: 'Copy onto another board…', run: () => jbCopyTo(f) } : null,
+      { label: f.archived ? 'Bring it back' : 'Archive (no new jobs; running ones go on)', run: () => api('POST', `/job-flows/${f.id}/archive`, { archived: !f.archived }).then((y) => { Object.assign(f, y); renderTool(true); }).catch((er) => toast(er.message)) },
+    ].filter(Boolean)) });
+    const tr = (f) => {
       const { p, t } = jbListOf(f);
-      const sub = [f.version ? `Version ${f.version.n} · ${plural(f.version.body.steps.length, 'step')}` : 'Not published yet', jbChanged(f) ? 'changes not published' : null, t ? `${p.name} · ${t.name}` : null, f.archived ? 'Archived' : null].filter(Boolean).join(' · ');
-      return h('div', { class: 'jb-row' + (f.archived ? ' off' : ''), 'data-flow': f.id },
-        h('button', { type: 'button', class: 'jb-main', onclick: () => jbEdit(f) }, h('b', {}, `${f.icon || '🧰'} ${f.name}`), h('small', {}, sub)),
-        h('button', { class: 'icon-btn', html: I.more, 'aria-label': 'Flow options', onclick: (e) => openMenu(e.currentTarget, [
-          { label: 'Edit…', run: () => jbEdit(f) },
-          f.version && !f.archived ? { label: 'Start a job on it…', run: () => jbNewJob(f.id) } : null,
-          { label: 'Make a copy', run: async () => { const y = await api('POST', `/job-flows/${f.id}/copy`).catch((er) => toast(er.message)); if (y) { JB.flows.push(y); jbEdit(y); } } },
-          jbLists().length > 1 ? { label: 'Copy onto another board…', run: () => jbCopyTo(f) } : null,
-          { label: f.archived ? 'Bring it back' : 'Archive (no new jobs; running ones go on)', run: () => api('POST', `/job-flows/${f.id}/archive`, { archived: !f.archived }).then((y) => { Object.assign(f, y); renderTool(true); }).catch((er) => toast(er.message)) },
-        ].filter(Boolean)) }));
-    });
-    return [
-      h('p', { class: 'day-hint' }, 'A job flow is the steps one kind of job goes through, in order: add the client, book it, do the work, get paid. A job started on a flow shows the step it’s at with a button to do it, and ticks each step off by itself when it’s done.'),
-      h('div', { class: 'jb-bar' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-flow', onclick: () => jbNewFlow() }, '+ New flow'), h('button', { class: 'btn', 'data-act': 'flow-template', onclick: () => jbTemplateFlow() }, 'From a board template')),
-      h('div', { class: 'jb-rows' }, rows.length ? rows : [h('p', { class: 'day-hint' }, 'No flows yet.')]),
-    ];
+      const [label, c] = status(f);
+      const steps = (f.draft || f.version?.body)?.steps?.length || 0;
+      const n = running(f);
+      const who = (f.version?.body || f.draft)?.whoCreates === 'everyone' ? 'Everyone' : 'Owners & admins';
+      return h('tr', { class: 'jb-row jb-tr jf-tr' + (f.archived ? ' off' : ''), 'data-flow': f.id },
+        h('td', { class: 'jb-td-job' }, h('button', { type: 'button', class: 'jb-main', onclick: () => jbEdit(f) }, h('span', { class: 'jb-ic', 'aria-hidden': 'true' }, f.icon || '🧰'), h('b', {}, f.name))),
+        h('td', { 'data-col': 'status' }, h('span', { class: 'jb-phase', style: `--orb:${c}` }, label)),
+        h('td', { 'data-col': 'board' }, t ? `${p.name} · ${t.name}` : h('span', { class: 'muted' }, '—')),
+        h('td', { 'data-col': 'steps', class: 'num' }, String(steps)),
+        h('td', { 'data-col': 'jobs', class: 'num' }, n ? String(n) : h('span', { class: 'muted' }, '0')),
+        h('td', { 'data-col': 'who' }, who),
+        h('td', { class: 'jb-links' }, menu(f)));
+    };
+    const on = JB.flows.filter((f) => !f.archived), off = JB.flows.filter((f) => f.archived);
+    const table = JB.flows.length ? h('div', { class: 'jb-table-wrap' }, h('table', { class: 'jb-table jf-table' },
+      h('thead', {}, h('tr', {}, ...['Flow', 'Status', 'Board', 'Steps', 'Jobs running', 'Who starts jobs'].map((x, i) => h('th', { scope: 'col', class: i === 3 || i === 4 ? 'num' : null }, h('span', { class: 'jf-th' }, x))), h('th', { scope: 'col', 'aria-label': 'Options' }))),
+      h('tbody', {}, ...on.map(tr), ...(off.length ? [h('tr', { class: 'jb-grp' }, h('td', { colspan: 7 }, h('b', {}, 'Archived'), h('small', { class: 'muted' }, ` ${off.length}`))), ...off.map(tr)] : []))))
+      : h('div', { class: 'jf-empty kl-tile' }, h('span', { class: 'kl-orb', 'aria-hidden': 'true' }, trades[0]?.icon || '🧰'), h('div', {}, h('b', {}, 'No flows yet'), h('p', { class: 'muted' }, 'Start from a template for your trade on the right, or build one from scratch.')));
+
+    // The column: + New flow, your trade's templates, saved drafts.
+    const fam = trades[0] && (JB.tplList || []).find((f) => (f.trades || []).some((x) => x.key === trades[0].key));
+    const tpls = [...trades, ...(fam?.trades || []).filter((x) => !trades.some((y) => y.key === x.key))].slice(0, 6);
+    const drafts = JB.flows.filter((f) => !f.archived && (!f.version || jbChanged(f)));
+    const side = h('aside', { class: 'jb-side jf-side', 'aria-label': 'New flows and templates' },
+      h('button', { class: 'btn primary-btn jf-new', 'data-act': 'new-flow', onclick: () => jbTemplateFlow() }, '+ New flow'),
+      h('section', { class: 'jf-sec' }, h('h3', { class: 'jb-h' }, trades.length ? 'Templates for your trade' : 'Templates'),
+        tpls.length ? h('div', { class: 'jf-tpls' }, tpls.map((x) => h('button', { type: 'button', class: 'jf-tpl', 'data-tpl': x.key, onclick: () => jbOpenTpl(x.key) }, h('span', { class: 'jf-tpl-i', 'aria-hidden': 'true' }, x.icon || '🛠️'), h('span', { class: 'jf-tpl-t' }, h('b', {}, x.name), x.stages?.length ? h('small', {}, x.stages.slice(0, 3).join(' → ') + (x.stages.length > 3 ? ' …' : '')) : null))))
+          : h('p', { class: 'day-hint' }, JB.tplList ? 'Every trade’s templates are under + New flow.' : 'Loading…'),
+        h('button', { type: 'button', class: 'btn small jf-all', onclick: () => jbTemplateFlow() }, 'Every template →')),
+      h('section', { class: 'jf-sec jf-saved' }, h('h3', { class: 'jb-h' }, 'Saved drafts'),
+        drafts.length ? drafts.map((f) => h('button', { type: 'button', class: 'jf-draft', 'data-flow': f.id, onclick: () => jbEdit(f) }, h('span', { 'aria-hidden': 'true' }, f.icon || '🧰'), h('span', { class: 'jf-tpl-t' }, h('b', {}, f.name), h('small', {}, f.version ? 'Changes to publish' : 'Not published yet'))))
+          : h('p', { class: 'day-hint' }, 'A flow you’re building saves as you go. Unpublished ones wait here until you publish them.')));
+
+    const banner = h('div', { class: 'jf-trade' },
+      h('span', { class: 'jf-trade-ic kl-orb', 'aria-hidden': 'true', style: `--orb:${ORB_C.blue}` }, trades[0]?.icon || '🧰'),
+      h('div', { class: 'jf-trade-t' }, h('small', {}, 'Your trade'), h('b', {}, trades.length ? trades.map((x) => x.name).join(' · ') : kind || 'Not set yet')),
+      h('p', { class: 'jf-trade-about' }, 'A job flow is the steps one kind of job goes through: add the client, book it, do the work, get paid. Jobs on a flow show the step they’re at and tick steps off as they happen.'));
+    return [banner, h('div', { class: 'jb-split jf-split' }, h('div', { class: 'jb-split-main' }, table), side)];
   }
   // A flow onto another board's job list (FLOW-TEMPLATES.md): its steps keep the phases that board has.
   function jbCopyTo(f) {
