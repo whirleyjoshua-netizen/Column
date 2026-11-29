@@ -18,7 +18,7 @@ import { createZip, streamZip, zipSize } from './zip.js';
 import { providers as calProviders, ics as ICS } from './calendar.js';
 import { llms, llmError, complete } from './llm.js';
 import { fileText, officeKind } from './extract.js';
-import { PdfError, stampPdf, addCertificate, pageCount, writeDoc, writeForm } from './pdf.js';
+import { PdfError, loadPdf, stampPdf, arrangePages, addCertificate, pageCount, writeDoc, writeForm } from './pdf.js';
 import { docTemplatesModule } from './doctemplates.js';
 import { routesOn, dayRoute, driveDistance, geocodeOnce } from './routes.js';
 import { projectsModule } from './projects.js';
@@ -7112,7 +7112,15 @@ function cleanMarks(list, kinds) {
   return list.map((m) => {
     if (!kinds.includes(m?.type)) throw badRequest('Unknown kind of mark.');
     const x = { id: cleanText(m.id, 20) || rid(6), type: m.type, page: Math.round(num(m.page, 0, 9999)), x: num(m.x, -20000, 20000), y: num(m.y, -20000, 20000), w: num(m.w, 2, 3000), h: num(m.h, 2, 3000) };
-    if (m.type === 'text') Object.assign(x, { text: cleanText(m.text, 500), size: num(m.size ?? 11, 4, 72) });
+    if (m.type === 'text') Object.assign(x, { text: cleanText(m.text, 500), size: num(m.size ?? 11, 4, 72), ...(m.bold === true ? { bold: true } : {}) });
+    // The editor's own marks (step 5 of the owner's quote & invoice builder, 2026-11-29): a colour and a line width.
+    if (/^#[0-9a-f]{6}$/i.test(m.color || '') && ['text', 'box', 'hl', 'line'].includes(m.type)) x.color = m.color.toLowerCase();
+    if (['box', 'line'].includes(m.type) && m.width != null) x.width = num(m.width, 0.5, 12);
+    if (m.type === 'img') {
+      const d = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String(m.src || ''));
+      if (!d || d[2].length > 2_800_000) throw badRequest('A picture on a PDF is a PNG or JPEG under 2 MB.');
+      x.src = m.src;
+    }
     if (m.label) x.label = cleanText(m.label, 60);
     return x;
   });
@@ -7132,7 +7140,7 @@ async function pdfWork(fn) {
   }
 }
 // "Lease.pdf" → "Lease (signed).pdf"
-const copyName = (name, what) => `${name.replace(/\.pdf$/i, '').replace(/ \((signed|filled)\)$/, '')} (${what}).pdf`;
+const copyName = (name, what) => `${name.replace(/\.pdf$/i, '').replace(/ \((signed|filled|edited)\)$/, '')} (${what}).pdf`;
 // A document from the editor, checked over before it becomes a PDF: text blocks, lists, tables (text only),
 // PNG or JPEG pictures and page breaks. Anything else is dropped.
 const PDF_TYPES = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li'];
@@ -10403,10 +10411,32 @@ async function api(req, res, url) {
     const it = db.items[b];
     if (!it || it.wsId !== ws.id || it.status !== 'ready' || !canSee(auth, 'item', it)) return send(res, 404, { error: 'Not found' });
     if (!isPdf(it)) return send(res, 400, { error: 'Only PDFs can be filled in and signed here.' });
-    const body = await readJson(req, 2_000_000);
-    const marks = cleanMarks(body.marks, ['text', 'check', 'sig', 'ini']);
+    const body = await readJson(req, 16_000_000);
+    const marks = cleanMarks(body.marks, ['text', 'check', 'sig', 'ini', 'white', 'box', 'hl', 'line', 'img']);
+    if (marks.filter((x) => x.type === 'img').reduce((n, x) => n + x.src.length, 0) > 12_000_000) return send(res, 400, { error: 'Keep the pictures on it under 8 MB in all.' });
     const form = cleanForm(body.form);
-    if (!marks.length && !Object.keys(form).length) return send(res, 400, { error: 'Nothing to save yet.' });
+    // Its pages: kept, turned, taken out, put in another order, or added from another PDF the person can see.
+    let pages = null;
+    const others = [];
+    if (body.pages != null) {
+      if (!Array.isArray(body.pages) || !body.pages.length || body.pages.length > 500) return send(res, 400, { error: 'A PDF keeps at least one page.' });
+      const fromIds = [];
+      pages = [];
+      for (const p of body.pages) {
+        const rot = [0, 90, 180, 270].includes(Number(p?.rot)) ? Number(p.rot) : 0;
+        const n = Number(p?.n);
+        if (!Number.isInteger(n) || n < 0 || n > 9999) return send(res, 400, { error: 'That page isn’t there.' });
+        if (p.from != null) {
+          const src = db.items[p.from];
+          if (!src || src.wsId !== ws.id || src.status !== 'ready' || !canSee(auth, 'item', src) || !isPdf(src)) return send(res, 404, { error: 'The PDF to add pages from isn’t one you can open.' });
+          if (!fromIds.includes(src.id)) fromIds.push(src.id);
+          pages.push({ from: fromIds.indexOf(src.id), n, rot });
+        } else pages.push({ n, rot });
+      }
+      for (const id of fromIds.slice(0, 10)) others.push(await pdfWork(async () => loadPdf(await fsp.readFile(path.join(FILES_DIR, id)))).catch(() => null));
+      if (fromIds.length > 10) return send(res, 400, { error: 'Add pages from up to 10 other PDFs at a time.' });
+    }
+    if (!marks.length && !Object.keys(form).length && !pages) return send(res, 400, { error: 'Nothing to save yet.' });
     const mine = db.signatures[sigKey(ws.id, auth.memberId)] || {};
     const images = { sig: pngData(mine.sig), ini: pngData(mine.ini) };
     for (const x of marks) {
@@ -10415,8 +10445,18 @@ async function api(req, res, url) {
       Object.assign(x, { image: x.type, type: 'image' });
     }
     const signed = marks.some((x) => x.type === 'image');
-    const bytes = await pdfWork(async () => (await stampPdf(await fsp.readFile(path.join(FILES_DIR, it.id)), { marks, form, images, flatten: signed })).save());
-    const item = await addPdf(auth, bytes, copyName(it.name, signed ? 'signed' : 'filled'), it);
+    const edited = !!pages || marks.some((x) => ['white', 'box', 'hl', 'line', 'img'].includes(x.type));
+    let bytes;
+    try {
+      bytes = await pdfWork(async () => {
+        const doc = await stampPdf(await fsp.readFile(path.join(FILES_DIR, it.id)), { marks, form, images, flatten: signed || !!pages });
+        if (!pages) return doc.save();
+        const count = doc.getPageCount();
+        if (pages.some((p) => p.from == null && p.n >= count) || pages.some((p) => p.from != null && (!others[p.from] || p.n >= others[p.from].getPageCount()))) throw new PdfError('That page isn’t there.');
+        return (await arrangePages(doc, pages, others)).save();
+      });
+    } catch (e) { if (e instanceof PdfError) return send(res, 400, { error: e.message }); throw e; }
+    const item = await addPdf(auth, bytes, copyName(it.name, signed ? 'signed' : edited ? 'edited' : 'filled'), it);
     return send(res, 200, publicItem(item));
   }
 
