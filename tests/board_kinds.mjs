@@ -68,6 +68,15 @@ try {
   await jo('DELETE', '/projects/' + office.id);
   r = await jo('POST', '/projects/defaults', {});
   ok((r.body.projects || []).length === 1 && r.body.projects[0].kind === 'task', 'with no task board left, they bring back an empty one');
+  // Step 2: a job board's flow, the one new jobs on it start on (project.flowId).
+  const fl = (await jo('POST', '/job-flows', { name: 'Install', list: { projectId: job.id, typeId: job.types[0].id }, steps: [{ kind: 'client', name: 'Client' }, { kind: 'details', name: 'Details' }] })).body;
+  await jo('POST', `/job-flows/${fl.id}/publish`);
+  r = await jo('PATCH', '/projects/' + job.id, { flowId: fl.id });
+  ok(r.status === 200 && r.body.flowId === fl.id, 'an owner sets the flow new jobs on the Job board start on: ' + JSON.stringify(r.body).slice(0, 100));
+  ok((await jo('PATCH', '/projects/' + job.id, { flowId: 'nope' })).status === 400, 'not a flow: refused');
+  ok((await sam('PATCH', '/projects/' + job.id, { flowId: null })).status === 403, 'a member can’t change it');
+  r = await jo('PATCH', '/projects/' + job.id, { flowId: null });
+  ok(r.status === 200 && !r.body.flowId, 'and back to none');
 } catch (e) { ok(false, 'threw ' + (e.stack || e)); }
 finally { srv.kill(); }
 if (fails) console.log(srv.log.slice(-1500));

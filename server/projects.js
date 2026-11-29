@@ -1890,6 +1890,14 @@ export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile =
       if (m === 'PATCH' && !c) {
         const body = await readJson(req, 50_000);
         if (isProfile(p) && (body.private || body.archived)) return send(res, 400, { error: 'The workspace profile is the whole team’s: it can’t be made private or archived.' });
+        // A job board's flow (Boards step 2, 2026-11-29): the one new jobs added on it start on. Owners and admins.
+        if (body.flowId !== undefined) {
+          const mb = ws.members.find((x) => x.id === auth.memberId);
+          if (!mb || !['owner', 'admin'].includes(mb.role)) return send(res, 403, { error: 'Only owners and admins pick a board’s flow.' });
+          if (body.flowId === null || body.flowId === '') delete p.flowId;
+          else if (typeof body.flowId === 'string' && db.jobFlows?.[body.flowId]?.wsId === ws.id) p.flowId = body.flowId;
+          else return send(res, 400, { error: 'That isn’t one of the team’s job flows.' });
+        }
         if (body.name !== undefined) p.name = cleanText(body.name, 80) || p.name;
         if (body.icon !== undefined) p.icon = cleanText(body.icon, 8) || p.icon;
         if (body.private !== undefined || body.memberIds !== undefined) {
