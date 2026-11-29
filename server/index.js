@@ -596,13 +596,15 @@ const toolsOf = (ws) => Object.fromEntries(TOOL_KEYS.map((k) => [k, ws.settings?
 // member and keeps its data off their devices (memberMay, MEMBER_ROUTES, the /state filter); owners and admins keep
 // everything. A tool off for the whole team (toolsOf) stays off for everyone.
 const MEMBER_DEFAULTS = { contacts: false, projects: true, camps: true, docs: true, chat: true, column: true, templates: true, inventory: true, bills: true, meetings: true, map: true, vault: true, whiteboard: true, teamSchedule: false, teamKpis: false, agentBuild: true };
-const MEMBER_LABEL = { prices: 'Prices and job money', allJobs: 'Every job', contacts: 'Contacts', projects: 'Boards', camps: 'Campaigns', docs: 'Folders & Docs', chat: 'Chat', column: 'Stacks', templates: 'Templates', inventory: 'Inventory', bills: 'Finance', meetings: 'Meeting notes', map: 'Map', vault: 'Vault', whiteboard: 'Whiteboard', teamSchedule: 'The team’s schedule', teamKpis: 'The team’s numbers (Analytics)', agentBuild: 'Building your own agents' };
+const MEMBER_LABEL = { prices: 'Prices and job money', allJobs: 'Every job', quotes: 'Quotes', invoices: 'Invoices', budgets: 'Budgets', contacts: 'Contacts', projects: 'Boards', camps: 'Campaigns', docs: 'Folders & Docs', chat: 'Chat', column: 'Stacks', templates: 'Templates', inventory: 'Inventory', bills: 'Finance', meetings: 'Meeting notes', map: 'Map', vault: 'Vault', whiteboard: 'Whiteboard', teamSchedule: 'The team’s schedule', teamKpis: 'The team’s numbers (Analytics)', agentBuild: 'Building your own agents' };
 const MEMBER_ROUTES = { contacts: ['contacts', 'contact-groups'], projects: ['projects', 'project-templates', 'records', 'jobs', 'job-flows', 'job-items'], camps: ['board', 'playbooks'], docs: ['docs', 'folders', 'dirs', 'doc-templates'], column: ['stacks'], templates: ['msg-templates'], inventory: ['inventory'], bills: ['money', 'bills', 'budgets', 'finance'], meetings: ['meetings'], map: ['trips', 'pins', 'zones', 'mileage', 'map'], vault: ['vault'], whiteboard: ['boards'], teamSchedule: ['workload', 'forecast', 'hours'] };
 const memberAccessOf = (ws) => Object.fromEntries(Object.keys(MEMBER_DEFAULTS).map((k) => [k, typeof ws.settings?.memberAccess?.[k] === 'boolean' ? ws.settings.memberAccess[k] : MEMBER_DEFAULTS[k]]));
 // By role (the team audit, 2026-11-28, step 2): a role turns any switch on or off for the people who have it, and two
 // only a role gives: prices (job prices and money, sending quotes) and allJobs (see and change every job). One of
 // someone's roles turning a switch on wins; else one turning it off; else the team's setting. Owners and admins: all.
-const ROLE_ONLY = { prices: false, allJobs: false };
+// Quotes, Invoices and Budgets (the owner, 2026-11-29): their own Workspace tabs, which a role gives ("some workflow
+// might only need invoice no quote, some might need budget only").
+const ROLE_ONLY = { prices: false, allJobs: false, quotes: false, invoices: false, budgets: false };
 const ROLE_KEYS = [...Object.keys(MEMBER_DEFAULTS), ...Object.keys(ROLE_ONLY)];
 function memberAccessFor(ws, memberId) {
   const base = { ...memberAccessOf(ws), ...ROLE_ONLY };
@@ -3142,7 +3144,7 @@ function broadcast(wsId, msg) {
   const task = msg.task?.id && db.tasks[msg.task.id];
   const isMsg = msg.item && db.items[msg.item.id]?.type === 'message';
   const jobSteps = !!db.campaigns[campaignId]?.jobId; // a job's Checklist lives on its job card (the record), not in anyone's app state
-  const sees = (mid) => !jobSteps && !(isMsg && chatOffFor(db.workspaces[wsId], mid)) && seesCampaign(campaignId, mid) && seesFeed(feed, mid, db.workspaces[wsId]) && (!boundSt || seesStack(boundSt, mid, db.workspaces[wsId])) && seesItemDir(inDir, mid) && seesTemplate(msg.template, mid) && seesEntry(msg.entry, mid) && (!msg.forMember || msg.forMember === mid) && (!msg.forAdmins || isAdminId(wsId, mid)) && (!msg.forAccess || mayDo(wsId, mid, msg.forAccess)) && (!msg.bill || seesBill(wsId, msg.bill, mid)) && (!inDir || seesOwn('item', inDir, mid)) && (!task || seesOwn('task', task, mid)) && PJ.seesMsg(msg, mid) && (!msg.boardId || !WB || WB.seesMsg(msg, mid));
+  const sees = (mid) => !jobSteps && !(isMsg && chatOffFor(db.workspaces[wsId], mid)) && seesCampaign(campaignId, mid) && seesFeed(feed, mid, db.workspaces[wsId]) && (!boundSt || seesStack(boundSt, mid, db.workspaces[wsId])) && seesItemDir(inDir, mid) && seesTemplate(msg.template, mid) && seesEntry(msg.entry, mid) && (!msg.forMember || msg.forMember === mid) && (!msg.forAdmins || isAdminId(wsId, mid)) && (!msg.forAccess || mayDo(wsId, mid, msg.forAccess)) && (!msg.bill || (msg.type?.startsWith('budget') ? seesBudget : seesBill)(wsId, msg.bill, mid)) && (!inDir || seesOwn('item', inDir, mid)) && (!task || seesOwn('task', task, mid)) && PJ.seesMsg(msg, mid) && (!msg.boardId || !WB || WB.seesMsg(msg, mid));
   const live = (s) => s.readyState === 1 && (!s.meta.token || db.tokens[s.meta.token]) && db.workspaces[wsId]?.members.some((x) => x.id === s.meta.memberId);
   for (const s of set) if (!live(s) && s.readyState === 1) s.close(4001, 'Signed out');
   for (const s of set) if (live(s) && sees(s.meta.memberId)) s.send(pricedData && PJ.seesPrices(wsId, s.meta.memberId) ? pricedData : data);
@@ -6410,6 +6412,8 @@ const BILL_HISTORY = 60;
 // The business's money is for its owners and admins (Finance step 2, 2026-11-20: the same rule as invoices and
 // what jobs cost). Personal money is only ever its owner's.
 const seesBill = (wsId, b, memberId) => b.memberId === memberId || (b.scope === 'business' && isAdminId(wsId, memberId));
+// A business budget: owners and admins, and whoever a role gives Budgets.
+const seesBudget = (wsId, b, memberId) => seesBill(wsId, b, memberId) || (b.scope === 'business' && mayDo(wsId, memberId, 'budgets'));
 const publicBill = ({ wsId, ...b }) => b;
 const validDay = (v) => (isDay(v) ? v : null);
 // The next due date after `due`, keeping the original day of the month (the 31st stays the 31st, or the month's last day).
@@ -9489,7 +9493,7 @@ async function api(req, res, url) {
       templates: Object.values(db.templates).filter((t) => t.wsId === ws.id && seesTemplate(t, auth.memberId)).map(publicTemplate),
       bills: may('bills') ? Object.values(db.bills).filter((x) => x.wsId === ws.id && seesBill(ws.id, x, auth.memberId)).map(publicBill) : [],
       money: may('bills') ? Object.values(db.money).filter((x) => x.wsId === ws.id && seesBill(ws.id, x, auth.memberId)).map(publicMoney) : [],
-      budgets: may('bills') ? Object.values(db.budgets).filter((x) => x.wsId === ws.id && seesBill(ws.id, x, auth.memberId)).map(publicBudget) : [],
+      budgets: may('bills') || mayDo(ws.id, auth.memberId, 'budgets') ? Object.values(db.budgets).filter((x) => x.wsId === ws.id && seesBudget(ws.id, x, auth.memberId)).map(publicBudget) : [],
       projects: may('projects') ? PJ.stateFor(ws, auth) : [],
       version: clientVersion(),
     });
@@ -10147,7 +10151,7 @@ async function api(req, res, url) {
   // Finance → Quotes (step 2): every quote the team has sent from a job or a Bids & Quotes list, with where it
   // stands. For owners and admins, like invoices; only the boards they can see.
   if (a === 'quotes' && m === 'GET' && !b) {
-    if (!isAdmin(auth)) return send(res, 403, { error: 'Only team owners and admins see the team’s quotes.' });
+    if (!isAdmin(auth) && !mayDo(ws.id, auth.memberId, 'quotes')) return send(res, 403, { error: 'Your role doesn’t give you Quotes. Ask an owner or admin.' });
     const out = [];
     for (const rec of Object.values(db.records)) {
       if (rec.wsId !== ws.id || (!rec.share && !rec.answer)) continue;
@@ -10267,7 +10271,7 @@ async function api(req, res, url) {
   // A monthly budget for one spending category. A limit of 0 removes it.
   if (a === 'budgets' && m === 'PUT') {
     const body = await readJson(req, 20_000);
-    const want = { wsId: ws.id, memberId: auth.memberId, scope: body.scope === 'business' && isAdmin(auth) ? 'business' : 'personal', category: cleanText(body.category, 40) };
+    const want = { wsId: ws.id, memberId: auth.memberId, scope: body.scope === 'business' && (isAdmin(auth) || mayDo(ws.id, auth.memberId, 'budgets')) ? 'business' : 'personal', category: cleanText(body.category, 40) };
     if (!want.category) return send(res, 400, { error: 'Pick a category.' });
     const old = Object.values(db.budgets).find((x) => sameBudget(x, want));
     const limit = Math.round(Number(String(body.limit ?? '').replace(/[$,\s]/g, '')) * 100) || 0;
@@ -13657,7 +13661,7 @@ const JF = jobFlowsModule({ jobChat: { ensure: (ws, rec) => jobChatEnsure(ws, re
   geocode: (addr) => (routesOn() ? geocodeOnce(addr, 5000) : Promise.resolve(undefined)), mapsOn: () => routesOn(),
   presetsOf: (wsId) => presetsOf(wsId), templateFor: (ws, auth, id) => { const t = db.templates[id]; return t && t.wsId === ws.id && seesTemplate(t, auth.memberId) ? t : null; },
   campaignFromSnapshot: (...a) => campaignFromSnapshot(...a), stockMove: (...a) => STOCK.move(...a) });
-const INV = invoicesModule({ clockMinutes: (recId) => TC.jobMinutes(recId), docsOf, bizHtml, onInvoice: (inv) => { JF.invoiceNews(inv); stepsSoon(inv.wsId); }, flowDueDays: (rec) => JF.dueDaysFor(rec), bindInvoice: (rec, inv, stepId) => JF.bindInvoice(rec, inv, stepId), proofUrl: (ws) => pagesProof(ws), stockCost: (recId) => STOCK.stockCost(recId), jobMoney: (recId) => jobMoney(recId), notifyAdmins: (...a) => notifyAdmins(...a), jobBack: (rec) => jobBack(rec), onPaymentGone: (...a) => QB.paymentGone(...a), db, save, broadcast, rid, hold, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall: stripe.callWith, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, publicUrl: PUBLIC_URL, emit: (...a) => { PJ.emit(...a); QB.soon(a[0]); try { eventFromHook(a[0], a[1], a[2], a[3]); } catch (e) { alarm('An automation event failed to build', e); } },
+const INV = invoicesModule({ mayInvoice: (ws, auth) => isAdmin(auth) || mayDo(ws.id, auth.memberId, 'invoices'), clockMinutes: (recId) => TC.jobMinutes(recId), docsOf, bizHtml, onInvoice: (inv) => { JF.invoiceNews(inv); stepsSoon(inv.wsId); }, flowDueDays: (rec) => JF.dueDaysFor(rec), bindInvoice: (rec, inv, stepId) => JF.bindInvoice(rec, inv, stepId), proofUrl: (ws) => pagesProof(ws), stockCost: (recId) => STOCK.stockCost(recId), jobMoney: (recId) => jobMoney(recId), notifyAdmins: (...a) => notifyAdmins(...a), jobBack: (rec) => jobBack(rec), onPaymentGone: (...a) => QB.paymentGone(...a), db, save, broadcast, rid, hold, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall: stripe.callWith, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, publicUrl: PUBLIC_URL, emit: (...a) => { PJ.emit(...a); QB.soon(a[0]); try { eventFromHook(a[0], a[1], a[2], a[3]); } catch (e) { alarm('An automation event failed to build', e); } },
   // A payment is money in on the business's Finance, under the team's owner.
   addMoney: (ws, { amount, day, note, invoiceId = null }) => {
     const owner = ws.members.find((m) => m.role === 'owner') || ws.members[0];

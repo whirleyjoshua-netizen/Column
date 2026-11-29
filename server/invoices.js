@@ -15,7 +15,7 @@ const METHODS = ['cash', 'check', 'card', 'bank', 'other'];
 const DUE_DAYS = 14;
 const CHECK_MS = Number(process.env.INVOICE_CHECK_MS) || 5 * 60_000;
 
-export function invoicesModule({ clockMinutes = () => null, docsOf = null, bizHtml = () => '', onInvoice = () => {}, bindInvoice = () => {}, flowDueDays = () => null, proofUrl = () => null, stockCost = () => 0, jobMoney = () => ({ expenses: 0, income: 0, committed: 0, entries: [] }), jobBack = () => {}, onPaymentGone = () => {}, notifyAdmins = null, db, save, broadcast, rid, hold = null, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, addMoney, dropMoneyId, publicUrl, emit = () => {} }) {
+export function invoicesModule({ mayInvoice = null, clockMinutes = () => null, docsOf = null, bizHtml = () => '', onInvoice = () => {}, bindInvoice = () => {}, flowDueDays = () => null, proofUrl = () => null, stockCost = () => 0, jobMoney = () => ({ expenses: 0, income: 0, committed: 0, entries: [] }), jobBack = () => {}, onPaymentGone = () => {}, notifyAdmins = null, db, save, broadcast, rid, hold = null, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, addMoney, dropMoneyId, publicUrl, emit = () => {} }) {
   db.invoices ||= {};
   db.payKeys ||= {};
   const money = (c) => ((c || 0) / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -311,7 +311,10 @@ export function invoicesModule({ clockMinutes = () => null, docsOf = null, bizHt
     const m = req.method;
     const isOurs = (a === 'records' && (c === 'invoices' || c === 'costing')) || a === 'invoices' || (a === 'payments' && b === 'stripe');
     if (!isOurs) return null;
-    if (!isAdmin(auth)) return send(res, 403, { error: 'Only team owners and admins see invoices and what jobs cost.' });
+    // Invoices are owners' and admins', and whoever a role gives Invoices (the owner, 2026-11-29); what jobs cost and the
+    // payment account stay owners' and admins'.
+    const admin = isAdmin(auth);
+    if (!admin && !(mayInvoice?.(ws, auth) && (a === 'invoices' || (a === 'records' && c === 'invoices')))) return send(res, 403, { error: a === 'invoices' || c === 'invoices' ? 'Your role doesn’t give you Invoices. Ask an owner or admin.' : 'Only team owners and admins see what jobs cost.' });
 
     if (a === 'payments') {
       if (m === 'GET') return send(res, 200, payInfo(ws.id));
@@ -345,6 +348,23 @@ export function invoicesModule({ clockMinutes = () => null, docsOf = null, bizHt
       return send(res, 405, { error: 'Method not allowed' });
     }
 
+    // A new invoice for a customer, with no job (the owner: "a way to make new invoice … straight from the page").
+    if (!b && m === 'POST') {
+      const body = await readJson(req, 100_000);
+      const c = body.contactId && db.contacts?.[String(body.contactId)];
+      if (!c || c.wsId !== ws.id) return send(res, 404, { error: 'Pick one of your contacts to invoice.' });
+      ws.invoiceNext ||= 1001;
+      const today = teamDay(ws.id);
+      const inv = { id: rid(), wsId: ws.id, recordId: null, projectId: null, number: `INV-${ws.invoiceNext++}`, title: cleanText(body.title, 200) || c.name || 'Invoice', status: 'draft',
+        lines: cleanLines(body.lines || { rows: [] }), due: addDays(today, Number.isInteger(body.dueDays) ? Math.max(0, Math.min(365, body.dueDays)) : DUE_DAYS),
+        to: { contactId: c.id, name: c.name || c.company || '', email: c.email || '', phone: c.phone || '', address: [c.address, c.city].filter(Boolean).join(', ') },
+        token: null, by: auth.member, createdAt: Date.now(), sentAt: null, viewedAt: null, paidAt: null, payments: [], sessions: [] };
+      db.invoices[inv.id] = inv;
+      save();
+      news(inv);
+      emit(ws.id, 'invoice.created', apiInvoice(inv), auth.member);
+      return send(res, 200, publicInvoice(inv));
+    }
     // /invoices: every invoice the team has, newest first.
     if (!b) return m === 'GET' ? send(res, 200, Object.values(db.invoices).filter((x) => x.wsId === ws.id).sort((x, y) => y.createdAt - x.createdAt).map(publicInvoice)) : send(res, 405, { error: 'Method not allowed' });
     const inv = db.invoices[b];

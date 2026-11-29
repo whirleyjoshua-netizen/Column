@@ -602,7 +602,7 @@
       teamSoon();
       renderDay();
     } else if (msg.type === 'invoice') {
-      if (FIN.invoices) { FIN.invoices = null; if (FIN.tab === 'invoices') renderTool(); }
+      if (FIN.invoices) { FIN.invoices = null; if (FIN.tab === 'invoices' || toolOpen === 'invoices') renderTool(); }
       lkForget('invoice', msg.invoice?.id || msg.id);
       invoiceNews(msg.invoice);
     } else if (msg.type === 'invoice:remove') {
@@ -3622,7 +3622,8 @@
   // tools"): the sidebar's Chat is the page, Tools → Chat the split.
   const MAIN_TABS = ['chat', 'agents', 'work', 'apps'];
   // Tasks (the owner, 2026-11-15): what was Day is Workspace's first tab, and Workspace always opens on it.
-  const WORK_TABS = ['day', 'contacts', 'jobs', 'projects', 'camps', 'docs', 'automations', 'tools'];
+  // Quotes, Invoices and Budgets are tabs of their own (the owner, 2026-11-29), each for whoever a role gives it.
+  const WORK_TABS = ['day', 'contacts', 'jobs', 'projects', 'quotes', 'invoices', 'budgets', 'camps', 'docs', 'automations', 'tools'];
   // What Workspace → Tools lists. Stacks is a view (S.tab 'column'); the rest open in #tool. While one is open, Tools stays lit.
   const TOOL_PAGE = ['chat', 'column', 'whiteboard', 'templates', 'inventory', 'bills', 'analytics', 'email', 'meetings', 'map', 'vault'];
   const BAR_ITEMS = {
@@ -3640,6 +3641,10 @@
     projects: { label: 'Boards', ok: () => toolOn('projects') && memberMay('projects'), open: () => showProjects() },
     // Jobs (the owner, 2026-11-24): every job and the job flows they run on, a tab of its own beside Boards.
     jobs: { label: 'Jobs', ok: () => toolOn('projects') && memberMay('projects'), open: () => { if (JB.jobs) jbLoad(true); openTool('jobs'); } }, // shown at once, refreshed behind
+    // The money pages (the owner, 2026-11-29): "admin should be able to decide per role what financial tool … a member sees".
+    quotes: { label: 'Quotes', ok: () => toolOn('projects') && canFin('quotes') },
+    invoices: { label: 'Invoices', ok: () => canFin('invoices') },
+    budgets: { label: 'Budgets', ok: () => toolOn('bills') && canFin('budgets') },
     // Automations (the owner, 2026-11-14): something you build and watch, so it's in Workspace, not Settings. Owners and admins.
     automations: { label: 'Automations', ok: () => amAdmin() },
     // Tools (the owner, 2026-11-16): at the far right of the strip; it opens the split on the right, beside the page.
@@ -5506,6 +5511,9 @@
 
   // What a role can turn on or off for its members (server: ROLE_KEYS). Prices and Every job only a role gives.
   const ROLE_ACCESS = [
+    ['quotes', 'Quotes', 'The team’s quotes: make, send and follow them (with the prices they need)'],
+    ['invoices', 'Invoices', 'The team’s invoices: make, send and take payments (with the prices they need)'],
+    ['budgets', 'Budgets', 'The business’s budgets: see and set them'],
     ['prices', 'Prices and job money', 'Price list prices and price lines on jobs and quotes, and sending quotes'],
     ['allJobs', 'Every job', 'See and change all the team’s jobs, not only their own (for a dispatcher or office)'],
     ['contacts', 'Contacts', 'See, add and pick customers'],
@@ -15070,7 +15078,7 @@
   }
 
   // ---------- tools: small apps that open in a drawer, so the tabs stay as they are ----------
-  const TOOLS = { agents: { name: 'Your team', render: agentsTool }, hq: { name: 'Company HQ', render: hqTool }, sidekick: { name: 'Sidekick', render: sidekickTool }, docs: { name: 'Folders & Docs', render: docsTool }, bills: { name: 'Finance', render: financeTool }, contacts: { name: 'Contacts', render: contactsTool }, email: { name: 'Email', render: emailTool }, meetings: { name: 'Meeting notes', render: meetingsTool }, planner: { name: 'Planner', render: plannerTool }, folders: { name: 'Folders & Docs', render: foldersTool }, map: { name: 'Map', render: mapTool }, signs: { name: 'Signatures', render: signsTool }, cards: { name: 'Business card', render: cardTool }, templates: { name: 'Templates', render: () => templatesTool() }, inventory: { name: 'Inventory', render: () => inventoryTool() }, automations: { name: 'Automations', render: () => automationsTool() }, jobs: { name: 'Jobs', render: () => jobsTool() }, column: { name: 'Stacks', render: () => [stacksInSplit()] }, chat: { name: 'Chat', render: () => [chatInSplit()] }, tools: { name: 'Tools', render: toolsPage }, vault: { name: 'Vault', render: vaultTool }, news: { name: 'News', render: () => NEWS.render() } };
+  const TOOLS = { agents: { name: 'Your team', render: agentsTool }, hq: { name: 'Company HQ', render: hqTool }, sidekick: { name: 'Sidekick', render: sidekickTool }, docs: { name: 'Folders & Docs', render: docsTool }, bills: { name: 'Finance', render: financeTool }, contacts: { name: 'Contacts', render: contactsTool }, email: { name: 'Email', render: emailTool }, meetings: { name: 'Meeting notes', render: meetingsTool }, planner: { name: 'Planner', render: plannerTool }, folders: { name: 'Folders & Docs', render: foldersTool }, map: { name: 'Map', render: mapTool }, signs: { name: 'Signatures', render: signsTool }, cards: { name: 'Business card', render: cardTool }, templates: { name: 'Templates', render: () => templatesTool() }, inventory: { name: 'Inventory', render: () => inventoryTool() }, automations: { name: 'Automations', render: () => automationsTool() }, jobs: { name: 'Jobs', render: () => jobsTool() }, quotes: { name: 'Quotes', render: () => quotesPage() }, invoices: { name: 'Invoices', render: () => invoicesPage() }, budgets: { name: 'Budgets', render: () => budgetsPage() }, column: { name: 'Stacks', render: () => [stacksInSplit()] }, chat: { name: 'Chat', render: () => [chatInSplit()] }, tools: { name: 'Tools', render: toolsPage }, vault: { name: 'Vault', render: vaultTool }, news: { name: 'News', render: () => NEWS.render() } };
   let toolOpen = null;
   // The split (the owner, 2026-11-16): Tools, and every tool in it or in Settings → Business, opens in a panel on the
   // right of whatever page is showing, wherever it's opened from (a link, Home, Sidekick, Settings), with a button to
@@ -20043,7 +20051,8 @@
   const jbTabs = () => {
     const admin = amAdmin();
     return [['overview', 'Overview'], ['jobs', 'Jobs'],
-      ...(admin ? [['quotes', 'Quotes'], ['invoices', 'Invoices'], ['items', 'Items'], ['flows', 'Job Flows']] : [])];
+      // Quotes and Invoices are Workspace tabs of their own now (the owner, 2026-11-29), not Jobs' sub-tabs.
+      ...(admin ? [['items', 'Items'], ['flows', 'Job Flows']] : [])];
   };
   function jobsTool() {
     if (!JB.jobs || !JB.flows) { jbLoad(); return [h('p', { class: 'day-hint' }, 'Loading…')]; }
@@ -20053,7 +20062,7 @@
     const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
     const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
     // Quotes and Invoices are Finance's lists, here too (PHASE2.md §5); Items is the business's price list.
-    const body = tab === 'overview' ? jbOverview() : tab === 'flows' ? jbFlowsList() : tab === 'quotes' ? finQuotesTab() : tab === 'invoices' ? finInvoicesTab() : tab === 'items' ? jbItemsTab() : jbJobsList();
+    const body = tab === 'overview' ? jbOverview() : tab === 'flows' ? jbFlowsList() : tab === 'items' ? jbItemsTab() : jbJobsList();
     return [tabs, ...body].filter(Boolean);
   }
 
@@ -27131,6 +27140,69 @@
     ];
   }
   // ----- Finance step 2: the business's invoices and quotes in one place (owners and admins) -----
+  // ----- Quotes, Invoices and Budgets as pages of their own (the owner, 2026-11-29) -----
+  const canFin = (k) => amAdmin() || S.workspace?.myAccess?.[k] === true;
+  function quotesPage() {
+    return [h('div', { class: 'btns fin-new' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-quote', onclick: (e) => newQuote(e.currentTarget) }, '+ New quote')), ...finQuotesTab()];
+  }
+  function invoicesPage() {
+    return [h('div', { class: 'btns fin-new' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-invoice', onclick: () => newInvoiceSheet() }, '+ New invoice')), ...finInvoicesTab()];
+  }
+  // A new quote: who it's for and what kind of job; it's made as that job, open on its Quote tab to fill in and send.
+  function newQuote(anchor) {
+    // Jobs only (a trade's or a Jobs list), not a service plan or a customer's equipment, which have a customer too.
+    const lists = jobLists().filter(({ t }) => (t.trade || t.key === 'jobs') && t.fields.some((f) => f.type === 'items'));
+    if (!lists.length) return toast('Make a job board first (Workspace → Boards → a trade’s jobs): a quote is a job’s price lines.');
+    pickContact(async (c) => {
+      const start = async ({ p, t }) => {
+        const cf = t.fields.find((f) => f.type === 'contact');
+        const rec = await prCall('POST', `/projects/${p.id}/records`, { typeId: t.id, values: { [cf.id]: c.id } });
+        if (!rec) return;
+        prUpsertRecord(rec);
+        PR.tabOf[rec.id] = 'finance';
+        PR.finTab = 'quote';
+        store.set('pjFinTab', 'quote');
+        closeTool();
+        await openJob(p.id, rec.id);
+        toast('Add its price lines, then Send to customer.');
+      };
+      if (lists.length === 1) return start(lists[0]);
+      openMenu(anchor, [{ head: 'What kind of job?' }, ...lists.map((x) => ({ label: `${x.t.icon || ''} ${x.t.singular || x.t.name}`, run: () => start(x) }))]);
+    });
+  }
+  // A new invoice for a customer, with no job: its lines, saved as a draft to check and send.
+  function newInvoiceSheet() { pickContact((c) => newInvoiceFor(c)); }
+  function newInvoiceFor(who) {
+    const whoBtn = h('b', { class: 'ni-who' }, who.name || who.company || who.email || 'Customer');
+    const title = h('input', { class: 'ni-title', placeholder: 'Service call', maxlength: 200, 'aria-label': 'What it’s for' });
+    const rows = h('div', { class: 'ni-rows' });
+    const addRow = () => rows.append(h('div', { class: 'row2 ni-row' }, h('input', { class: 'ni-desc', placeholder: 'What', 'aria-label': 'Line' }), h('input', { class: 'ni-qty', value: '1', inputmode: 'decimal', 'aria-label': 'Qty', style: 'max-width:70px' }), h('input', { class: 'ni-price', placeholder: '0.00', inputmode: 'decimal', 'aria-label': 'Price ($)', style: 'max-width:110px' })));
+    addRow();
+    sheet('New invoice', [h('label', {}, 'For', whoBtn), h('label', {}, 'What it’s for', title), h('small', { class: 'muted' }, 'Lines'), rows, h('button', { type: 'button', class: 'linkish', onclick: addRow }, '+ Add a line')], async () => {
+      const lines = { rows: [...rows.querySelectorAll('.ni-row')].map((x) => ({ desc: x.querySelector('.ni-desc').value.trim(), qty: Number(x.querySelector('.ni-qty').value) || 1, price: x.querySelector('.ni-price').value.replace(/[$,\s]/g, '') })).filter((x) => x.desc || Number(x.price)) };
+      if (!lines.rows.length) throw new Error('Add what you’re billing for.');
+      const inv = await api('POST', '/invoices', { contactId: who.id, title: title.value.trim(), lines });
+      FIN.invoices = null;
+      renderTool();
+      toast(`${inv.number} saved as a draft. Check it, then send it.`);
+      setTimeout(() => invoiceSheet(inv), 50);
+    }, 'Save draft');
+  }
+  function budgetsPage() {
+    const ym = FIN.month;
+    const xs = (S.money || []).filter((x) => x.day?.startsWith(ym));
+    const budgets = [...(S.budgets || [])].sort((a, b) => a.category.localeCompare(b.category));
+    const row = (b) => {
+      const n = spentOn(xs.filter((x) => x.scope === b.scope), b.category);
+      const frac = b.limit ? n / b.limit : 0;
+      return h('div', { class: 'budget', 'data-budget': b.id, onclick: () => budgetSheet(b) },
+        h('div', { class: 'budget-top' }, h('span', {}, b.category, h('small', {}, b.scope === 'business' ? ' · business' : ' · personal')), h('span', { class: frac > 1 ? 'late' : null }, `${money(n)} of ${money(b.limit)}`)),
+        h('div', { class: 'pbar ' + (frac > 1 ? 'c-rose' : frac >= 0.9 ? 'c-amber' : 'c-green') }, h('i', { style: `width:${Math.min(100, Math.round(frac * 100))}%` })),
+        h('small', { class: frac > 1 ? 'late' : null }, frac > 1 ? `${money(n - b.limit)} over` : `${money(b.limit - n)} left this month`));
+    };
+    return [h('div', { class: 'btns fin-new' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-budget', onclick: () => budgetSheet() }, '+ Set a budget')),
+      h('section', {}, h('h3', {}, monthName(ym)), budgets.length ? budgets.map(row) : h('p', { class: 'day-hint' }, 'Set a monthly limit for what you spend on, like fuel, materials or ads, and Kloomie shows how much is left.'))];
+  }
   const finLoad = (k, path, pick) => {
     if (FIN[k] || FIN[k + 'Loading']) return;
     FIN[k + 'Loading'] = true;
@@ -27443,7 +27515,7 @@
   function budgetSheet(b, category, amount) {
     const cat = catInput('out', b?.category || category || '');
     const limit = h('input', { value: b ? (b.limit / 100).toFixed(0) : amount || '', placeholder: '400', inputmode: 'decimal' });
-    const scope = h('select', { disabled: !!b || !amAdmin() }, h('option', { value: 'personal' }, 'Personal'), h('option', { value: 'business', selected: (b?.scope || (billScope === 'business' ? 'business' : 'personal')) === 'business' }, 'Business'));
+    const scope = h('select', { disabled: !!b || !canFin('budgets') }, h('option', { value: 'personal' }, 'Personal'), h('option', { value: 'business', selected: (b?.scope || (billScope === 'business' ? 'business' : 'personal')) === 'business' }, 'Business'));
     const del = b ? h('button', { class: 'btn small danger', 'data-label': '1' }, 'Remove budget') : null;
     del?.addEventListener('click', () => confirmClick(del, async () => {
       await api('PUT', '/budgets', { scope: b.scope, category: b.category, limit: 0 }).catch((e) => toast(e.message));
