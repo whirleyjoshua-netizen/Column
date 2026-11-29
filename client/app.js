@@ -18024,7 +18024,7 @@
         onclick: () => { PR.finTab = k; store.set('pjFinTab', k); renderProjects(); } }, FIN_L[k]))),
       ...(fTab === 'materials' ? [...richFields.filter((f) => f.type === 'materials').map((f) => prRichBlock(p, t, r, f)), toolOn('inventory') && !t.scan && p.template !== 'assets' ? invJobBox(r, recName(t, r)) : null,
         !richFields.some((f) => f.type === 'materials') && !toolOn('inventory') ? h('p', { class: 'day-hint' }, 'Add a materials list with + Add a detail, or turn on Inventory to track stock used on the job.') : null] : []),
-      ...(fTab === 'quote' ? (itemFields.length ? itemFields.map((f) => prItems(p, t, r, f)) : [h('p', { class: 'day-hint' }, 'No price lines on this board yet.')]) : []),
+      ...(fTab === 'quote' ? (itemFields.length ? [itemFields.some((f) => r.values[f.id]?.rows?.length) ? quoteActions(p, t, r) : null, ...itemFields.map((f) => prItems(p, t, r, f))] : [h('p', { class: 'day-hint' }, 'No price lines on this board yet.')]) : []),
       fTab === 'invoices' ? prJobMoney(p, t, r, 'invoices') : null,
       fTab === 'cost' ? prJobMoney(p, t, r, 'cost') : null,
     ];
@@ -18861,7 +18861,8 @@
       const q = await prNewQuick(p, qt, values);
       if (q) { PR.type = qt.id; PR.view = null; PR.panel = q.id; renderProjects(); toast('Quote made from the bid. Check it, then send it.'); }
     };
-    const isQuote = t.key === 'quotes' || t.fields.some((f) => f.key === 'valid_until');
+    // A trade job is its own quote too (the team audit, step 3): sent from its Finance → Quote tab.
+    const isQuote = t.key === 'quotes' || t.fields.some((f) => f.key === 'valid_until') || !!t.trade;
     return h('div', { class: 'pj-qbar' },
       isQuote ? (r.share
         ? [h('button', { class: 'btn small primary-btn', onclick: () => { copyText(quoteUrl(r)); toast('Link copied'); } }, '🔗 Copy customer link'),

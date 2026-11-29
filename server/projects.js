@@ -2089,8 +2089,21 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
   const statusField = (t) => { const f = fieldOf(t, 'status'); return f?.type === 'select' ? f : null; };
   // A job on a Job Flow run keeps its quote's state on the record (the answer, the link), never in its stage, which
   // the run owns; anything else reads its status field.
+  // A trade job is its own quote too (the team audit, 2026-11-28, step 3): its quote's state is kept on the job the same
+  // way, and its stage only moves forward to the trade's own Quoted and Approved (quoteMove), never to new choices.
+  const onRecord = (t, rec) => !!jobQuote(rec)?.onRun || !!t?.trade;
+  // Sent: to Quoted; accepted: to Approved. Only when the list has that stage, and only forward.
+  function quoteMove(t, rec, label) {
+    if (!t?.trade || jobQuote(rec)?.onRun) return;
+    const f = statusField(t);
+    const to = f?.choices.find((c) => c.label.toLowerCase() === label.toLowerCase());
+    if (!to) return;
+    const at = f.choices.findIndex((c) => c.id === rec.values[f.id]);
+    if (at >= f.choices.indexOf(to)) return;
+    rec.values[f.id] = to.id;
+  }
   const quoteStatus = (t, rec) => {
-    if (jobQuote(rec)?.onRun) return rec.answer?.act === 'accept' ? 'accepted' : rec.answer?.act === 'decline' ? 'declined' : rec.share?.viewedAt ? 'viewed' : rec.share ? 'sent' : 'draft';
+    if (onRecord(t, rec)) return rec.answer?.act === 'accept' ? 'accepted' : rec.answer?.act === 'decline' ? 'declined' : rec.share?.viewedAt ? 'viewed' : rec.share ? 'sent' : 'draft';
     const f = statusField(t); return f ? (f.choices.find((c) => c.id === rec.values[f.id])?.label || '').toLowerCase() : '';
   };
   function setStatus(p, t, rec, label) {
@@ -2104,7 +2117,8 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
     const hours = Number(hoursIn) > 0 ? Math.min(Number(hoursIn), 24 * 365) : null;
     rec.share = { token: rec.share?.token || crypto.randomBytes(18).toString('base64url'), createdAt: Date.now(), expiresAt: hours ? Date.now() + hours * 3600_000 : null, by: auth.member };
     const st = quoteStatus(t, rec);
-    if (!jobQuote(rec)?.onRun && (!st || st === 'draft')) setStatus(p, t, rec, 'Sent');
+    if (!onRecord(t, rec) && (!st || st === 'draft')) setStatus(p, t, rec, 'Sent');
+    quoteMove(t, rec, 'Quoted');
     logTo(rec, { kind: 'quote', what: 'sent', by: auth.member });
     const issued = fieldOf(t, 'issued');
     if (issued?.type === 'date' && !rec.values[issued.id]) rec.values[issued.id] = today(rec.wsId);
@@ -2174,8 +2188,9 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
       const drawn = act === 'accept' && look.accept === 'draw' ? inkedPng(form.sig) : null;
       if (act === 'accept' && look.accept === 'draw' && !drawn) return quoteHtml(res, 400, db.workspaces[rec.wsId], `<h1>Please sign in the box</h1><p class="muted">Draw your signature to accept the quote.</p><p><a href="/q/${token}">Go back</a></p>`);
       if (act === 'accept' && look.accept !== 'draw' && !name) return quoteHtml(res, 400, db.workspaces[rec.wsId], `<h1>Please type your name</h1><p class="muted">Type your full name to accept the quote.</p><p><a href="/q/${token}">Go back</a></p>`);
-      if (!['accepted', 'declined'].includes(status) && !(rec.answer && jobQuote(rec)?.onRun) && !expired) {
-        if (!jobQuote(rec)?.onRun) setStatus(p, t, rec, act === 'accept' ? 'Accepted' : 'Declined');
+      if (!['accepted', 'declined'].includes(status) && !(rec.answer && onRecord(t, rec)) && !expired) {
+        if (!onRecord(t, rec)) setStatus(p, t, rec, act === 'accept' ? 'Accepted' : 'Declined');
+        else if (act === 'accept') quoteMove(t, rec, 'Approved');
         const by = fieldOf(t, 'accepted_by');
         const on = fieldOf(t, 'accepted_on');
         if (by?.type === 'text') rec.values[by.id] = act === 'accept' ? name : `Declined${name ? ' by ' + name : ''}${form.reason ? ': ' + cleanText(form.reason, 500) : ''}`;
@@ -2195,12 +2210,12 @@ export function projectsModule({ mayDo = () => false, onTouch = () => {}, jobCur
     // Opening it marks a sent quote viewed.
     // A job on a Job Flow run: the view is kept on the link (rec.share.viewedAt), never in the job's stage, which the
     // run owns (PHASE2.md §3).
-    if (jobQuote(rec)?.onRun && !rec.answer && !rec.share.viewedAt) {
+    if (onRecord(t, rec) && !rec.answer && !rec.share.viewedAt) {
       rec.share.viewedAt = Date.now();
       logTo(rec, { kind: 'quote', what: 'viewed', by: 'The customer' });
       rec.updatedAt = Date.now();
       recordNews(rec, 'record.updated', 'Customer');
-    } else if (status === 'sent' && !jobQuote(rec)?.onRun) {
+    } else if (status === 'sent' && !onRecord(t, rec)) {
       setStatus(p, t, rec, 'Viewed');
       logTo(rec, { kind: 'quote', what: 'viewed', by: 'The customer' });
       rec.updatedAt = Date.now();

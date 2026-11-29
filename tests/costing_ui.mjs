@@ -57,6 +57,18 @@ try {
   await A.ev(`localStorage.setItem('column.token', ${JSON.stringify(JSON.stringify(a.token))}); location.href = ${JSON.stringify(APP + '?go=rec:')} + ${JSON.stringify(job.id)}; true`);
   await A.until(`!!document.querySelector('.pj-panel .pj-tab[data-tab=finance]')`, 20000);
   await A.ev(`document.querySelector('.pj-panel .pj-tab[data-tab=finance]').click(); true`);
+  // A trade job is its own quote (the team audit, step 3): its Quote tab sends it, and its stage doesn't get a Sent.
+  await A.until(`!!document.querySelector('.pj-panel .pj-subtab[data-fin=quote]')`);
+  await A.ev(`document.querySelector('.pj-panel .pj-subtab[data-fin=quote]').click(); true`);
+  ok(await A.until(`[...document.querySelectorAll('.pj-panel .pj-qbar button')].some((b) => b.textContent.includes('Send to customer'))`), 'a job’s Quote tab has Send to customer');
+  await A.ev(`(window.__copied = null, navigator.clipboard && (navigator.clipboard.writeText = (x) => { window.__copied = x; return Promise.resolve(); }), [...document.querySelectorAll('.pj-panel .pj-qbar button')].find((b) => b.textContent.includes('Send to customer')).click(), true)`);
+  ok(await A.until(`[...document.querySelectorAll('.pj-panel .pj-qbar button')].some((b) => b.textContent.includes('Copy customer link'))`), 'sent: it offers the customer’s link');
+  const sentJob = (await api('GET', `/projects/${tr.id}/records`));
+  const sj = (sentJob.records || sentJob).find((x) => x.id === job.id);
+  const sf = bl.fields.find((f) => f.key === 'status');
+  const types = await api('GET', '/projects');
+  const stNow = (types.projects || types).find((x) => x.id === tr.id).types.find((x) => x.id === bl.id).fields.find((f) => f.key === 'status').choices.map((c) => c.label);
+  ok(!!sj.share && !stNow.includes('Sent') && sf.choices.find((c) => c.id === sj.values[sf.id])?.label !== 'Sent', 'the job has a link, and no Sent stage was added: ' + stNow.join(','));
   await A.until(`!!document.querySelector('.pj-panel .pj-subtab[data-fin=cost]')`);
   await A.ev(`document.querySelector('.pj-panel .pj-subtab[data-fin=cost]').click(); true`);
   ok(await A.until(`!!document.querySelector('.pj-panel .pj-cost-est')`, 20000), 'the job shows its estimated cost from the price lines');

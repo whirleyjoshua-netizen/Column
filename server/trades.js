@@ -8,7 +8,7 @@ const choices = (labels) => labels.map((label, i) => ({ label, color: COLORS[Mat
 // How a family of trades moves a job along.
 export const FAMILIES = {
   service: { name: 'Repair and service', about: 'Something’s broken or due for a service', stages: ['New', 'Scheduled', 'In progress', 'Waiting on parts', 'Done', 'Invoiced', 'Paid'] },
-  install: { name: 'Installers', about: 'Measure, order, install', stages: ['Lead', 'Measure booked', 'Measured', 'Quoted', 'Ordered', 'Scheduled', 'Installed', 'Invoiced', 'Paid'] },
+  install: { name: 'Installers', about: 'Measure, order, install', stages: ['Lead', 'Measure booked', 'Measured', 'Quoted', 'Approved', 'Ordered', 'Scheduled', 'Installed', 'Invoiced', 'Paid'] },
   project: { name: 'Remodel and building', about: 'Multi-day projects, often with permits', stages: ['Estimate', 'Approved', 'Permit', 'In progress', 'Inspection', 'Punch list', 'Complete', 'Paid'] },
   recurring: { name: 'Recurring outdoor and home services', about: 'The same customers every week or month', stages: ['Scheduled', 'Done', 'Skipped', 'Invoiced', 'Paid'] },
   cleaning: { name: 'Cleaning, restoration and hauling', about: 'Cleans, damage jobs, junk and moves', stages: ['New', 'Scheduled', 'In progress', 'Done', 'Invoiced', 'Paid'] },

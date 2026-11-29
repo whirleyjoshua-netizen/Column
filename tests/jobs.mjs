@@ -28,7 +28,7 @@ ok(r.status === 200 && p.name === 'Jobs' && p.types.filter((x) => x.trade).lengt
 const blinds = p.types.find((x) => x.key === 'trade_blinds'), hvac = p.types.find((x) => x.key === 'trade_hvac');
 const fk = (t, key) => t.fields.find((f) => f.key === key);
 ok(fk(blinds, 'customer').type === 'contact' && fk(blinds, 'measurements').type === 'measure' && fk(blinds, 'measurements').mode === 'wh' && fk(blinds, 'measurements').unit === 'in', 'blinds jobs: a customer and window measurements in inches');
-ok(fk(blinds, 'status').choices.map((c) => c.label).join() === 'Lead,Measure booked,Measured,Quoted,Ordered,Scheduled,Installed,Invoiced,Paid', 'an installer’s stages');
+ok(fk(blinds, 'status').choices.map((c) => c.label).join() === 'Lead,Measure booked,Measured,Quoted,Approved,Ordered,Scheduled,Installed,Invoiced,Paid', 'an installer’s stages');
 ok(fk(hvac, 'equipment').type === 'equipment' && fk(hvac, 'readings').list.includes('Supply temp °F') && fk(hvac, 'checklist').list.length >= 5 && fk(hvac, 'signoff').type === 'signature', 'HVAC jobs: equipment, readings, a checklist and a sign-off');
 ok((await jo('POST', '/projects', { template: 'trades', trades: [] })).status === 400, 'at least one kind of work');
 
