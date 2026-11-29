@@ -21413,6 +21413,7 @@
       h('div', { class: 'btns' },
         inv.status === 'void' ? null : inv.token ? [act('🔗 Copy customer link', () => { copyText(invUrl(inv)); toast('Link copied'); }, 'primary-btn'), act('Open as the customer sees it', () => open(invUrl(inv), '_blank', 'noopener'))] : act('📨 Send to customer', sendIt, 'primary-btn'),
         inv.status !== 'void' && inv.balance > 0 ? act('Record a payment', async () => { try { await saveIt(); paymentSheet(inv); } catch (e) { toast(e.message); } }) : null,
+        inv.id ? act('PDF', () => pdfBlob(`/invoices/${inv.id}/pdf`, null, inv.number).catch((e) => toast(e.message))) : null,
         inv.id ? shareBtn(linkToken('invoice', inv.id)) : null,
         del),
       inv.status !== 'void' && !S.payments?.connected ? h('small', { class: 'day-hint' }, 'To take cards on the customer’s page, connect your Stripe account in Apps & Integrations.') : null,
@@ -27423,6 +27424,8 @@
       // for owners and admins the reports (profit for a period) under it.
       : [scopeSeg(), ...(wide ? [h('div', { class: 'fin-dash' }, h('section', { class: 'fin-col' }, ...overviewTab().filter(Boolean)), h('section', { class: 'fin-col' }, h('h3', {}, 'Bills'), ...billsTab().filter(Boolean)))] : overviewTab()),
         ...(amAdmin() ? [h('section', { class: 'fin-reports' }, h('h3', {}, 'Reports'), ...finReportsTab().filter(Boolean))] : [])];
+    // A template open in the designer takes the whole page.
+    if (FIN.design && FIN.tab === 'look' && DZ.tpl) return designerPage();
     // Full size (not in the split): a sidebar of Money's pages beside the page (the owner, 2026-11-29); else tabs on top.
     if (wide && !inSplitRender) return [h('div', { class: 'mn-layout' }, moneySide(allowed, tab), h('div', { class: 'mn-page' }, ...body.filter(Boolean)))];
     return [moneyTabsBar(allowed, tab), ...body];
@@ -27457,10 +27460,278 @@
   // Brand & look (owners and admins): the logo and colours, and everything quotes and invoices show and ask, moved here
   // from Settings (the owner, 2026-11-29). Kept as one element while it's open, so typing isn't lost to a redraw.
   function moneyLookPage() {
-    FIN.lookEl ||= h('div', { class: 'mn-look' }, brandLookSection(), docsLookSection());
+    FIN.lookEl ||= h('div', { class: 'mn-look' }, templatesSection(), brandLookSection(), docsLookSection());
     return [FIN.lookEl];
   }
   const moneyTabsBar = (allowed, go) => h('div', { class: 'seg fin-tabs' }, allowed.map(([k, t]) => h('button', { class: FIN.tab === k ? 'on' : null, 'data-fin': k, onclick: () => go(k) }, t)));
+  // ----- Quote & invoice templates: the page designer (the owner, 2026-11-29: "a full quote and invoice builder …
+  // that edits in a pdf editor inside our platform"). Templates are listed in Money → Brand & look; one opens as a page
+  // of its own with the blocks you can add on the left, the page in the middle (drag a block to move it, its corner to
+  // size it), and the chosen block's settings on the right. client/doclayout.js lays it out exactly as the PDF.
+  const DZ = { list: null, el: null, tpl: null, sel: null, kind: 'quote', dirty: false, undo: [], team: null };
+  const pdfBlob = async (path, body, name) => {
+    const res = await fetch('/api' + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + S.token, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Couldn’t make the PDF');
+    const a = h('a', { href: URL.createObjectURL(await res.blob()), download: name + '.pdf' });
+    document.body.append(a); a.click(); a.remove();
+  };
+  // The team's own details for the designer's preview (the PDF gets the same from the server).
+  async function dzTeam() {
+    if (DZ.team) return DZ.team;
+    const d = await api('GET', '/docs-settings').catch(() => ({}));
+    const b = S.workspace.brand || {};
+    DZ.team = { wsName: S.workspace.name, business: { ...(d.business || {}), name: d.business?.name || S.workspace.name }, logo: b.logo || null, accent: b.accent || null, signature: d.signature ? { url: d.signature.url, name: d.signature.name, title: d.signature.title } : null, terms: d.terms || '' };
+    return DZ.team;
+  }
+  const dzData = () => { const { business, wsName, signature, terms, ...s } = DocLayout.sample(DZ.kind); return { ...s, ...(DZ.team || {}), terms: DZ.team?.terms || terms }; };
+  function dzLoad() {
+    if (DZ.list || DZ.loading) return;
+    DZ.loading = true;
+    api('GET', '/money-templates').then((x) => { DZ.list = x; }).catch((e) => { DZ.list = { templates: [], defaults: {}, presets: [] }; toast(e.message); }).finally(() => { DZ.loading = false; dzTeam().finally(dzSecDraw); });
+  }
+  // A small picture of a template, drawn by the layout itself.
+  function dzThumb(tpl, width = 150) {
+    const lay = DocLayout.layout(tpl, dzData());
+    const sc = width / (lay.size.w * 4 / 3);
+    return h('div', { class: 'dz-thumb', style: `width:${width}px;height:${Math.round(lay.size.h * 4 / 3 * sc)}px` }, h('div', { style: `transform:scale(${sc});transform-origin:0 0`, html: DocLayout.toHtml({ ...lay, pages: lay.pages.slice(0, 1) }) }));
+  }
+  // Its own element, redrawn by itself, so the forms below it on the page keep what's typed in them.
+  function templatesSection() {
+    DZ.secEl = h('section', { class: 'dz-sec' });
+    dzSecDraw();
+    return DZ.secEl;
+  }
+  function dzSecDraw() {
+    const sec = DZ.secEl;
+    if (!sec) return;
+    dzLoad();
+    sec.replaceChildren(h('h3', {}, 'Quote & invoice templates'));
+    if (!DZ.list || !DZ.team) return sec.append(h('p', { class: 'day-hint' }, 'Loading…'));
+    const { templates, defaults } = DZ.list;
+    const set = (x) => { DZ.list = x; dzSecDraw(); };
+    const use = (kind, id) => api('PUT', '/money-templates/default', { kind, id }).then(set).catch((e) => toast(e.message));
+    sec.append(h('p', { class: 'day-hint' }, 'How your quotes and invoices look as a PDF: lay out your logo, colours, pictures and text on the page. Pick one for quotes and one for invoices; until you do, they use Classic.'));
+    const card = (t) => h('div', { class: 'dz-card', 'data-tpl': t.id },
+      h('button', { class: 'dz-card-pic', 'aria-label': 'Edit ' + t.name, onclick: () => dzOpen(t) }, dzThumb(t)),
+      h('b', {}, t.name),
+      h('small', { class: 'muted' }, [DocLayout.SIZES[t.size]?.name, defaults.quote === t.id ? 'Quotes' : null, defaults.invoice === t.id ? 'Invoices' : null].filter(Boolean).join(' · ')),
+      h('div', { class: 'btns' },
+        h('button', { class: 'btn small primary-btn', 'data-act': 'edit-tpl', onclick: () => dzOpen(t) }, 'Edit'),
+        h('button', { class: 'btn small', 'data-act': 'tpl-menu', onclick: (e) => openMenu(e.currentTarget, [
+          { label: defaults.quote === t.id ? '✓ Used for quotes' : 'Use for quotes', run: () => use('quote', defaults.quote === t.id ? null : t.id) },
+          { label: defaults.invoice === t.id ? '✓ Used for invoices' : 'Use for invoices', run: () => use('invoice', defaults.invoice === t.id ? null : t.id) },
+          { label: 'Make a copy', run: () => api('POST', `/money-templates/${t.id}/copy`).then(set).catch((er) => toast(er.message)) },
+          { label: 'Sample PDF', run: () => pdfBlob('/money-templates/preview', { template: t, kind: defaults.invoice === t.id && defaults.quote !== t.id ? 'invoice' : 'quote' }, t.name).catch((er) => toast(er.message)) },
+          { label: 'Delete', danger: true, run: () => api('DELETE', `/money-templates/${t.id}`).then(set).catch((er) => toast(er.message)) },
+        ]) }, '⋯')));
+    const presets = DocLayout.PRESETS.map((p) => h('button', { class: 'dz-card dz-new', 'data-preset': p.key, onclick: () => api('POST', '/money-templates', { preset: p.key }).then((x) => { DZ.list = x; dzOpen(x.template); }).catch((e) => toast(e.message)) },
+      dzThumb(DocLayout.preset(p.key, () => 'p'), 110), h('small', {}, '+ Start from ' + p.name)));
+    sec.append(...[templates.length ? h('div', { class: 'dz-cards' }, templates.map(card)) : null, h('h4', {}, 'New template'), h('div', { class: 'dz-cards' }, presets)].filter(Boolean));
+  }
+
+  function dzOpen(t) {
+    DZ.tpl = structuredClone(t);
+    DZ.sel = null;
+    DZ.dirty = false;
+    DZ.undo = [];
+    DZ.el = null;
+    FIN.design = t.id;
+    dzTeam().finally(() => renderTool(true));
+  }
+  function dzClose() {
+    const go = () => { FIN.design = null; DZ.tpl = null; DZ.el = null; FIN.lookEl = null; renderTool(true); };
+    if (!DZ.dirty) return go();
+    sheet('Leave without saving?', [h('p', {}, 'Your changes to this template aren’t saved.')], go, 'Leave');
+  }
+  const dzSnap = () => { DZ.undo.push(JSON.stringify(DZ.tpl)); if (DZ.undo.length > 60) DZ.undo.shift(); DZ.dirty = true; };
+  const dzBlock = () => DZ.tpl?.blocks.find((b) => b.id === DZ.sel);
+  async function dzSave() {
+    try {
+      const x = await api('PATCH', `/money-templates/${DZ.tpl.id}`, { name: DZ.tpl.name, kind: DZ.tpl.kind, size: DZ.tpl.size, accent: DZ.tpl.accent, blocks: DZ.tpl.blocks });
+      DZ.list = { ...DZ.list, templates: x.templates, defaults: x.defaults };
+      DZ.tpl = structuredClone(x.template);
+      DZ.dirty = false;
+      dzDraw();
+      toast('Template saved');
+    } catch (e) { toast(e.message); }
+  }
+  function dzAdd(type) {
+    const size = DocLayout.SIZES[DZ.tpl.size] || DocLayout.SIZES.letter;
+    const d = DocLayout.TYPES[type];
+    const lowest = DZ.tpl.blocks.filter((b) => b.y < size.h - 60).reduce((n, b) => Math.max(n, b.y + b.h), 36);
+    const w = Math.min(d.w, size.w - (type === 'band' ? 0 : 72));
+    dzSnap();
+    const b = { id: 'n' + Date.now().toString(36), type, x: type === 'band' ? 0 : 36, y: Math.min(size.h - d.h - 36, lowest + 12), w, h: d.h, s: type === 'text' ? { text: 'Thank you for your business, {customer}!' } : {} };
+    DZ.tpl.blocks.push(b);
+    DZ.sel = b.id;
+    if (type === 'image') return dzImage(b);
+    dzDraw();
+  }
+  function dzImage(b) {
+    const f = h('input', { type: 'file', accept: 'image/png,image/jpeg', class: 'hidden' });
+    f.addEventListener('change', () => {
+      const x = f.files[0];
+      if (!x) return;
+      if (x.size > 2_000_000) return toast('Keep the image under 2 MB.');
+      const rd = new FileReader();
+      rd.onload = () => api('POST', '/money-templates/image', { data: rd.result }).then((y) => { b.s = { ...b.s, src: y.src }; DZ.dirty = true; dzDraw(); }).catch((e) => toast(e.message));
+      rd.readAsDataURL(x);
+    });
+    document.body.append(f);
+    f.click();
+    setTimeout(() => f.remove(), 60_000);
+    dzDraw();
+  }
+
+  // The designer page. Drawn into one element that stays while it's open (renderTool only moves it), so dragging,
+  // typing and the scroll aren't lost; dzDraw() redraws its parts.
+  function designerPage() {
+    if (!DZ.el) {
+      DZ.el = h('div', { class: 'dz' });
+      DZ.el.tabIndex = -1;
+      DZ.el.addEventListener('keydown', dzKeys);
+      dzDraw();
+      // Drawn again once it's on the page and has its width, and when the window changes size.
+      requestAnimationFrame(() => DZ.el?.isConnected && dzDraw());
+      if (!DZ.onResize) { DZ.onResize = true; let tm; window.addEventListener('resize', () => { clearTimeout(tm); tm = setTimeout(() => DZ.el?.isConnected && dzDraw(), 150); }); }
+    }
+    return [DZ.el];
+  }
+  function dzKeys(e) {
+    if (e.target.matches('input, textarea, select')) return;
+    if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); const last = DZ.undo.pop(); if (last) { DZ.tpl = JSON.parse(last); DZ.dirty = true; dzDraw(); } return; }
+    if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); return dzSave(); }
+    const b = dzBlock();
+    if (!b) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); dzSnap(); DZ.tpl.blocks = DZ.tpl.blocks.filter((x) => x !== b); DZ.sel = null; return dzDraw(); }
+    const step = e.shiftKey ? 10 : 1;
+    const mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (mv) { e.preventDefault(); dzSnap(); b.x = Math.max(0, b.x + mv[0]); b.y = Math.max(0, b.y + mv[1]); dzDraw(); }
+  }
+  function dzDraw() {
+    if (!DZ.el || !DZ.tpl) return;
+    const t = DZ.tpl;
+    const size = DocLayout.SIZES[t.size] || DocLayout.SIZES.letter;
+    const name = h('input', { class: 'dz-name', value: t.name, maxlength: 80, 'aria-label': 'Template name' });
+    name.addEventListener('change', () => { t.name = name.value.trim() || t.name; DZ.dirty = true; });
+    const sizeSel = h('select', { 'aria-label': 'Page size', 'data-dz': 'size' }, Object.entries(DocLayout.SIZES).map(([k, v]) => h('option', { value: k, selected: t.size === k }, v.name)));
+    sizeSel.addEventListener('change', () => { dzSnap(); t.size = sizeSel.value; dzDraw(); });
+    const accent = h('input', { type: 'color', value: t.accent || S.workspace.brand?.accent || '#5b4ee0', 'aria-label': 'Template colour', title: 'Colour' });
+    accent.addEventListener('change', () => { dzSnap(); t.accent = accent.value; dzDraw(); });
+    const kindSeg = h('div', { class: 'seg seg-sm dz-kind' }, [['quote', 'Quote'], ['invoice', 'Invoice']].map(([k, l]) => h('button', { class: DZ.kind === k ? 'on' : null, onclick: () => { DZ.kind = k; dzDraw(); } }, l)));
+    const top = h('div', { class: 'dz-top' },
+      h('button', { class: 'btn small', 'data-act': 'dz-back', onclick: dzClose }, '‹ Templates'), name, sizeSel,
+      h('label', { class: 'dz-color' }, accent, h('small', {}, 'Colour')),
+      h('span', { class: 'dz-gap' }), h('small', { class: 'muted' }, 'Preview as'), kindSeg,
+      h('button', { class: 'btn small', 'data-act': 'dz-pdf', onclick: () => pdfBlob('/money-templates/preview', { template: t, kind: DZ.kind }, t.name + ' sample').catch((e) => toast(e.message)) }, 'Sample PDF'),
+      h('button', { class: 'btn small primary-btn', 'data-act': 'dz-save', onclick: dzSave }, DZ.dirty ? 'Save' : 'Saved'));
+    const palette = h('div', { class: 'dz-palette' }, h('div', { class: 'mn-h' }, 'Add to the page'),
+      ...DocLayout.ALL_TYPES.map((k) => h('button', { class: 'dz-add', 'data-add': k, onclick: () => dzAdd(k) }, '+ ' + DocLayout.TYPES[k].label)),
+      h('p', { class: 'day-hint' }, 'Drag a block to move it, its corner to size it. Arrow keys nudge it; Delete removes it; ⌘Z undoes.'));
+    // The page, scaled to fit, with a frame over each block to grab.
+    const lay = DocLayout.layout(t, dzData());
+    const gap = 18;
+    const avail = Math.max(320, (DZ.el.clientWidth || 1000) - 440);
+    const sc = Math.min(1.25, avail / (size.w * 4 / 3));
+    const ptPx = sc * 4 / 3;
+    const pagesH = lay.pages.length * size.h + (lay.pages.length - 1) * gap / ptPx;
+    const inner = h('div', { class: 'dz-inner', style: `width:${size.w}pt;transform:scale(${sc});transform-origin:0 0` });
+    inner.innerHTML = DocLayout.toHtml(lay).replace(/class="dl-page"/g, `class="dl-page" style="margin-bottom:${gap / ptPx}pt"`);
+    inner.querySelectorAll('.dl-page').forEach((p) => { p.style.marginBottom = `${gap / ptPx}pt`; p.style.boxShadow = '0 2px 14px rgba(0,0,0,.12)'; });
+    for (const f of lay.frames) {
+      const b = t.blocks.find((x) => x.id === f.id);
+      if (!b) continue;
+      const fr = h('div', { class: 'dz-frame' + (DZ.sel === b.id ? ' on' : '') + (b.type === 'lines' ? ' grows' : ''), 'data-block': b.id, 'data-type': b.type, title: DocLayout.TYPES[b.type].label,
+        style: `left:${f.x}pt;top:${f.y + f.page * (size.h + gap / ptPx)}pt;width:${b.w}pt;height:${f.h}pt` },
+        h('span', { class: 'dz-tag' }, DocLayout.TYPES[b.type].label), h('i', { class: 'dz-grip', 'data-grip': '1' }));
+      fr.addEventListener('pointerdown', (e) => dzDrag(e, b, fr, ptPx));
+      inner.append(fr);
+    }
+    const canvas = h('div', { class: 'dz-canvas', onpointerdown: (e) => { if (e.target === canvas || e.target.closest('.dl-page') && !e.target.closest('.dz-frame')) { DZ.sel = null; dzDraw(); } } },
+      h('div', { class: 'dz-stage', style: `width:${size.w * ptPx}px;height:${pagesH * ptPx}px` }, inner));
+    const keep = DZ.el.querySelector('.dz-canvas')?.scrollTop || 0;
+    DZ.el.replaceChildren(top, h('div', { class: 'dz-body' }, palette, canvas, dzPanel()));
+    DZ.el.querySelector('.dz-canvas').scrollTop = keep;
+  }
+  // Move (or, by its corner, size) a block; the page redraws when you let go.
+  function dzDrag(e, b, fr, ptPx) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    DZ.el.focus({ preventScroll: true });
+    const grip = !!e.target.closest('[data-grip]');
+    const x0 = e.clientX, y0 = e.clientY, start = { x: b.x, y: b.y, w: b.w, h: b.h };
+    const size = DocLayout.SIZES[DZ.tpl.size] || DocLayout.SIZES.letter;
+    const left0 = parseFloat(fr.style.left), top0 = parseFloat(fr.style.top), h0 = parseFloat(fr.style.height);
+    let moved = false;
+    if (DZ.sel !== b.id) { DZ.sel = b.id; DZ.el.querySelectorAll('.dz-frame.on').forEach((x) => x.classList.remove('on')); fr.classList.add('on'); DZ.el.querySelector('.dz-panel')?.replaceWith(dzPanel()); }
+    const snap = (v) => Math.round(v / 2) * 2;
+    const move = (ev) => {
+      const dx = (ev.clientX - x0) / ptPx, dy = (ev.clientY - y0) / ptPx;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 1.5) return;
+      if (!moved) { dzSnap(); moved = true; }
+      if (grip) {
+        b.w = Math.max(10, Math.min(size.w - b.x, snap(start.w + dx)));
+        b.h = Math.max(4, snap(start.h + dy));
+        fr.style.width = b.w + 'pt';
+        fr.style.height = Math.max(h0 + (b.h - start.h), 4) + 'pt';
+      } else {
+        b.x = Math.max(0, Math.min(size.w - b.w, snap(start.x + dx)));
+        b.y = Math.max(0, Math.min(size.h - 4, snap(start.y + dy)));
+        fr.style.left = left0 + (b.x - start.x) + 'pt';
+        fr.style.top = top0 + (b.y - start.y) + 'pt';
+      }
+    };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); if (moved) dzDraw(); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+  // The chosen block's settings, or the page's when none is chosen.
+  function dzPanel() {
+    const b = dzBlock();
+    const panel = h('div', { class: 'dz-panel' });
+    if (!b) {
+      panel.append(h('div', { class: 'mn-h' }, 'This template'),
+        h('p', { class: 'day-hint' }, 'Pick a block on the page to change it, or add one from the left.'),
+        h('p', { class: 'day-hint' }, 'Your logo, business details, signature and terms come from Brand & look; the price lines and totals from each quote or invoice. Text can use {customer}, {number}, {total}, {due}, {business}, {phone}, {email} and {website}.'));
+      return panel;
+    }
+    const s = (b.s ||= {});
+    const field = (label, el) => h('label', { class: 'dz-f' }, h('small', {}, label), el);
+    const num = (k, label, obj = b, min = 0) => { const i = h('input', { type: 'number', value: obj[k] ?? '', min, step: 1, 'data-dz': k }); i.addEventListener('change', () => { dzSnap(); obj[k] = i.value === '' ? undefined : Number(i.value); dzDraw(); }); return field(label, i); };
+    const color = (k, label) => {
+      const i = h('input', { type: 'color', value: s[k] || '#16161a', 'data-dz': k });
+      const clear = h('button', { type: 'button', class: 'linkish', onclick: () => { dzSnap(); delete s[k]; dzDraw(); } }, 'Default');
+      i.addEventListener('change', () => { dzSnap(); s[k] = i.value; dzDraw(); });
+      return field(label, h('span', { class: 'dz-row' }, i, s[k] ? clear : h('small', { class: 'muted' }, 'default')));
+    };
+    const check = (k, label, dflt) => { const i = h('input', { type: 'checkbox', checked: s[k] ?? dflt, 'data-dz': k }); i.addEventListener('change', () => { dzSnap(); s[k] = i.checked; dzDraw(); }); return h('label', { class: 'pick' }, i, label); };
+    const txt = (k, label, rows = 3) => { const i = h('textarea', { rows, 'data-dz': k, placeholder: k === 'text' && b.type === 'heading' ? 'QUOTE or INVOICE' : '' }, s[k] || ''); i.addEventListener('change', () => { dzSnap(); s[k] = i.value; dzDraw(); }); return field(label, i); };
+    const lbl = (k, label, ph) => { const i = h('input', { value: s[k] || '', placeholder: ph, maxlength: 60, 'data-dz': k }); i.addEventListener('change', () => { dzSnap(); s[k] = i.value; dzDraw(); }); return field(label, i); };
+    const align = h('div', { class: 'seg seg-sm' }, ['left', 'center', 'right'].map((a) => h('button', { class: (s.align || 'left') === a ? 'on' : null, onclick: () => { dzSnap(); s.align = a; dzDraw(); } }, a[0].toUpperCase() + a.slice(1))));
+    const T = b.type;
+    panel.append(...[h('div', { class: 'mn-h' }, DocLayout.TYPES[T].label),
+      h('div', { class: 'dz-grid' }, num('x', 'Left'), num('y', 'Top'), num('w', 'Width', b, 6), num('h', 'Height', b, 2)),
+      ['heading', 'text', 'band', 'shape'].includes(T) ? txt('text', T === 'heading' ? 'Heading (empty: QUOTE or INVOICE)' : 'Text', T === 'heading' ? 1 : 3) : null,
+      ['client', 'terms', 'signature'].includes(T) ? lbl('label', 'Label', T === 'client' ? 'Bill to / Prepared for' : T === 'terms' ? 'Terms' : 'Prepared by') : null,
+      !['band', 'shape', 'logo', 'image', 'photos', 'divider'].includes(T) || s.text ? num('size', 'Text size', s, 6) : null,
+      ['heading', 'text', 'band', 'shape'].includes(T) ? check('bold', 'Bold', T === 'heading') : null,
+      ['heading', 'text', 'business', 'client', 'totals', 'band', 'shape', 'divider', 'meta'].includes(T) ? color('color', T === 'divider' ? 'Line colour' : 'Text colour') : null,
+      ['band', 'shape', 'lines'].includes(T) ? color('bg', T === 'lines' ? 'Header colour' : 'Fill') : null,
+      T === 'shape' ? num('radius', 'Rounded corners', s) : null,
+      T === 'photos' ? num('cols', 'Photos across', s, 1) : null,
+      T === 'lines' ? check('stripes', 'Stripe every other line', true) : null,
+      T === 'heading' ? check('sub', 'Show the number and title under it', true) : null,
+      ['heading', 'text', 'band', 'shape', 'logo', 'image', 'business', 'client'].includes(T) ? field('Align', align) : null,
+      T === 'image' ? h('button', { class: 'btn small', onclick: () => dzImage(b) }, s.src ? 'Replace the image' : 'Upload an image') : null,
+      T === 'logo' && !S.workspace.brand?.logo ? h('p', { class: 'day-hint' }, 'Upload your logo in Brand & look.') : null,
+      T === 'lines' ? h('p', { class: 'day-hint' }, 'Grows with the quote’s lines; what’s below it moves down, and long ones carry on to the next page.') : null,
+      h('div', { class: 'btns' },
+        h('button', { class: 'btn small', onclick: () => { dzSnap(); const c = { ...structuredClone(b), id: 'n' + Date.now().toString(36), x: b.x + 12, y: b.y + 12 }; DZ.tpl.blocks.push(c); DZ.sel = c.id; dzDraw(); } }, 'Duplicate'),
+        h('button', { class: 'btn small danger', 'data-act': 'dz-remove', onclick: () => { dzSnap(); DZ.tpl.blocks = DZ.tpl.blocks.filter((x) => x !== b); DZ.sel = null; dzDraw(); } }, 'Remove'))].filter(Boolean));
+    return panel;
+  }
+
   function quotesPage() {
     return [h('div', { class: 'btns fin-new' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-quote', onclick: (e) => newQuote(e.currentTarget) }, '+ New quote')), ...finQuotesTab()];
   }
