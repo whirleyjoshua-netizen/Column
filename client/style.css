@@ -5686,3 +5686,12 @@ body:not(.wide) .cal-layer { min-height: 36px; padding: 4px 10px; }
 .cl-row { display: flex; align-items: center; gap: 8px; }
 .cl-row input { flex: 1; min-width: 0; }
 .cl-add { align-self: flex-start; }
+/* Contacts: All · Clients · Leads, a lead's Make client, a client's jobs (2026-11-29). */
+.ct-kinds-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px; }
+.ct-kinds { display: inline-grid; grid-auto-columns: minmax(78px, auto); }
+.ct-kinds button { min-height: 34px; font-weight: 600; }
+.ct-kinds button small { color: var(--muted); font-weight: 400; margin-left: 2px; }
+.ct-client-info { display: block; color: var(--muted); }
+.ct-make-client { margin-top: 4px; }
+body:not(.wide) .ct-make-client { min-height: 40px; }
+body:not(.wide) .contacts-bar { flex-wrap: wrap; } body:not(.wide) .contacts-bar input[type=search] { flex: 1 1 100%; }
