@@ -99,6 +99,7 @@ try {
   ok(!!tok, '(setup) the invoice has its link: ' + r.status + ' ' + (r.body?.error || ''));
   const pageHtml = await (await fetch(`${B}/i/${tok}`)).text();
   ok(pageHtml.includes(`/i/${tok}/pdf`), 'the customer’s invoice page links to its PDF');
+  ok(pageHtml.includes('class="sheet"') && pageHtml.includes('dl-page') && pageHtml.includes('Thanks, Ann Olsen!') && pageHtml.includes('cqw'), 'with an invoice template picked, the customer’s page is the invoice in it, filling the width');
   const cp = await fetch(`${B}/i/${tok}/pdf`);
   const cbuf = Buffer.from(await cp.arrayBuffer());
   ok(cp.status === 200 && cp.headers.get('content-type') === 'application/pdf' && hasText(cbuf, 'Ann Olsen'), 'and the customer gets it there');
@@ -112,16 +113,37 @@ try {
   const qtok = qs?.share?.token;
   const qhtml = await (await fetch(`${B}/q/${qtok}`)).text();
   ok(qhtml.includes(`/q/${qtok}/pdf`), 'the customer’s quote page links to its PDF');
+  ok(qhtml.includes('class="sheet"') && qhtml.includes('Composite decking') && /<form class="accept"/.test(qhtml), 'the quote page is the quote in its template, with Accept under it');
   const qp = await fetch(`${B}/q/${qtok}/pdf`);
   const qbuf = Buffer.from(await qp.arrayBuffer());
   ok(qp.status === 200 && hasText(qbuf, 'QUOTE') && hasText(qbuf, 'Composite decking') && hasText(qbuf, '$3,600.00') && hasText(qbuf, 'Net 15.'), 'the quote PDF: heading, line, total, the team’s terms');
 
+  // A quote with an add-on, in its template: the add-on is ticked below, not printed on the sheet.
+  const q3 = (await rico('POST', `/projects/${bp.id}/records`, { typeId: T.quotes.id, values: { title: 'Fence', valid_until: '2099-12-31', items: { rows: [{ desc: 'Cedar fence', qty: 1, price: 2000 }, { desc: 'Gate upgrade', qty: 1, price: 300, optional: true }] } } })).body;
+  const q3tok = (await rico('POST', `/records/${q3.id}/share`, { hours: 0 })).body?.share?.token;
+  const h3 = await (await fetch(`${B}/q/${q3tok}`)).text();
+  const sheetPart = h3.slice(h3.indexOf('class="sheet"'), h3.indexOf('class="addons"'));
+  ok(h3.includes('class="addons"') && /data-add="30000"/.test(h3) && !sheetPart.includes('Gate upgrade') && sheetPart.includes('Cedar fence'), 'an add-on is a box to tick under the sheet, not a line on it');
+  const q3pdf = Buffer.from(await (await fetch(`${B}/q/${q3tok}/pdf`)).arrayBuffer());
+  ok(hasText(q3pdf, 'Gate upgrade (optional)'), 'the PDF lists it as optional');
+  // One quote in its own template.
+  const simple = (await rico('POST', '/money-templates', { preset: 'simple' })).body.template; // Letter; the quote template is A4
+  r = await rico('PUT', '/money-templates/for', { recordId: q3.id, id: simple.id });
+  ok(r.status === 200 && r.body.id === simple.id && r.body.for[q3.id] === simple.id, 'one quote can use its own template');
+  const h3b = await (await fetch(`${B}/q/${q3tok}`)).text();
+  ok(h3b.includes('aspect-ratio:612/') && h3.includes('aspect-ratio:595/'), 'and its page follows it (Letter, not the A4 quote template)');
+  ok((await rico('PUT', '/money-templates/for', { recordId: 'nope', id: simple.id })).status === 404 && (await rico('PUT', '/money-templates/for', { recordId: q3.id, id: 'nope' })).status === 404, 'not for a quote or template that isn’t there');
+  ok((await sam('PUT', '/money-templates/for', { recordId: q3.id, id: null })).status === 403, 'members can’t change it');
+  await rico('PUT', '/money-templates/for', { recordId: q3.id, id: null });
+
   // 5. Members can't change templates; deleting one clears it as a default.
   ok((await sam('GET', '/money-templates')).status === 403 && (await sam('POST', '/money-templates', { preset: 'classic' })).status === 403, 'members can’t see or make templates');
   r = await rico('DELETE', `/money-templates/${copyId}`);
-  ok(r.status === 200 && r.body.defaults.quote === null && r.body.templates.length === 1, 'deleting the quote template: quotes go back to Classic');
+  ok(r.status === 200 && r.body.defaults.quote === null && r.body.templates.length === 2, 'deleting the quote template: quotes go back to Classic');
   const qp2 = await fetch(`${B}/q/${qtok}/pdf`);
   ok(qp2.status === 200, 'and still have a PDF');
+  const qh2 = await (await fetch(`${B}/q/${qtok}`)).text();
+  ok(!qh2.includes('class="sheet"') && qh2.includes('<table>') && qh2.includes('Composite decking'), 'with no quote template picked, the quote page keeps its own look');
 } catch (e) {
   ok(false, 'threw: ' + (e.stack || e));
 } finally {

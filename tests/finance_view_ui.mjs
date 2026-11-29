@@ -75,7 +75,7 @@ try {
   ok(await A.until(`[...document.querySelectorAll('#split .fin-q')].some((r) => r.textContent.includes('Showroom tint') && r.textContent.includes('Waiting') && r.textContent.includes('200.00'))`), 'Quotes lists the sent quote, waiting, $200');
   ok(await A.ev(`[...document.querySelectorAll('#split .fin-card')].some((c) => c.textContent.startsWith('Win rate'))`), 'with the win rate');
   await A.ev(`document.querySelector('#split .fin-q').click(); true`);
-  ok(await A.until(`!!document.querySelector('.pj-panel')`, 8000), 'a quote opens its record');
+  ok(await A.until(`!!document.querySelector('#tool .qb .pj-items') && !!document.querySelector('#tool .qb-sheet .dl-page')`, 8000), 'a quote opens in the quote builder: its lines and the quote as the customer sees it');
   ok(A.errors.length === 0, 'no script errors' + (A.errors.length ? ': ' + A.errors.join(' | ') : ''));
 } catch (e) { ok(false, 'threw: ' + e.stack); }
 chrome.kill('SIGKILL');

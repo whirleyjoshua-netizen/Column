@@ -69,7 +69,8 @@
   // {tokens} in free text.
   function fill(s, d) {
     const map = { business: d.business?.name || d.wsName || '', customer: d.to?.name || '', number: d.number || '', title: d.title || '', total: d.totals ? money(d.totals.total) : '', balance: d.totals ? money(d.totals.balance ?? d.totals.total) : '', due: dayText(d.due), issued: dayText(d.issued), valid: dayText(d.validUntil), phone: d.business?.phone || '', email: d.business?.email || '', website: d.business?.website || '' };
-    return String(s || '').replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m));
+    // A {token} with nothing in it leaves no stray " · " behind.
+    return String(s || '').replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m)).replace(/(\s*·\s*){2,}/g, ' · ').replace(/^\s*·\s*|\s*·\s*$/gm, '');
   }
 
   // The content of one block, laid out from its own top left: ops (rect, text, img, line) and how tall it needs to be.
@@ -244,7 +245,7 @@
     }
     for (const b of footers) {
       const c = content(b, d, accent);
-      pages.forEach((_, i) => put(i, c.ops, b.x, b.y));
+      pages.forEach((_, i) => put(i, c.ops.map((o) => ({ ...o, foot: true })), b.x, b.y));
       frames.push({ id: b.id, page: 0, x: b.x, y: b.y, w: b.w, h: b.h, foot: true });
     }
     return { size, accent, pages, frames };
@@ -252,14 +253,34 @@
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const safeSrc = (u) => (/^(\/[\w\-./?=&%]*|data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+)$/.test(String(u || '')) ? u : '');
-  // Pages as HTML (pt units), for the designer and the customer's page. Each page is a .dl-page of its size.
-  function toHtml(lay) {
-    return lay.pages.map((ops, i) => `<div class="dl-page" data-page="${i}" style="position:relative;width:${lay.size.w}pt;height:${lay.size.h}pt;background:#fff;overflow:hidden">${ops.map((o) => {
-      if (o.t === 'rect') return `<div style="position:absolute;left:${o.x}pt;top:${o.y}pt;width:${o.w}pt;height:${o.h}pt;background:${o.fill};border-radius:${o.r || 0}pt"></div>`;
-      if (o.t === 'line') return `<div style="position:absolute;left:${Math.min(o.x1, o.x2)}pt;top:${o.y1 - o.width / 2}pt;width:${Math.abs(o.x2 - o.x1)}pt;height:${o.width}pt;background:${o.color}"></div>`;
-      if (o.t === 'img') { const src = safeSrc(o.src); return src ? `<img src="${esc(src)}" alt="" style="position:absolute;left:${o.x}pt;top:${o.y}pt;width:${o.w}pt;height:${o.h}pt;object-fit:${o.cover ? 'cover' : 'contain'};object-position:${o.al === 'right' ? 'right' : o.al === 'center' ? 'center' : 'left'} center">` : ''; }
-      return `<div style="position:absolute;left:${o.x}pt;top:${o.y}pt;width:${o.w}pt;font:${o.bold ? 700 : 400} ${o.size}pt/1 Helvetica,Arial,sans-serif;color:${o.color};text-align:${o.align};white-space:pre">${esc(o.str)}</div>`;
-    }).join('')}</div>`).join('');
+  // Pages as HTML, for the designer and the customer's page. Each page is a .dl-page of its size: in points, or with
+  // fluid, in cqw of the box it sits in (container-type: inline-size), so it fills a phone's width or a desktop's.
+  function toHtml(lay, opt = {}) {
+    const W = lay.size.w;
+    const u = opt.fluid ? (v) => `${+(v / W * 100).toFixed(3)}cqw` : (v) => `${v}pt`;
+    const pageBox = opt.fluid ? `width:100%;aspect-ratio:${W}/${lay.size.h}` : `width:${W}pt;height:${lay.size.h}pt`;
+    return lay.pages.map((ops0, i) => {
+      // On a screen, the last page stops under what's on it (its footer moved up with it), instead of a blank sheet.
+      let ops = ops0, box = pageBox;
+      if (opt.fluid && opt.trim !== false && i === lay.pages.length - 1) {
+        const bottom = (o) => (o.t === 'line' ? Math.max(o.y1, o.y2) : o.t === 'text' ? o.y + o.size * 1.3 : o.y + o.h);
+        const body = ops0.filter((o) => !o.foot), feet = ops0.filter((o) => o.foot);
+        const end = Math.max(MARGIN * 2, ...body.map(bottom)) + MARGIN;
+        const footTop = feet.length ? Math.min(...feet.map((o) => (o.t === 'line' ? Math.min(o.y1, o.y2) : o.y))) : lay.size.h;
+        const h = Math.min(lay.size.h, end + (lay.size.h - footTop));
+        const up = lay.size.h - h;
+        if (up > 0) {
+          ops = [...body, ...feet.map((o) => (o.t === 'line' ? { ...o, y1: o.y1 - up, y2: o.y2 - up } : { ...o, y: o.y - up }))];
+          box = `width:100%;aspect-ratio:${W}/${h}`;
+        }
+      }
+      return `<div class="dl-page" data-page="${i}" style="position:relative;${box};background:#fff;overflow:hidden">${ops.map((o) => {
+      if (o.t === 'rect') return `<div style="position:absolute;left:${u(o.x)};top:${u(o.y)};width:${u(o.w)};height:${u(o.h)};background:${o.fill};border-radius:${u(o.r || 0)}"></div>`;
+      if (o.t === 'line') return `<div style="position:absolute;left:${u(Math.min(o.x1, o.x2))};top:${u(o.y1 - o.width / 2)};width:${u(Math.abs(o.x2 - o.x1))};height:${u(o.width)};background:${o.color}"></div>`;
+      if (o.t === 'img') { const src = safeSrc(o.src); return src ? `<img src="${esc(src)}" alt="" style="position:absolute;left:${u(o.x)};top:${u(o.y)};width:${u(o.w)};height:${u(o.h)};object-fit:${o.cover ? 'cover' : 'contain'};object-position:${o.al === 'right' ? 'right' : o.al === 'center' ? 'center' : 'left'} center">` : ''; }
+      return `<div style="position:absolute;left:${u(o.x)};top:${u(o.y)};width:${u(o.w)};font:${o.bold ? 700 : 400} ${u(o.size)}/1 Helvetica,Arial,sans-serif;color:${o.color};text-align:${o.align};white-space:pre">${esc(o.str)}</div>`;
+    }).join('')}</div>`;
+    }).join(opt.fluid ? '<div style="height:14px"></div>' : '');
   }
 
   // A template as saved: known blocks inside the page, numbers rounded, settings checked. Throws on what can't be fixed.

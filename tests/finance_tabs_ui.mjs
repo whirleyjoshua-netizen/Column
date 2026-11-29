@@ -101,7 +101,7 @@ try {
   await A.ev(`document.querySelector('#tool [data-act=new-quote]').click(); true`);
   await A.until(`[...document.querySelectorAll('#sheet .pj-pick-row')].some((b) => /Ann Olsen/.test(b.textContent))`, 8000);
   await A.ev(`[...document.querySelectorAll('#sheet .pj-pick-row')].find((b) => /Ann Olsen/.test(b.textContent)).click(); true`);
-  ok(await A.until(`document.querySelector('.pj-panel .pj-tab.on')?.dataset.tab === 'finance' && document.querySelector('.pj-panel .pj-subtab.on')?.dataset.fin === 'quote'`, 10000), 'it opens a new job for Ann on its Quote tab');
+  ok(await A.until(`!!document.querySelector('#tool .qb .pj-items') && document.querySelector('#tool .qb-who b')?.textContent === 'Ann Olsen'`, 10000), 'it makes a job for Ann and opens it in the quote builder');
   // A member with only Invoices sees only that one.
   await A.ev(`localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(priya.token)})); location.reload(); true`).catch(() => {});
   await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('#tabs [data-tab=work]')`, 15000);

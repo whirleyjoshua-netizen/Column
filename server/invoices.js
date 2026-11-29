@@ -15,7 +15,7 @@ const METHODS = ['cash', 'check', 'card', 'bank', 'other'];
 const DUE_DAYS = 14;
 const CHECK_MS = Number(process.env.INVOICE_CHECK_MS) || 5 * 60_000;
 
-export function invoicesModule({ pdfOf = null, sendPdf = null, mayInvoice = null, clockMinutes = () => null, docsOf = null, bizHtml = () => '', onInvoice = () => {}, bindInvoice = () => {}, flowDueDays = () => null, proofUrl = () => null, stockCost = () => 0, jobMoney = () => ({ expenses: 0, income: 0, committed: 0, entries: [] }), jobBack = () => {}, onPaymentGone = () => {}, notifyAdmins = null, db, save, broadcast, rid, hold = null, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, addMoney, dropMoneyId, publicUrl, emit = () => {} }) {
+export function invoicesModule({ sheetOf = null, pdfOf = null, sendPdf = null, mayInvoice = null, clockMinutes = () => null, docsOf = null, bizHtml = () => '', onInvoice = () => {}, bindInvoice = () => {}, flowDueDays = () => null, proofUrl = () => null, stockCost = () => 0, jobMoney = () => ({ expenses: 0, income: 0, committed: 0, entries: [] }), jobBack = () => {}, onPaymentGone = () => {}, notifyAdmins = null, db, save, broadcast, rid, hold = null, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, addMoney, dropMoneyId, publicUrl, emit = () => {} }) {
   db.invoices ||= {};
   db.payKeys ||= {};
   const money = (c) => ((c || 0) / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -520,6 +520,10 @@ export function invoicesModule({ pdfOf = null, sendPdf = null, mayInvoice = null
       : tot.balance <= 0 ? `<div class="done ok">✓ Paid in full${inv.paidAt ? ' on ' + new Date(inv.paidAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''}. Thank you!</div>`
       : canPay ? `<form class="pay" method="post" action="/i/${token}/pay"><button>Pay ${money(tot.balance)} by card</button><small class="muted">You’ll pay on a secure Stripe page.</small></form>`
       : `<div class="done">${money(tot.balance)} due${inv.due ? ' by ' + day(inv.due) : ''}. Contact ${escHtml(ws.name)} to pay.</div>`;
+    const pdfLink = pdfOf ? `<p class="pdf" style="text-align:center;margin-top:18px;font-size:14px"><a href="/i/${token}/pdf" target="_blank" rel="noopener">Download as PDF</a></p>` : '';
+    // In the team's invoice template (Money → Brand & look), when they picked one: the invoice as it prints, then paying.
+    const sheet = sheetOf?.(ws, docOf(inv));
+    if (sheet) return `${thanks ? '<div class="done ok top">✓ Thank you, your payment went through.</div>' : ''}${sheet}${state}${pdfLink}${(() => { const u = proofUrl(ws); return u ? `<p class="proof" style="text-align:center;margin-top:22px;font-size:14px"><a href="${escHtml(u)}" rel="noopener">🪪 Our licenses &amp; insurance</a></p>` : ''; })()}`;
     return `${thanks ? '<div class="done ok top">✓ Thank you, your payment went through.</div>' : ''}
       <header>${brand.logo ? `<img class="brand" src="${logoUrl(brand.logo)}" alt="">` : ''}<div><b>${escHtml(ws.name)}</b></div></header>
       ${docsOf ? bizHtml(docsOf(ws).business, escHtml) : ''}
@@ -529,7 +533,7 @@ export function invoicesModule({ pdfOf = null, sendPdf = null, mayInvoice = null
       <table><thead><tr><th>Description</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Amount</th></tr></thead><tbody>${lines || '<tr><td colspan="4" class="muted">No lines.</td></tr>'}</tbody></table>
       <div class="sums"><div><span>Subtotal</span><span>${money(tot.subtotal)}</span></div>${tot.discount ? `<div><span>Discount</span><span>−${money(tot.discount)}</span></div>` : ''}${inv.lines.taxRate ? `<div><span>Tax (${inv.lines.taxRate}%)</span><span>${money(tot.tax)}</span></div>` : ''}<div class="total"><span>Total</span><span>${money(tot.total)}</span></div>${paidRows}${inv.payments.length ? `<div class="total"><span>Balance</span><span>${money(tot.balance)}</span></div>` : ''}</div>
       ${inv.note ? `<div class="terms"><small>Note</small><p>${escHtml(inv.note).replace(/\n/g, '<br>')}</p></div>` : ''}
-      ${pdfOf ? `<p class="pdf" style="text-align:center;margin-top:18px;font-size:14px"><a href="/i/${token}/pdf" target="_blank" rel="noopener">Download as PDF</a></p>` : ''}
+      ${pdfLink}
       ${state}${docsOf && docsOf(ws).footer ? `<p class="foot" style="text-align:center;color:var(--muted);font-size:13px;margin-top:22px">${escHtml(docsOf(ws).footer)}</p>` : ''}${(() => { const u = proofUrl(ws); return u ? `<p class="proof" style="text-align:center;margin-top:22px;font-size:14px"><a href="${escHtml(u)}" rel="noopener">🪪 Our licenses &amp; insurance</a></p>` : ''; })()}`;
   }
   function html(res, code, ws, inner) {

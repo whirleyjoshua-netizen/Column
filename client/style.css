@@ -5844,3 +5844,21 @@ body:not(.wide) .contacts-bar { flex-wrap: wrap; } body:not(.wide) .contacts-bar
   #tool .jb-rows.jb-cards { grid-template-columns: 1fr; }
   #tool .jb-cards .jb-row { aspect-ratio: auto; min-height: 150px; }
 }
+
+/* The quote builder (Money → Quotes, a quote): its editor beside the quote as the customer sees it (2026-11-29). */
+.qb { display: flex; flex-direction: column; gap: 12px; }
+.qb-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.qb-title { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.qb-tpl-l { display: flex; align-items: center; gap: 6px; }
+.qb-tpl { padding: 6px 8px; border-radius: 9px; border: 1px solid var(--line); font: inherit; font-size: 13px; }
+.qb-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 1100px) { .qb-body { grid-template-columns: 1fr; } }
+.qb-edit { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.qb-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--card); }
+.qb-who { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.qb-who .mn-h { padding: 0; }
+.qb-card textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13.5px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; }
+.qb-preview { position: sticky; top: 0; background: #ececf1; border-radius: 12px; padding: 14px; max-height: calc(100vh - 200px); overflow: auto; }
+.qb-sheet .dl-page { box-shadow: 0 2px 14px rgba(0, 0, 0, 0.12); }
+.qb-name { font: inherit; font-weight: 600; font-size: 16px; padding: 6px 10px; border: 1px solid transparent; border-radius: 9px; background: none; min-width: 260px; color: var(--text); }
+.qb-name:hover, .qb-name:focus { border-color: var(--line); background: var(--card); }
