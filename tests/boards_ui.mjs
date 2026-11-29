@@ -53,7 +53,10 @@ try {
   ok(await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('#tabs [data-tab=projects]')`, 15000), 'Ada is in');
   ok(await A.ev(`document.querySelector('#tabs [data-tab=projects]').textContent.trim() === 'Boards'`), 'the tab is called Boards');
   await A.ev(`document.querySelector('#tabs [data-tab=projects]').click(); true`);
-  ok(await A.until(`${P('h2')}?.textContent === 'Boards' && !!${P('.pj-new-board')} && !!${P('.pj-use-tpl')}`), 'Boards has + New board and Use a template');
+  // Boards opens on a board now (2026-11-29, boards_tabs_ui); All boards is the list.
+  await A.until(`!!document.querySelector('#projects .bt-all')`, 10000);
+  await A.ev(`document.querySelector('#projects .bt-all').click(); true`);
+  ok(await A.until(`${P('h2')}?.textContent === 'Boards' && !!${P('.pj-new-board')} && !!${P('.pj-use-tpl')}`), 'All boards has + New board and Use a template');
   // + New board: straight onto a blank board.
   await A.tap(P('.pj-new-board'));
   ok(await A.until(`${P('.pj-name')}?.textContent === 'Board' && !!${P('.pj-board')}`), '+ New board opens a blank board, no questions');
@@ -175,7 +178,7 @@ try {
   await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent === 'Scheduled').click(); true`);
   ok(await A.until(`[...document.querySelectorAll('#projects .pj-col-h b')].map((b) => b.textContent).join('|') === 'Scheduled|In progress|Invoiced|Done' && [...document.querySelectorAll('#projects .pj-col')].find((c) => c.querySelector('.pj-col-h b')?.textContent === 'Scheduled').textContent.includes('Kitchen blinds')`), 'the column goes and its job is now Scheduled');
   // Use a template instead: an untouched blank board is swapped for the template.
-  await A.tap(`document.querySelector('#projects .pj-top [aria-label="All boards"]')`);
+  await A.tap(`document.querySelector('#projects .bt-strip [aria-label="All boards"]')`);
   await A.tap(P('.pj-new-board'));
   ok(await A.until(`${P('.pj-name')}?.textContent === 'Board 2' && !!${P('.pj-blank-tpl')}`), 'a second blank board is Board 2');
   await A.tap(P('.pj-blank-tpl'));
@@ -186,9 +189,9 @@ try {
   ok(await A.until(`${P('.pj-name')}?.textContent === 'Sales pipeline'`), 'picking one makes it');
   await sleep(300);
   const names = (await api('GET', '/projects')).map((x) => x.name).sort().join('|');
-  ok(names === 'Board|Sales|Sales pipeline', 'and the untouched Board 2 is gone (the used Board stays): ' + names);
+  ok(names === 'Board|Jobs|Sales|Sales pipeline|Tasks', 'and the untouched Board 2 is gone (the used Board stays; Jobs and Tasks are the team’s own, 2026-11-29): ' + names);
   // Esc from Use a template goes back to the blank board.
-  await A.tap(`document.querySelector('#projects .pj-top [aria-label="All boards"]')`);
+  await A.tap(`document.querySelector('#projects .bt-strip [aria-label="All boards"]')`);
   await A.tap(P('.pj-new-board'));
   await A.until(`${P('.pj-name')}?.textContent === 'Board 2'`);
   await A.tap(P('.pj-blank-tpl'));
@@ -199,9 +202,9 @@ try {
   await A.ev(`document.querySelector('#settingsBtn').click(); true`);
   ok(await A.until(`(() => { const st = document.querySelector('#settings'); if (!st || st.classList.contains('hidden')) return false; const r = st.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 200)); return !!e?.closest('#settings'); })()`), 'Settings opens on top of an open board, not under it');
   await A.ev(`document.querySelector('#settingsBtn').click(); document.querySelector('#tabs [data-tab=projects]').click(); true`);
-  await A.until(`!!document.querySelector('#projects .pj-top [aria-label="All boards"]') || [...document.querySelectorAll('#projects .pj-card')].length > 0`);
+  await A.until(`!!document.querySelector('#projects .bt-strip [aria-label="All boards"]') || [...document.querySelectorAll('#projects .pj-card')].length > 0`);
   // + Campaign → New campaign for this job; its empty brief takes a real click.
-  await A.tap(`document.querySelector('#projects .pj-top [aria-label="All boards"]')`);
+  await A.tap(`document.querySelector('#projects .bt-strip [aria-label="All boards"]')`);
   await A.tap(`[...document.querySelectorAll('#projects .pj-card')].find((c) => c.querySelector('b')?.textContent.trim() === 'Board')`);
   await A.tap(`[...document.querySelectorAll('#projects .pj-card-r')].find((c) => c.textContent.includes('Kitchen blinds'))`);
   // Deleting goes to a 30-day trash, with Undo (the team audit, 2026-11-28).

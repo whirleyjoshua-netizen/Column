@@ -575,7 +575,7 @@ const needsConfirm = (auth) => mailer.mode !== 'off' && !userOf(auth.ws.members.
 const meAccount = (ws, memberId) => {
   const mem = ws.members.find((x) => x.id === memberId);
   const u = userOf(mem);
-  return { email: u?.email || null, emailVerified: !!u?.emailVerified, pendingEmail: u?.pendingEmail || null, mail: mailer.mode !== 'off', bar: mem?.bar || null, calLayers: mem?.calLayers || [], pins: mem?.pins || [], stars: mem?.docStars || [], feedTop: !!mem?.feedTop, twoStep: TS.on(u) };
+  return { email: u?.email || null, emailVerified: !!u?.emailVerified, pendingEmail: u?.pendingEmail || null, mail: mailer.mode !== 'off', bar: mem?.bar || null, calLayers: mem?.calLayers || [], boardTabs: { tabs: (mem?.boardTabs?.tabs || []).filter((id) => db.projects[id]?.wsId === ws.id), active: db.projects[mem?.boardTabs?.active]?.wsId === ws.id ? mem.boardTabs.active : null }, pins: mem?.pins || [], stars: mem?.docStars || [], feedTop: !!mem?.feedTop, twoStep: TS.on(u) };
 };
 // What each person keeps on their tab bar after Home and Day (theirs alone, in their order). Null: the usual three.
 const PIN_RE = /^(rec|proj|camp|chan|stack|doc|card):[A-Za-z0-9_-]{1,64}$/;
@@ -11902,6 +11902,15 @@ async function api(req, res, url) {
     if (b === 'two-step') {
       const keys = ['ip:' + clientIp(req), 'twostep:' + me.id];
       return TS.route(req, res, userOf(me), c, { passOk: (p) => passOk(credOf(me), p), blocked: () => loginBlocked(keys), failed: () => loginFailed(keys), needsConfirm: () => mailer.mode !== 'off' && !userOf(me)?.emailVerified });
+    }
+    // Your open board tabs, like a browser's (2026-11-29): which boards, in order, and the one in front.
+    if (b === 'board-tabs' && !c && m === 'PUT') {
+      const body = await readJson(req);
+      if (!Array.isArray(body.tabs)) return send(res, 400, { error: 'That isn’t a list of boards.' });
+      const tabs = [...new Set(body.tabs.filter((id) => typeof id === 'string' && db.projects[id]?.wsId === ws.id))].slice(0, 20);
+      me.boardTabs = { tabs, active: tabs.includes(body.active) ? body.active : tabs[0] || null };
+      save();
+      return send(res, 200, me.boardTabs);
     }
     // Your own calendar layers. A layer taken away leaves its entries on My plans.
     if (b === 'cal-layers' && !c && m === 'PUT') {

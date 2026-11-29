@@ -67,6 +67,7 @@ await sleep(400);
 const WORK = { Docs: 'docs', 'Jobs & projects': 'projects' };
 const openTools = async (label) => { if (WORK[label]) return A.ev(`document.querySelector('#tabs [data-tab=${WORK[label]}]').click()`); await A.ev(`document.querySelector('#tabs [data-tab=tools]').click()`); await A.tap(`[...document.querySelectorAll('#menu [data-tool]')].find((b) => b.textContent.startsWith(${JSON.stringify(label)}))`); };
 await openTools('Jobs & projects');
+await A.until(`!!document.querySelector('#projects .bt-all')`, 10000); await A.ev(`document.querySelector('#projects .bt-all').click()`); // All boards (2026-11-29: Boards opens on a board)
 await A.tap(`[...document.querySelectorAll('#projects .pj-card')].find((x) => x.textContent.includes('Sales'))`);
 await A.tap(`[...document.querySelectorAll('#projects .pj-open')].find((b) => b.textContent === 'Ben Ortiz')`);
 ok(await A.until(`${pjT('activity')}[...document.querySelectorAll('#projects .pj-tl')].some((x) => x.textContent.includes('Jo added this'))`), 'Ben’s panel has a timeline starting with who added him (its Activity tab)');
@@ -141,7 +142,7 @@ ok(await A.until(`${pjT('files')}[...document.querySelectorAll('#projects .pj-ta
 }
 // Finance pipeline
 await A.tap(`document.querySelector('#projects [aria-label="Close"]')`);
-await A.tap(`document.querySelector('#projects .pj-top [aria-label="All boards"]')`);
+await A.tap(`document.querySelector('#projects .bt-strip [aria-label="All boards"]')`);
 await A.tap(`document.querySelector('#projects [aria-label="Close Boards"]')`);
 await openTools('Money'); // Tools → Finance is Tools → Money (the owner, 2026-11-29)
 ok(await A.until(`[...document.querySelectorAll('#split .pj-fc')].some((x) => x.textContent.includes('Sales · Deals') && x.textContent.includes('$6,200 won') && x.textContent.includes('$12,500'))`), 'Finance shows the pipeline: $12,500 open closing this month, $6,200 won');
