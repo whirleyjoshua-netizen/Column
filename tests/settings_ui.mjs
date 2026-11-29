@@ -103,6 +103,13 @@ try {
   ok(await A.until(`[...document.querySelectorAll('#settings .srow')].some((r) => r.textContent.startsWith('Dispatcher') && r.textContent.includes('Gives: Every job, Contacts'))`), 'the role is saved and says what it gives');
   const dr = (await api('GET', '/state')).workspace.roles.find((x) => x.name === 'Dispatcher');
   ok(dr?.access?.contacts === true && dr.access.allJobs === true && dr.access.chat === undefined, 'only what was changed is saved; the rest follows the team');
+  // The deposit on quotes is the admins' to decide (the owner, 2026-11-29).
+  await open('docs');
+  ok(await A.until(`!!document.querySelector('#settings [data-doc=depositType]')`, 8000), 'Quotes & invoices has the deposit');
+  await A.ev(`(() => { const s = document.querySelector('#settings [data-doc=depositType]'); s.value = 'percent'; s.dispatchEvent(new Event('change')); document.querySelector('#settings [data-doc=depositValue]').value = '30'; document.querySelector('#settings [data-doc=depositAfter]').value = 'pay'; [...document.querySelectorAll('#settings .btns button')].find((b) => b.textContent === 'Save').click(); return true; })()`);
+  let ds = null;
+  for (let i = 0; i < 30 && !ds?.deposit; i++) { await sleep(200); ds = await api('GET', '/docs-settings'); }
+  ok(ds?.deposit?.type === 'percent' && ds.deposit.value === 30 && ds.depositAfter === 'pay', 'an owner sets 30%, paid straight away: ' + JSON.stringify(ds?.deposit));
   // Invite as a Dispatcher (the team audit, step 6: the invite had no role choice).
   await open('members');
   ok(await A.until(`!!document.querySelector('#settings .inv-sec .inv-role[data-role="${dr.id}"]')`), 'Invite by email offers the team’s roles');
