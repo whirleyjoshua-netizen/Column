@@ -13678,7 +13678,7 @@ const FORMS = formsModule({ db, save, broadcast, rid, cleanText, readJson, send,
   canSeeItem: (auth, it) => canSee(auth, 'item', it), recordAt: (id, wsId, memberId) => PJ.recordAt(id, wsId, memberId), recordName: (at) => PJ.recName(at.p, at.rec),
   inventoryOk: (ws, auth) => !!toolsOf(ws).inventory && memberMay(ws, auth, 'inventory'), automate: (...a) => automate(...a), audience: (ws, it) => placeAudience(ws, topItem(it)),
   contactOk: (ws, auth) => !!toolsOf(ws).contacts && memberMay(ws, auth, 'contacts'), contactIn: (ws, id) => { const c = db.contacts[id]; return c && c.wsId === ws.id ? c : null; },
-  dropItem: (id) => deleteItem(id), publicItem, today: (wsId) => teamDay(wsId) });
+  dropItem: (id) => deleteItem(id), publicItem, today: (wsId) => teamDay(wsId), escHtml, clientIp, publicUrl: PUBLIC_URL, offline: (...a) => offline(...a) });
 const ANALYTICS = analyticsModule({ db, save, rid, readJson, cleanText, notifyAdmins: (...a) => notifyAdmins(...a), automate: (...a) => automate(...a), offline, send, isAdmin, isDay, addDays, teamDay, memberMay, memberOff, taskDoers, canSee, INV, PJ });
 // Goals and alerts are checked every 15 minutes (and whenever one is set).
 setInterval(() => { try { ANALYTICS.checkAll(); } catch (e) { alarm('Checking goals and alerts failed', e); } }, Number(process.env.KPI_WATCH_MS) || 15 * 60_000).unref?.();
@@ -13946,6 +13946,8 @@ async function handleRequest(req, res) {
     res.writeHead(302, { Location: `/?go=asset:${tag}`, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' });
     return res.end();
   }
+  // A team's form on a public link (forms.js, docs/forms/PLAN.md step 5).
+  if (url.pathname.startsWith('/f/') && (req.method === 'GET' || req.method === 'POST')) return FORMS.publicPage(req, res, url).catch((e) => { alarm('A public form failed', e); if (!res.headersSent) send(res, 500, 'Something went wrong. Please try again.'); });
   if (url.pathname === '/card.js' && req.method === 'GET') return CARDS.script(req, res);
   if (url.pathname.startsWith('/c/')) return CARDS.publicRoute(req, res, url).catch((e) => { alarm('A business card page failed', e); if (!res.headersSent) send(res, 500, 'Something went wrong. Please try again.'); });
   if (url.pathname.startsWith('/l/') && (req.method === 'GET' || req.method === 'POST')) return LEADS.formPage(req, res, url).catch((e) => { alarm('A lead form failed', e); if (!res.headersSent) send(res, 500, 'Something went wrong. Please try again.'); });

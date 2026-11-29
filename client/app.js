@@ -2225,6 +2225,7 @@
     };
     return h('div', { class: 'fm-card' },
       h('div', { class: 'fm-h' }, h('span', { class: 'fm-ic' }, f.icon || '📋'), h('b', {}, f.name), h('small', {}, ' /' + f.cmd)),
+      f.from ? h('p', { class: 'fm-from' }, '🔗 From ', h('b', {}, f.from.name), [f.from.email, f.from.phone].filter(Boolean).length ? ' · ' + [f.from.email, f.from.phone].filter(Boolean).join(' · ') : '', h('small', {}, ' (public link)')) : null,
       h('dl', { class: 'fm-ans' }, f.answers.flatMap((a) => [h('dt', {}, a.label), h('dd', {}, show(a))])),
       r.text ? h('p', { class: 'fm-res' + (r.pending ? ' wait' : '') }, r.text) : null,
       r.back ? h('p', { class: 'fm-res back' }, `Brought back to ${r.back.place} by ${r.back.by}.`) : null,
@@ -2296,17 +2297,42 @@
     draw();
     syncDoes();
     const del = f ? h('button', { class: 'btn small danger', 'data-label': '1' }, 'Delete form') : null;
+    const pub = f ? formPublicBox(f) : null;
     del?.addEventListener('click', () => confirmClick(del, () => api('DELETE', '/forms/' + f.id).then(() => { closeSheet(); loadForms(); }, (e) => toast(e.message))));
     sheet(f ? `Edit ${f.name}` : 'New form', [h('div', { class: 'fm-edit' },
       h('div', { class: 'row2' }, h('label', {}, 'Name', name), h('label', {}, 'Icon', icon)),
       h('label', {}, 'Command', h('span', { class: 'fm-cmdwrap' }, '/', cmd), h('small', { class: 'hint' }, 'What people type in chat. Letters and digits.')),
       h('div', { class: 'row2' }, h('label', {}, 'Who can send it', who), h('label', {}, 'Sending it will', does)), doesHint, tlab, mlab, slab,
-      h('h4', {}, 'Fields'), list, del)], async () => {
+      h('h4', {}, 'Fields'), list, pub, del)], async () => {
       const body = { name: name.value, cmd: cmd.value, icon: icon.value, who: who.value, action: { kind: does.value, ...(does.value === 'task' ? { text: ttext.value } : {}), ...(does.value === 'money' ? { category: mcat.value } : {}), ...(does.value === 'stage' ? { to: sto.value } : {}) }, fields: D.fields };
       await api(f ? 'PATCH' : 'POST', f ? '/forms/' + f.id : '/forms', body);
       await loadForms();
       if (!$('#settings').classList.contains('hidden')) renderSettings();
     }, f ? 'Save' : 'Make the form');
+  }
+  // A public link for a form (docs/forms/PLAN.md step 5): for customers and subs. Changed here at once, apart from Save.
+  function formPublicBox(f) {
+    const box = h('div', { class: 'fm-pub' });
+    const draw = (x) => {
+      const p = x.public || {};
+      const chats = (S.workspace.channels || []).filter((c) => !c.archived);
+      const on = h('input', { type: 'checkbox', class: 'fm-pub-on', checked: !!p.on });
+      const ch = h('select', { class: 'fm-pub-ch' }, h('option', { value: '' }, '#general'), chats.map((c) => h('option', { value: c.id, selected: c.id === p.channelId }, '#' + c.name)));
+      const thanks = h('input', { class: 'fm-pub-thanks', value: p.thanks || '', placeholder: 'Thanks! We’ll be in touch.' });
+      const set = async (body) => { try { const y = await api('PATCH', `/forms/${f.id}/public`, body); Object.assign(f, y); draw(y); loadForms(); } catch (e) { toast(e.message); draw(f); } };
+      on.addEventListener('change', () => set({ on: on.checked, channelId: ch.value }));
+      ch.addEventListener('change', () => set({ channelId: ch.value }));
+      thanks.addEventListener('change', () => set({ thanks: thanks.value }));
+      const link = p.on && p.url ? h('div', { class: 'fm-pub-link' }, h('code', {}, p.url),
+        h('button', { class: 'btn small fm-pub-copy', onclick: () => navigator.clipboard.writeText(p.url).then(() => toast('Link copied'), () => toast(p.url)) }, 'Copy link'),
+        h('button', { class: 'btn small fm-pub-renew', onclick: (e) => confirmClick(e.currentTarget, () => set({ renew: true })) }, 'Make a new link')) : null;
+      box.replaceChildren(h('h4', {}, 'Public link'),
+        h('label', { class: 'fm-req fm-pub-row' }, on, 'Anyone with the link can fill it in (customers, subs)'),
+        h('small', { class: 'hint' }, 'They give their name and the answers that need no Kloomie account: words, numbers, dates, yes or no, pick one. It can keep the answers or make a task, nothing that touches stock or money. Making a new link stops the old one.'),
+        ...(p.on ? [h('div', { class: 'row2' }, h('label', {}, 'Answers go to', ch), h('label', {}, 'They see after sending', thanks))] : []), ...(link ? [link] : []));
+    };
+    draw(f);
+    return box;
   }
   // What's been sent with a form, in the chats this person is in, and a CSV of it.
   async function formResponses(f) {
