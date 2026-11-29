@@ -20990,7 +20990,7 @@
         if (!mine.length && k > 0) {
           const prev = E.steps[at - 1];
           if (prev && !prev.stage) prev.stage = cols[k].label;
-          else if (prev) toast(`Set which step moves the job to ${cols[k].label}.`);
+          else if (prev && prev.stage.toLowerCase() !== cols[k].label.toLowerCase()) toast(`Set which step moves the job to ${cols[k].label}.`);
         }
         E.open = at;
       });
@@ -21006,7 +21006,7 @@
       const want = kit.fieldsOf(c);
       const next = inCol(k)[0];
       const n = next != null ? E.steps[next] : null;
-      return h('div', { class: 'fb-card' + (E.preview ? ' preview' : ''), 'data-phase': c.label },
+      return h('div', { class: 'fb-card' + (E.preview ? ' is-preview' : ''), 'data-phase': c.label },
         h('div', { class: 'fb-ch' }, h('small', { class: 'muted' }, `${t.icon || ''} ${t.singular || 'Job'}`), h('b', {}, 'A sample job'), h('span', { class: 'fb-stage' }, c.label)),
         n ? h('div', { class: 'fb-next' }, h('small', {}, `Next: ${JB_KIND[n.kind]?.[0] || ''} ${n.name}`), h('span', { class: 'btn small primary-btn fb-fake' }, JB_NEXT[n.kind] || 'Done')) : h('small', { class: 'muted fb-next' }, 'No step here: the job waits.'),
         E.preview
@@ -21029,7 +21029,7 @@
       }, 'Add it');
       setTimeout(() => nm.focus(), 50);
     };
-    const board = h('div', { class: 'fb-board' + (E.preview ? ' preview' : ''), 'data-view': 'board' },
+    const board = h('div', { class: 'fb-board' + (E.preview ? ' is-preview' : ''), 'data-view': 'board' },
       cols.map((c, k) => h('div', { class: 'fb-col', 'data-phase': c.label },
         h('div', { class: 'fb-colh' }, h('b', {}, c.label), h('small', { class: 'muted' }, plural(inCol(k).length, 'step'))),
         E.preview ? null : h('div', { class: 'fb-steps' }, inCol(k).map(chip), h('button', { type: 'button', class: 'linkish fb-add', 'data-act': 'col-add-step', onclick: (e) => addTo(e.currentTarget, k) }, '+ Step')),
