@@ -76,13 +76,14 @@ try {
   // Contacts: All · Clients · Leads.
   await A.ev(`document.querySelector('#workTabs [data-tab=contacts]').click(); true`);
   const names = `[...document.querySelectorAll('#tool .contact-row .contact-name')].map((b) => b.textContent.trim()).filter((x) => /^CT-/.test(x)).sort().join('|')`;
-  ok(await A.until(`[...document.querySelectorAll('#tool .ct-kinds button')].map((b) => b.dataset.kind + ':' + b.textContent.replace(/\\s*\\d+$/, '').trim()).join('|') === 'all:All|clients:Clients|leads:Leads'`, 8000), 'Contacts has All · Clients · Leads: ' + await A.ev(`[...document.querySelectorAll('#tool .ct-kinds button')].map((b) => b.textContent).join('|')`));
+  ok(await A.until(`!!document.querySelector('#tool .ld-rail [data-view=leads]') && !!document.querySelector('#tool .ld-rail [data-view=clients]') && !!document.querySelector('#tool .ld-rail [data-view=all]')`, 8000), 'Leads has Leads, Clients and Everyone in its column (2026-11-29)');
+  await A.ev(`document.querySelector('#tool .ld-rail [data-view=all]').click(); true`);
   ok(await A.until(`(${names}) === 'CT-Ann Client|CT-Lee Lead|CT-Lou Lost|CT-Val Vendor|CT-Vic Angi'`), 'All: everyone');
-  await A.ev(`document.querySelector('#tool .ct-kinds [data-kind=clients]').click(); true`);
+  await A.ev(`document.querySelector('#tool .ld-rail [data-view=clients]').click(); true`);
   ok(await A.until(`(${names}) === 'CT-Ann Client'`, 8000), 'Clients: Ann (she has a job): ' + await A.ev(names));
   ok(await A.until(`/1 job/.test(document.querySelector('#tool .contact-row')?.textContent || '')`), 'with her jobs');
   ok(await A.ev(`!!document.querySelector('#tool [data-act=clients-map]')`), 'Clients has On the map (from the old Clients tab)');
-  await A.ev(`document.querySelector('#tool .ct-kinds [data-kind=leads]').click(); true`);
+  await A.ev(`document.querySelector('#tool .ld-rail [data-view=leads]').click(); true`);
   await sleep(400); await A.shot('ct-desk-leads');
   ok(await A.until(`(${names}) === 'CT-Lee Lead|CT-Vic Angi'`), 'Leads: the two new ones (not the client, the vendor or the lost one): ' + await A.ev(names));
   // Source.
@@ -93,9 +94,9 @@ try {
   await A.ev(`[...document.querySelectorAll('#tool .contact-row')].find((r) => /CT-Vic/.test(r.textContent)).querySelector('.ct-make-client').click(); true`);
   ok(await A.until(`!/CT-Vic/.test(document.querySelector('#tool .contacts').textContent)`, 8000), 'Make client: Vic leaves Leads');
   ok(((await ada('GET', '/contacts')).contacts || []).find((x) => x.id === vic.id)?.stage === 'Client', 'and is a Client');
-  await A.ev(`(() => { const s = document.querySelector('#tool select.ct-source'); s.value = ''; s.dispatchEvent(new Event('change')); document.querySelector('#tool .ct-kinds [data-kind=clients]').click(); return true; })()`);
+  await A.ev(`(() => { const s = document.querySelector('#tool select.ct-source'); s.value = ''; s.dispatchEvent(new Event('change')); document.querySelector('#tool .ld-rail [data-view=clients]').click(); return true; })()`);
   ok(await A.until(`(${names}) === 'CT-Ann Client|CT-Vic Angi'`, 8000), 'Clients: Ann and Vic');
-  await A.ev(`document.querySelector('#tool .ct-kinds [data-kind=all]').click(); true`);
+  await A.ev(`document.querySelector('#tool .ld-rail [data-view=all]').click(); true`);
   // Import from a phone: a contact card file, and Android's contact picker.
   await A.ev(`document.querySelector('#tool .ct-import').click(); true`);
   ok(await A.until(`!!document.querySelector('#sheet [data-imp=sheet]') && !!document.querySelector('#sheet [data-imp=phone]')`), 'Import offers a spreadsheet or phone contacts');
@@ -129,8 +130,8 @@ try {
   await tapGo(A, 'go:more');
   await A.until(`!!document.querySelector('#menuPage [data-go="tab:contacts"]')`);
   await A.ev(`document.querySelector('#menuPage [data-go="tab:contacts"]').click(); true`);
-  ok(await A.until(`!!document.querySelector('#tool .ct-kinds [data-kind=clients]')`, 8000), 'on a phone too');
-  await A.ev(`document.querySelector('#tool .ct-kinds [data-kind=clients]').click(); true`);
+  ok(await A.until(`!!document.querySelector('#tool .ld-rail [data-view=clients]')`, 8000), 'on a phone too');
+  await A.ev(`document.querySelector('#tool .ld-rail [data-view=clients]').click(); true`);
   ok(await A.until(`(${names}) === 'CT-Ann Client|CT-Vic Angi'`, 8000), 'Clients on a phone');
   await sleep(400); await A.shot('ct-phone-clients');
   ok(await A.ev(`document.querySelector('#tool').scrollWidth <= document.querySelector('#tool').clientWidth + 1`), 'nothing runs off the side');
