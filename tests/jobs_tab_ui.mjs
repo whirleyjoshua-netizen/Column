@@ -73,8 +73,12 @@ try {
   await A.ev(`localStorage.setItem('column.token', ${JSON.stringify(JSON.stringify(a.token))}); location.reload(); true`);
   await A.until(`!!document.querySelector('#workTabs [data-tab=jobs]')`, 15000);
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
-  ok(await A.until(`!!document.querySelector('#tool .jb-pipe')`), 'Jobs opens on Overview, with the pipeline');
-  ok(await A.ev(`['overview', 'map', 'jobs', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'an owner’s sub-tabs (Quotes, Invoices and Items are in Money now): Overview, Map, Jobs, Job Flows');
+  // One page (the owner, 2026-11-29): the jobs as cards, the pipeline in a column beside them.
+  ok(await A.until(`!!document.querySelector('#tool .jb-split .jb-side .jb-pipe') && !!document.querySelector('#tool .jb-split .jb-cards')`), 'Jobs opens on the jobs, with the pipeline beside them');
+  ok(await A.ev(`(() => { const m = document.querySelector('#tool .jb-cards').getBoundingClientRect(), sd = document.querySelector('#tool .jb-side').getBoundingClientRect(); return sd.left >= m.right - 1; })()`), 'the pipeline is a column on the right');
+  ok(await A.until(`(() => { const cs = [...document.querySelectorAll('#tool .jb-cards .jb-row')].map((c) => c.getBoundingClientRect()); return cs.length >= 2 && cs.every((r) => r.width <= 270 && Math.abs(r.width / r.height - 1.25) < 0.05); })()`), 'each job is a card of the same proportions (5:4), not a long row: ' + await A.ev(`JSON.stringify([...document.querySelectorAll('#tool .jb-cards .jb-row')].slice(0, 2).map((c) => [Math.round(c.getBoundingClientRect().width), Math.round(c.getBoundingClientRect().height)]))`));
+  ok(await A.ev(`!!document.querySelector('#tool .jb-cards .jb-row .kl-orb') && !!document.querySelector('#tool .jb-cards .jb-row .jb-stage')`), 'with its kind’s orb and its stage in colour');
+  ok(await A.ev(`['jobs', 'map', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'an owner’s sub-tabs: Jobs, Map, Job Flows (Overview is beside the jobs; Quotes, Invoices and Items are in Money)');
   const tileN = (k) => `document.querySelector('#tool [data-pipe=${k}] .jb-tile-n')?.textContent`;
   ok(await A.until(`${tileN('book')} === '2' && ${tileN('today')} === '1'`), 'To book 2 (one at a Book step, and Old job two: New, not on a flow, nothing booked), Booked today 1');
   await A.tap(TOOL('[data-pipe=book]'));
@@ -88,7 +92,7 @@ try {
   await A.ev(`document.querySelector('#tool .ct-kinds [data-kind=clients]').click(); true`);
   ok(await A.until(`[...document.querySelectorAll('#tool .contact-row')].some((r) => /Dana/.test(r.textContent) && /owed/.test(r.textContent))`, 8000), 'Contacts → Clients: Dana, with what she owes');
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
-  await A.until(`!!document.querySelector('#tool [data-jb=overview]')`);
+  await A.until(`!!document.querySelector('#tool [data-jb=jobs]')`);
 
   // The team's schedule is Calendar → Crew (Jobs' Schedule sub-tab went, 2026-11-29): the day, then the week, then a job dragged onto Sam and a day.
   await A.ev(`document.querySelector('#workTabs [data-tab=day]').click(); true`);
@@ -116,11 +120,11 @@ try {
   ok(await A.until(`!document.querySelector('.sheet input[type=date]')`, 5000), '(the visit sheet closes, nothing booked)');
 
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
-  await A.until(`!!document.querySelector('#tool [data-jb=overview]')`);
+  await A.until(`!!document.querySelector('#tool [data-jb=jobs]')`);
 
-  // Move my jobs here.
-  await A.tap(TOOL('[data-jb=overview]'));
-  ok(await A.until(`!!document.querySelector('#tool .jb-move-row[data-move="${tp.id}"]')`), 'Overview offers Move my jobs here for the board');
+  // Move my jobs here: in the pipeline column.
+  await A.tap(TOOL('[data-jb=jobs]'));
+  ok(await A.until(`!!document.querySelector('#tool .jb-side .jb-move-row[data-move="${tp.id}"]')`), 'the pipeline column offers Move my jobs here for the board');
   // A ready-made start: the first request makes the flow and moves one job; the app repeats with that flow for the rest.
   await A.pick(`document.querySelector('#tool .jb-move-row[data-move="${tp.id}"] select')`, 'start:cleaning');
   await A.tap(TOOL(`.jb-move-row[data-move="${tp.id}"] [data-act=move-jobs]`));
@@ -141,7 +145,7 @@ try {
   await B.ev(`localStorage.setItem('column.token', ${JSON.stringify(JSON.stringify(b.token))}); location.reload(); true`);
   await B.until(`!!document.querySelector('#workTabs [data-tab=jobs]')`, 15000);
   await B.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
-  ok(await B.until(`['overview', 'map', 'jobs'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'a member’s sub-tabs (Contacts off): Overview, Map, Jobs');
+  ok(await B.until(`['jobs', 'map'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'a member’s sub-tabs (Contacts off): Jobs, Map');
   await B.tap(TOOL('[data-jb=jobs]'));
   ok(await B.until(`!!document.querySelector('#tool .jb-row[data-job="${jToday.id}"]') && !document.querySelector('#tool .jb-row[data-job="${jBook.id}"]')`), 'Sam’s Jobs list: the job he’s on a visit for, not the other');
   await B.tap(TOOL(`.jb-row[data-job="${jToday.id}"] .jb-main`));

@@ -184,7 +184,7 @@ try {
   await A.ev(`document.querySelector('#day .day-modes [data-view=day]').click(); true`);
   // Jobs has no Schedule sub-tab any more (the owner, 2026-11-29): the team's schedule is Calendar → Crew.
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
-  ok(await A.until(`!!document.querySelector('#tool [data-jb=overview]')`, 8000) && !(await A.ev(`!!document.querySelector('#tool [data-jb=schedule]')`)), 'Jobs has no Schedule sub-tab');
+  ok(await A.until(`!!document.querySelector('#tool [data-jb=jobs]')`, 8000) && !(await A.ev(`!!document.querySelector('#tool [data-jb=schedule]')`)), 'Jobs has no Schedule sub-tab');
   ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
   // ----- step 3: campaigns and money on the calendar (invoices due and quotes expiring for owners and admins) -----
   const cust = await ada('POST', '/contacts', { name: 'Ann Olsen', email: `ann${t2}@t.test` });

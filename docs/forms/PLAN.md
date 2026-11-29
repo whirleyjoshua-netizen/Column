@@ -117,5 +117,42 @@ onto the Finance entry.
 **Tests:** tests/forms4.mjs (5565, CI) and tests/forms4_ui.mjs (5566/9773). tests/finance_view.mjs now expects a
 member's company money to wait.
 
-## Later steps (not built yet)
-5. A public link for a form (customers, subs), and one builder for sign-off forms and campaign question lists.
+## Step 5, part 1: a public link (built 2026-11-29)
+
+**Turning it on:** in the form's editor (Settings → Forms → Edit → Public link), owners and admins tick "Anyone with
+the link can fill it in", pick the chat its answers go to (#general or one they're in), and set the thank-you line.
+"Make a new link" stops the old one.
+
+**The page** (`/f/<key>`) asks for:
+- their name (needed), plus an email and a phone if they like
+- the form's fields that need no account: words, numbers, dates, yes/no, pick one
+
+Teammate, job, equipment, place, contact, stock, photo and signature fields are left off the page. A form that
+*needs* one of those can't go on a link, and neither can one that does anything but keep the answers or make a task:
+nothing from outside touches stock, money or jobs. This is checked when it's turned on, and again whenever the form
+is edited.
+
+**What's sent:**
+- It's a card in that chat, marked as from outside (`form.from`, "🔗 From Ana Burns · … (public link)").
+- It's posted as whoever turned the link on, and a task it makes is theirs.
+- "A form is sent" runs in Flows, with {who} as their name.
+- The link stops taking answers if its chat is deleted or its maker leaves, is paused, or can't use chat.
+
+**Guards:**
+- a hidden field and a time check
+- 10 sends an hour from one address and 300 a day for a form
+- a 40 KB body limit
+- what they type goes in as text
+- no script on the page (`default-src 'none'`), and it isn't indexed
+
+The key is only sent to owners and admins.
+
+**Tests:** tests/forms5.mjs (5567, CI) and tests/forms5_ui.mjs (5568/9774).
+
+## Step 5, part 2 (not built: see below)
+One builder for sign-off forms and campaign question lists. They turned out to be different things:
+- **Sign-off forms** (signoff.js) are documents to sign: a title and lines with {blanks} from the record, signed into
+  a PDF.
+- **Campaign question lists** are campaign lists of kind "form", made from an uploaded doc.
+
+Merging them into chat forms would mean rebuilding both, so this waits for the owner's call.
