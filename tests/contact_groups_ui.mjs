@@ -114,6 +114,8 @@ try {
   await A.ev(`location.reload(); true`).catch(() => {});
   await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('#tabs [data-tab=projects]')`, 15000);
   await A.ev(`document.querySelector('#tabs [data-tab=projects]').click(); true`);
+  await A.until(`!!document.querySelector('#projects .bt-all')`, 10000);
+  await A.ev(`document.querySelector('#projects .bt-all').click(); true`); // All boards (2026-11-29)
   await A.tap(`[...document.querySelectorAll('#projects .pj-card')].find((c) => c.textContent.includes('Board'))`);
   await A.tap(`document.querySelector('#projects .pj-card-r')`);
   await A.until(`!!document.querySelector('#projects .pj-cust .linkish')`);

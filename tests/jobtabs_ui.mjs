@@ -113,7 +113,7 @@ ok(!!crm?.id, '(setup) a CRM board ' + (crm?.error || ''));
 const ct = crm.types[0];
 await api('POST', `/projects/${crm.id}/records`, { typeId: ct.id, values: { [ct.primary]: 'Dana Ruiz' } });
 await sleep(400);
-await A.tap(`document.querySelector('#projects .pj-top [aria-label="All boards"]')`);
+await A.tap(`document.querySelector('#projects [aria-label="All boards"]')`); // in the tab strip now (2026-11-29)
 await A.until(`[...document.querySelectorAll('#projects .pj-card')].length >= 2`, 8000);
 await A.tap(`[...document.querySelectorAll('#projects .pj-card')].find((c) => c.textContent.includes(${JSON.stringify(crm.name)}))`);
 ok(await A.until(`[...document.querySelectorAll('#projects .pj-types button')].some((b) => b.textContent.includes(${JSON.stringify(ct.name)}))`, 8000) || true, '(setup) the CRM board');

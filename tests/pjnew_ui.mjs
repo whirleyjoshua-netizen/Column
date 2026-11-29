@@ -48,18 +48,24 @@ try {
   await A.ev(`localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(auth.token)})); location.reload(); true`).catch(() => {});
   ok(await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('#tabs [data-tab=projects]')`, 15000), 'Ada is in, with Projects');
   await A.ev(`document.querySelector('#tabs [data-tab=projects]').click(); true`);
-  // No projects yet: the page itself is the picker, no sheet.
-  ok(await A.until(`!!${P('.pjn.pjn-first')}`), 'with no projects, Projects at full size is the list of kinds, in the page');
+  // Boards opens on a board now (2026-11-29): a new team has an empty Job board and Task board; All boards → Use a template is every way to start.
+  ok(await A.until(`!!${P('.pj-board')} && !!${P('.bt-tab.on')}`, 10000), 'a new team’s Boards opens on its Job board');
   ok(await A.ev(`document.querySelector('#sheet').classList.contains('hidden')`), 'no pop-up sheet');
+  await A.ev(`document.querySelector('#projects .bt-all').click(); true`);
+  await A.until(`[...document.querySelectorAll('#projects .btn')].some((b) => b.textContent === 'Use a template')`);
+  await A.tap(`[...document.querySelectorAll('#projects .btn')].find((b) => b.textContent === 'Use a template')`);
+  await A.until(`!!${P('.pjn')}`);
   await sleep(300); await shot('pjn-empty');
-  ok(await rows() === 'Blank board|Jobs for a trade business|Software team|Agency client work|UGC|Team projects|Sales pipeline|Equipment & assets|Start blank|Something else? Describe how you work', 'every way to start is one row: ' + await rows());
-  ok(await A.ev(`[...document.querySelectorAll('#projects .pjn-group')].map((g) => g.textContent.replace('// ', '')).join('|')`) === 'Start blank|Construction & Trades|Technology & Software|Creative & Agencies|Business Operations|Draft it with AI', 'a blank board first, then the four kinds, plus AI');
+  ok(await rows() === 'Blank board|Task board|Jobs for a trade business|Software team|Agency client work|UGC|Team projects|Sales pipeline|Equipment & assets|Start blank|Something else? Describe how you work', 'every way to start is one row: ' + await rows());
+  ok(await A.ev(`[...document.querySelectorAll('#projects .pjn-group')].map((g) => g.textContent.replace('// ', '')).join('|')`) === 'Start blank|Tasks|Construction & Trades|Technology & Software|Creative & Agencies|Business Operations|Draft it with AI', 'a blank board first, a task board, then the four kinds, plus AI: ' + await A.ev(`[...document.querySelectorAll('#projects .pjn-group')].map((g) => g.textContent.replace('// ', '')).join('|')`));
   // One project, then + New project opens the page (not a sheet).
   const sales = await api('POST', '/projects', { template: 'crm', name: 'Sales' });
   await A.ev(`location.reload(); true`).catch(() => {});
   await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('#tabs [data-tab=projects]')`, 15000);
   await A.ev(`document.querySelector('#tabs [data-tab=projects]').click(); true`);
-  ok(await A.until(`!!${P('.pj-grid')}`), 'with a project, Projects lists them as before');
+  await A.until(`!!document.querySelector('#projects .bt-all')`, 10000);
+  await A.ev(`document.querySelector('#projects .bt-all').click(); true`);
+  ok(await A.until(`!!${P('.pj-grid')}`), 'All boards lists them as before');
   await A.tap(`[...document.querySelectorAll('#projects .btn')].find((b) => b.textContent === 'Use a template')`);
   ok(await A.until(`!!${P('.pjn:not(.pjn-first)')} && ${P('.pj-head h2')}.textContent === 'New board'`), 'Use a template opens the New board page');
   ok(await A.ev(`document.querySelector('#sheet').classList.contains('hidden')`), 'still no sheet');
@@ -87,7 +93,7 @@ try {
   await A.tap(P('.pjn-create'));
   ok(await A.until(`${P('.pj-name')}?.textContent === 'Ops'`), 'Create makes it and opens it');
   // Trades: pick the kinds of work right there.
-  await A.tap(`document.querySelector('#projects .pj-top [aria-label="All boards"]')`);
+  await A.tap(`document.querySelector('#projects .bt-strip [aria-label="All boards"]')`);
   await A.tap(`[...document.querySelectorAll('#projects .btn')].find((b) => b.textContent === 'Use a template')`);
   await A.until(`!!${P('.pjn')}`);
   await A.tap(`[...document.querySelectorAll('#projects .pjn-row')].find((b) => b.textContent.includes('Jobs for a trade business'))`);
@@ -103,7 +109,7 @@ try {
   await A.tap(P('.pjn-create'));
   ok(await A.until(`${P('.pj-name')}?.textContent === 'Field jobs' && [...document.querySelectorAll('#projects .pj-types button')].some((b) => b.textContent.includes('Quotes'))`, 8000), 'Create makes the jobs project, with quotes');
   // Escape goes back; Describe shows its box in the page.
-  await A.tap(`document.querySelector('#projects .pj-top [aria-label="All boards"]')`);
+  await A.tap(`document.querySelector('#projects .bt-strip [aria-label="All boards"]')`);
   await A.tap(`[...document.querySelectorAll('#projects .btn')].find((b) => b.textContent === 'Use a template')`);
   await A.until(`!!${P('.pjn')}`);
   await A.tap(`[...document.querySelectorAll('#projects .pjn-row')].find((b) => b.textContent.includes('Describe how you work'))`);
@@ -115,6 +121,8 @@ try {
   await A.until(`!document.body.classList.contains('wide')`);
   if (await A.ev(`document.querySelector('#projects').classList.contains('hidden')`)) { await A.ev(`(document.querySelector('[data-tab=projects]') || document.querySelector('#tabs [data-tab=work]')).click(); true`); }
   await A.until(`!document.querySelector('#projects').classList.contains('hidden')`);
+  if (!(await A.ev(`!!document.querySelector('#projects .pj-grid')`))) await A.ev(`document.querySelector('#projects .bt-all')?.click(); true`); // All boards (2026-11-29)
+  await A.until(`[...document.querySelectorAll('#projects .btn')].some((b) => b.textContent === 'Use a template')`);
   await A.tap(`[...document.querySelectorAll('#projects .btn')].find((b) => b.textContent === 'Use a template')`);
   const narrow = await A.until(`!document.querySelector('#sheet').classList.contains('hidden') && document.querySelectorAll('#sheet .pj-kind').length === 4`);
   if (!narrow) console.log('NARROW:', await A.ev(`document.body.className + ' :: ' + document.querySelector('#sheet').className + ' :: ' + document.querySelectorAll('#sheet .pj-kind').length + ' :: ' + !!document.querySelector('#projects .pjn') + ' :: ' + document.querySelector('#projects').className`));

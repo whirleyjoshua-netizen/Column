@@ -50,6 +50,8 @@ await A.until(`!document.querySelector('#app')?.classList.contains('hidden') && 
 const token = await A.ev(`JSON.parse(localStorage.getItem('column.token'))`);
 const api = async (m, p, body) => (await fetch(APP + 'api' + p, { method: m, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined })).json();
 await A.until(`!!document.querySelector('#tabs [data-tab=projects]')`, 10000); await A.ev(`document.querySelector('#tabs [data-tab=projects]').click()`);
+await A.until(`!!document.querySelector('#projects .bt-all')`, 10000); await A.ev(`document.querySelector('#projects .bt-all').click()`); // All boards (2026-11-29: Boards opens on a board)
+await A.until(`[...document.querySelectorAll('#projects .btn')].some((b) => b.textContent === 'Use a template')`);
 await A.tap(`[...document.querySelectorAll('#projects .btn')].find((b) => b.textContent === 'Use a template')`);
 // Jobs for a trade business (picked first), named, the kinds of work beside it with "We bid on jobs too" (full size, 2026-11-19).
 await A.until(`!!document.querySelector('#projects .pjn-row')`);

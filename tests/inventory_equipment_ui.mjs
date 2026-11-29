@@ -113,6 +113,8 @@ try {
   const proj = (await api('GET', '/state')).projects.find((x) => x.id === ap.id);
   ok(proj?.archived === true && proj.archivedWhy === 'inventory', 'moving it into Inventory archived the Equipment & assets project');
   await A.ev(`document.querySelector('#split .split-close')?.click(); document.querySelector('#tabs [data-tab=projects]').click(); true`);
+  await A.until(`!!document.querySelector('#projects .bt-all')`, 10000);
+  await A.ev(`document.querySelector('#projects .bt-all').click(); true`); // All boards: the list, with Archived (2026-11-29)
   ok(await A.until(`!!document.querySelector('#projects .pj-archived') && document.querySelector('#projects .pj-archived summary').textContent === 'Archived (1)' && /Moved into Inventory/.test(document.querySelector('#projects .pj-arch').textContent) && ![...document.querySelectorAll('#projects .pj-card')].some((c) => c.textContent.includes(${JSON.stringify(proj.name)}))`), 'Projects: off the list, under Archived (1), “Moved into Inventory”');
   await A.ev(`document.querySelector('#projects .pj-archived').open = true; true`);
   await A.tap(`document.querySelector('#projects .pj-arch .linkish')`);
