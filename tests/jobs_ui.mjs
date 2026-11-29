@@ -47,7 +47,9 @@ const btnText = (scope, text) => `[...document.querySelectorAll(${JSON.stringify
 const shot = async (name) => { if (!process.env.SHOTS) return; await sleep(500); const r = await A.cmd('Page.captureScreenshot', { format: 'png' }); FS.writeFileSync(`${process.env.SHOTS}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const TOOL = (sel) => `document.querySelector('#tool ${sel}')`;
 // A Jobs sub-tab, clicked once it's there (the tool redraws as its lists arrive, so the click and the look are one step).
-const jbTab = async (k) => { await A.until(`(() => { const e = document.querySelector('#tool [data-jb=${k}]'); if (!e) return false; e.click(); return true; })()`, 10000); await sleep(250); };
+const jbTab = async (k) => { await A.until(`(() => { if (!document.querySelector('#tool [data-jb]')) document.querySelector('#workTabs [data-tab=jobs]')?.click(); const e = document.querySelector('#tool [data-jb=${k}]'); if (!e) return false; e.click(); return true; })()`, 10000); await sleep(250); };
+// Money's sub-tabs (the owner, 2026-11-29): Quotes, Invoices, Budgets and Items moved there.
+const moneyTab = async (k) => { await A.until(`(() => { if (!document.querySelector('#tool .fin-tabs')) document.querySelector('#workTabs [data-tab=money]')?.click(); const e = document.querySelector('#tool .fin-tabs [data-fin=${k}]'); if (!e) return false; e.click(); return true; })()`, 10000); await sleep(250); };
 // Open a job from the Jobs list (Workspace → Jobs), as clicking its row does.
 const openJobIn = async (id) => { await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`); await A.until(`!!document.querySelector('#tool [data-jb=jobs]')`); await jbTab('jobs'); await A.until(`!!document.querySelector('#tool .jb-row[data-job="${id}"]')`, 8000); await A.tap(TOOL(`.jb-row[data-job="${id}"] .jb-main`)); await A.until(`!!document.querySelector('#projects .jb-card')`, 8000); };
 try {
@@ -121,8 +123,8 @@ try {
   // Phase 2 (docs/jobflows/PHASE2.md §5): Items, the builder's billing, the Quote step, the automatic invoice, and
   // Quotes and Invoices in Jobs.
   // Quotes and Invoices are Workspace tabs of their own (the owner, 2026-11-29); Clients is in Contacts.
-  ok(await A.ev(`['overview', 'jobs', 'items', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`), 'an owner’s Jobs has Overview, Jobs, Items and Job Flows: ' + await A.ev(`[...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`));
-  await jbTab('items');
+  ok(await A.ev(`['overview', 'jobs', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`), 'an owner’s Jobs has Overview, Jobs and Job Flows (Items is in Money): ' + await A.ev(`[...document.querySelectorAll('#tool [data-jb]')].map((b) => b.dataset.jb).join()`));
+  await moneyTab('items');
   ok(await A.until(`!!${TOOL('[data-act=new-item]')}`), 'Items opens, with + New item');
   await A.tap(TOOL('[data-act=new-item]'));
   await A.until(`!document.querySelector('#sheet').classList.contains('hidden')`);
@@ -162,7 +164,7 @@ try {
   ok(await A.until(`[...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Quoted cleans') && r.textContent.includes('changes not published'))`, 8000), 'a draft that changes only the due days says it has changes not published');
   await api('PATCH', `/job-flows/${qf.id}`, { dueDays: 10 });
   // Items: archive and bring back.
-  await jbTab('items');
+  await moneyTab('items');
   await A.until(`!!${TOOL(`.jb-row[data-item="${canId}"] [data-act=archive]`)}`);
   await A.tap(TOOL(`.jb-row[data-item="${canId}"] [data-act=archive]`));
   ok(await A.until(`!!document.querySelector('#tool .jb-gone .jb-row[data-item="${canId}"] [data-act=restore]')`), 'archiving an item moves it under Archived');
@@ -192,10 +194,13 @@ try {
   await api('POST', `/jobs/${aj.job.id}/steps/${afPub.version.body.steps[1].id}/done`);
   ok(await A.until(`document.querySelector('#projects .jb-step[data-state=done][data-step="${afPub.version.body.steps[2].id}"]') && (document.querySelector('#projects .jb-auto')?.textContent || '').includes('Made and sent by itself (INV-')`, 8000), 'Clean done: the invoice is made and sent by itself, and the step says so: ' + JSON.stringify((await api('GET', `/jobs/${aj.job.id}/run`)).run?.steps?.map((x) => [x.name, x.state, x.waiting, x.invoice])) + ' | ' + await A.ev(`document.querySelector('#projects .jb-auto')?.textContent + ' / ' + [...document.querySelectorAll('#projects .jb-step')].map((x) => x.dataset.state).join()`));
   // Quotes and Invoices are Workspace tabs of their own (the owner, 2026-11-29), not Jobs' sub-tabs.
-  await A.ev(`document.querySelector('#workTabs [data-tab=quotes]').click(); true`);
-  ok(await A.until(`!!document.querySelector('#tool .fin-q-f')`, 8000), 'the Quotes tab is the team’s quotes list');
-  await A.ev(`document.querySelector('#workTabs [data-tab=invoices]').click(); true`);
-  ok(await A.until(`[...document.querySelectorAll('#tool .fin-inv')].some((r) => r.textContent.includes('INV-'))`, 8000), 'the Invoices tab lists the invoice the flow sent');
+  // (Money, the owner 2026-11-29: Quotes and Invoices are its sub-tabs.)
+  await A.ev(`document.querySelector('#workTabs [data-tab=money]').click(); true`);
+  await A.until(`!!document.querySelector('#tool .fin-tabs [data-fin=quotes]')`, 8000);
+  await A.ev(`document.querySelector('#tool .fin-tabs [data-fin=quotes]').click(); true`);
+  ok(await A.until(`!!document.querySelector('#tool .fin-q-f')`, 8000), 'Money → Quotes is the team’s quotes list');
+  await A.ev(`document.querySelector('#tool .fin-tabs [data-fin=invoices]').click(); true`);
+  ok(await A.until(`[...document.querySelectorAll('#tool .fin-inv')].some((r) => r.textContent.includes('INV-'))`, 8000), 'Money → Invoices lists the invoice the flow sent');
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
   await A.until(`!!document.querySelector('#tool .jb-tabs')`, 8000);
   await jbTab('jobs');
