@@ -5686,6 +5686,27 @@ body:not(.wide) .cal-layer { min-height: 36px; padding: 4px 10px; }
 .cl-row { display: flex; align-items: center; gap: 8px; }
 .cl-row input { flex: 1; min-width: 0; }
 .cl-add { align-self: flex-start; }
+/* Jobs → Map: the map and a by-day list beside it (stacked when narrow); pins and dots in each person's colour. */
+.jm-wrap { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.jm-wrap .jm-map { flex: 1 1 420px; height: min(68vh, 640px); }
+.jm-list { flex: 1 1 280px; max-height: min(68vh, 640px); overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.jm-list .jm-day { margin-top: 6px; }
+.jm-job { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--card); cursor: pointer; }
+.jm-job:hover { border-color: var(--accent); }
+.jm-job.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.jm-job .row2 { display: flex; gap: 6px; margin-top: 4px; }
+.jm-top { display: flex; align-items: center; gap: 6px; }
+.jm-top small { margin-left: auto; }
+.jm-time { font-weight: 600; }
+.jm-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.jm-who { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.jm-legend { margin: 0 0 10px; }
+.jm-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-size: 12px; }
+.jm-pick { cursor: pointer; color: inherit; }
+.jm-pick.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); font-weight: 600; }
+.jm-nav { display: inline-flex; gap: 4px; align-items: center; }
+.jm-nav input[type=date] { padding: 4px 6px; }
+
 /* Contacts: All · Clients · Leads, a lead's Make client, a client's jobs (2026-11-29). */
 .ct-kinds-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px; }
 .ct-kinds { display: inline-grid; grid-auto-columns: minmax(78px, auto); }

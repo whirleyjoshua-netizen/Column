@@ -1167,6 +1167,8 @@ export function jobFlowsModule(ctx) {
 
       // a === 'jobs'
       if (m === 'GET' && b === 'overview' && !c) return send(res, 200, overview(ws, auth));
+      // Jobs → Map: the same points as Map → Jobs, here with Jobs (not the Map tool) as its switch.
+      if (m === 'GET' && b === 'map' && !c) { const out = await mapJobs(ws, auth, new URL(req.url, 'http://x').searchParams); return send(res, out.status || 200, out.body); }
       if (m === 'GET' && b === 'clients' && !c) {
         if (!memberMay(ws, auth, 'contacts')) return send(res, 403, { error: 'Your team’s owners and admins have turned Contacts off for members.' });
         return send(res, 200, { clients: clients(ws, auth) });
@@ -1800,6 +1802,18 @@ export function jobFlowsModule(ctx) {
     const undated = qs.get('undated') === '1';
     const admin = isAdmin(auth);
     const jobs = [], clientsOnJobs = new Set();
+    // The team's job visits in the range, by job, gathered once (a visit is one entry per person on it).
+    const byVisit = new Map();
+    for (const e of Object.values(db.entries || {})) {
+      if (e.wsId !== ws.id || !e.visitId || !e.recordId || !isDay(e.date || '') || e.date < from || e.date > to) continue;
+      (byVisit.get(e.visitId) || byVisit.set(e.visitId, []).get(e.visitId)).push(e);
+    }
+    const visitsIn = new Map();
+    for (const list of byVisit.values()) {
+      const e = list[0];
+      (visitsIn.get(e.recordId) || visitsIn.set(e.recordId, []).get(e.recordId)).push({ id: e.visitId, kind: e.visit || 'Visit', date: e.date, start: e.start ?? null, end: e.end ?? null, done: list.every((x) => x.done), memberIds: [...new Set(list.map((x) => x.memberId))] });
+    }
+    const nameOf = (id) => memberOf(ws, id)?.name || null;
     for (const p of Object.values(db.projects)) {
       if (p.wsId !== ws.id || !PJ.sees(p, auth.memberId)) continue;
       const lists = p.types.filter(isJobList);
@@ -1815,17 +1829,26 @@ export function jobFlowsModule(ctx) {
         const df = fieldBy(t, (f) => f.key === 'scheduled');
         const sd = String((df && rec.values[df.id]) || '').slice(0, 10);
         const scheduled = isDay(sd) ? sd : null;
-        if (scheduled ? scheduled < from || scheduled > to : !undated) continue;
+        // In the range by its Scheduled day or by a visit in it (a job with visits on several days shows on each).
+        const visits = (visitsIn.get(rec.id) || []).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : (x.start ?? -1) - (y.start ?? -1))).slice(0, 20);
+        const inRange = scheduled && scheduled >= from && scheduled <= to;
+        if (!inRange && !visits.length && (scheduled || !undated)) continue;
         if (contact) clientsOnJobs.add(contact.id); // a client with a job on this map isn't a point of its own
         const sf = fieldBy(t, (f) => f.type === 'select' && ['status', 'stage'].includes(f.key));
         const run = shownRun(rec.id);
         const cur = run?.status === 'active' ? currentGoal(run) : null;
-        jobs.push({ kind: 'job', id: rec.id, name: PJ.recName(p, rec), address, stage: (sf && sf.choices.find((x) => x.id === rec.values[sf.id])?.label) || null, flow: run?.flowName || null, next: cur?.step?.name || null, scheduled });
+        // Who's on it: the job's person fields (crew lead, assigned to…) and everyone on its visits in the range.
+        const who = new Set(t.fields.filter((f) => f.type === 'person' && rec.values[f.id]).map((f) => rec.values[f.id]));
+        for (const v of visits) for (const id of v.memberIds) who.add(id);
+        const people = [...who].map((id) => ({ id, name: nameOf(id) })).filter((x) => x.name);
+        const client = contact?.wsId === ws.id ? contact.name || contact.company || null : null;
+        jobs.push({ kind: 'job', id: rec.id, projectId: p.id, name: PJ.recName(p, rec), address, client, stage: (sf && sf.choices.find((x) => x.id === rec.values[sf.id])?.label) || null, flow: run?.flowName || null, next: cur?.step?.name || null, scheduled, day: (inRange ? scheduled : null) || visits[0]?.date || scheduled, people,
+          visits: visits.map((v) => ({ ...v, people: v.memberIds.map(nameOf).filter(Boolean) })) });
       }
     }
     const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-    jobs.sort((a, b) => cmp(a.scheduled || '~', b.scheduled || '~') || cmp(a.name, b.name) || cmp(a.id, b.id));
-    const clients = !admin ? [] : Object.values(db.contacts || {}).filter((x) => x.wsId === ws.id && !x.deletedAt && String(x.address || '').trim() && !clientsOnJobs.has(x.id))
+    jobs.sort((a, b) => cmp(a.day || '~', b.day || '~') || cmp(a.name, b.name) || cmp(a.id, b.id));
+    const clients = !admin || qs.get('clients') === '0' ? [] : Object.values(db.contacts || {}).filter((x) => x.wsId === ws.id && !x.deletedAt && String(x.address || '').trim() && !clientsOnJobs.has(x.id))
       .map((x) => ({ kind: 'client', id: x.id, name: x.name || 'Client', address: String(x.address).trim() })).sort((a, b) => cmp(a.name, b.name) || cmp(a.id, b.id));
     const all = [...jobs, ...clients];
     const shown = all.slice(0, MAP_MAX);
