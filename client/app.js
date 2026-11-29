@@ -3577,8 +3577,55 @@
   const rid8 = () => Math.random().toString(36).slice(2, 10);
   const taskLayer = (t) => (t.goalId || t.recordId ? 'work' : 'todo');
   const entryLayer = (e) => (e.layer && myLayers().some((l) => l.id === e.layer) ? 'u:' + e.layer : e.cal?.imported ? 'linked' : e.visitId ? 'visits' : e.taskId && taskById(e.taskId) ? taskLayer(taskById(e.taskId)) : 'plans');
-  const calEntriesOn = (k) => entriesOn(k).filter((e) => calOn(entryLayer(e)));
-  const calTask = (t) => calOn(taskLayer(t));
+  const calEntriesOn = (k) => (calTeamOn(S.me?.memberId) ? entriesOn(k).filter((e) => calOn(entryLayer(e))) : []);
+  const calTask = (t) => calOn(taskLayer(t)) && calTeamOn(S.me?.memberId);
+  // Team (the owner, 2026-11-29): whose work is on the calendar. Everyone by default; picks kept on this device as the
+  // ones taken off, so someone new shows. Teammates' job visits and the tasks given them, not their own plans (those
+  // stay theirs). For owners and admins, and members when the team's schedule is on for them, as on the Team page.
+  const calTeamMay = () => memberMay('teamSchedule') && (S.workspace?.members || []).filter((m) => !m.paused).length > 1;
+  const calTeamOff = () => { const v = store.get('calTeam', null); return new Set(Array.isArray(v?.off) ? v.off : []); };
+  const calTeamOn = (id) => !calTeamMay() || !calTeamOff().has(id);
+  const calMates = () => (S.workspace?.members || []).filter((m) => !m.paused && m.id !== S.me?.memberId);
+  // Teammates' visits a week at a time (/schedule?week, the Crew view's), kept a minute.
+  const CALTM = { weeks: new Map(), busy: new Set() };
+  const sundayOf = (k) => addDays(k, -keyDate(k).getDay());
+  function calTeamWeek(k) {
+    const w = sundayOf(k), got = CALTM.weeks.get(w);
+    if ((!got || Date.now() - got.at > 60_000) && !CALTM.busy.has(w)) {
+      CALTM.busy.add(w);
+      api('GET', '/schedule?week=' + w).then((x) => { CALTM.weeks.set(w, { at: Date.now(), people: x.people || [] }); })
+        .catch(() => CALTM.weeks.set(w, { at: Date.now(), people: [] }))
+        .finally(() => { CALTM.busy.delete(w); if (S.tab === 'day' && D.sub === 'schedule' && D.scroll) renderDay(); });
+    }
+    return got?.people || [];
+  }
+  function calTeamItems(k) {
+    if (!calTeamMay()) return [];
+    const mates = calMates().filter((m) => calTeamOn(m.id));
+    if (!mates.length) return [];
+    const first = (id) => (memberName(id) || '').split(' ')[0];
+    const out = [];
+    if (calOn('visits')) {
+      const i = keyDate(k).getDay(), mine = new Set(calTeamOn(S.me?.memberId) ? entriesOn(k).map((e) => e.visitId).filter(Boolean) : []);
+      const byVisit = new Map();
+      for (const pp of calTeamWeek(k)) {
+        if (!mates.some((m) => m.id === pp.id)) continue;
+        for (const v of pp.cells?.[i] || []) {
+          if (mine.has(v.id)) continue;
+          const x = byVisit.get(v.id) || byVisit.set(v.id, { v, who: [] }).get(v.id);
+          x.who.push(pp.id);
+        }
+      }
+      for (const { v, who } of [...byVisit.values()].sort((a, b) => (a.v.start ?? 9999) - (b.v.start ?? 9999))) {
+        out.push({ text: `${v.start != null ? fmtTime(v.start) + ' ' : ''}${who.map(first).join(', ')} · ${v.kind ? v.kind + ', ' : ''}${v.label}`, who: who[0], team: true, done: v.done, open: () => openRecord(v.recordId) });
+      }
+    }
+    for (const t of S.tasks) {
+      if (t.done || t.due !== k || !t.assigneeId || t.assigneeId === S.me?.memberId || !mates.some((m) => m.id === t.assigneeId) || !calOn(taskLayer(t))) continue;
+      out.push({ text: `${first(t.assigneeId)}: ${t.text}`, who: t.assigneeId, team: true, task: true, open: () => showStep(t) });
+    }
+    return out;
+  }
   const calBills = (k) => (calOn('money') ? billsDueOn(k) : []);
   // Step 3: what else has a date. Campaigns: the days they start and end. Money, for owners and admins (who see
   // prices): invoices sent and not paid, on the day they're due, and quotes waiting, on their last day.
@@ -3592,7 +3639,7 @@
       .finally(() => { CALX.busy = false; if (S.tab === 'day' && D.sub === 'schedule' && D.scroll) renderDay(); });
   }
   function calExtras(k) {
-    const out = [];
+    const out = calTeamItems(k);
     if (calOn('camps')) for (const c of S.campaigns || []) {
       if (c.archived) continue;
       const open = () => { closeTool(); setTab('camps'); openCampaign(c.id); };
@@ -3629,11 +3676,45 @@
     menu.hidden = !CALV.open;
     const on = CAL_LAYERS.filter(([k]) => calOn(k)).length + myLayers().filter((x) => calOn('u:' + x.id)).length;
     const btn = h('button', { type: 'button', class: 'btn small cal-views-btn', 'aria-haspopup': 'true', 'aria-expanded': String(CALV.open), title: `${on} of ${CAL_LAYERS.length + myLayers().length} showing`,
-      onclick: (e) => { e.stopPropagation(); CALV.open = !CALV.open; menu.hidden = !CALV.open; btn.setAttribute('aria-expanded', String(CALV.open)); } }, 'Views ', h('span', { class: 'cal-views-caret', 'aria-hidden': 'true' }, '▾'));
+      onclick: (e) => { e.stopPropagation(); CALV.open = !CALV.open; if (CALV.open) closeCalTeam(); menu.hidden = !CALV.open; btn.setAttribute('aria-expanded', String(CALV.open)); } }, 'Views ', h('span', { class: 'cal-views-caret', 'aria-hidden': 'true' }, '▾'));
+    return [btn, menu, ...calTeamBar(() => { CALV.open = false; menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); })];
+  }
+  // Team, beside Views: a box for each person (you too), with Only to see just them, and Everyone.
+  const CALT = { open: false };
+  function calTeamBar(closeViews) {
+    if (!calTeamMay()) return [];
+    const people = [S.workspace.members.find((m) => m.id === S.me?.memberId), ...calMates()].filter(Boolean);
+    const off = calTeamOff();
+    const save = (set) => { store.set('calTeam', { off: [...set] }); renderDay(); };
+    const row = (m) => {
+      const cb = h('input', { type: 'checkbox', 'data-member': m.id, checked: !off.has(m.id), onchange: () => { const o = calTeamOff(); cb.checked ? o.delete(m.id) : o.add(m.id); save(o); } });
+      return h('div', { class: 'cal-view cal-tm-row' }, h('label', { class: 'cal-tm-pick' }, cb, avatar(m.id, 20), h('span', {}, m.id === S.me?.memberId ? `${m.name} (you)` : m.name)),
+        h('button', { type: 'button', class: 'cal-tm-only', title: `Only ${m.name}`, onclick: () => save(new Set(people.filter((y) => y.id !== m.id).map((y) => y.id))) }, 'Only'));
+    };
+    const menu = h('div', { class: 'cal-views-menu cal-team-menu', role: 'group', 'aria-label': 'Whose work is on the calendar' },
+      h('button', { type: 'button', class: 'cal-layer-add cal-tm-all', onclick: () => save(new Set()) }, 'Everyone'), ...people.map(row));
+    menu.hidden = !CALT.open;
+    const shown = people.filter((m) => !off.has(m.id)).length;
+    const btn = h('button', { type: 'button', class: 'btn small cal-views-btn cal-team-btn', 'aria-haspopup': 'true', 'aria-expanded': String(CALT.open), title: `${shown} of ${people.length} showing`,
+      onclick: (e) => {
+        e.stopPropagation();
+        CALT.open = !CALT.open;
+        if (CALT.open) { closeViews(); menu.style.left = btn.offsetLeft + 'px'; }
+        menu.hidden = !CALT.open;
+        btn.setAttribute('aria-expanded', String(CALT.open));
+      } }, shown === people.length ? 'Team ' : `Team · ${shown} `, h('span', { class: 'cal-views-caret', 'aria-hidden': 'true' }, '▾'));
+    if (CALT.open) requestAnimationFrame(() => { menu.style.left = btn.offsetLeft + 'px'; });
     return [btn, menu];
   }
-  document.addEventListener('pointerdown', (e) => { if (CALV.open && !e.target.closest?.('.cal-layers')) closeCalViews(); }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && CALV.open) { e.stopPropagation(); closeCalViews(); } }, true);
+  function closeCalTeam() {
+    if (!CALT.open) return;
+    CALT.open = false;
+    const m = D.layers?.querySelector('.cal-team-menu');
+    if (m) m.hidden = true;
+    D.layers?.querySelector('.cal-team-btn')?.setAttribute('aria-expanded', 'false');
+  }
+  document.addEventListener('pointerdown', (e) => { if ((CALV.open || CALT.open) && !e.target.closest?.('.cal-layers')) { closeCalViews(); closeCalTeam(); } }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (CALV.open || CALT.open)) { e.stopPropagation(); closeCalViews(); closeCalTeam(); } }, true);
 
   // Your own layers: a name and a colour each, up to 12. One taken away leaves what was on it on My plans.
   function calLayersSheet() {
