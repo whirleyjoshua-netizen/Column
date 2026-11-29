@@ -3482,11 +3482,11 @@
   function calLayersSheet() {
     const rows = myLayers().map((x) => ({ ...x }));
     const list = h('div', { class: 'cl-rows' });
-    const draw = () => list.replaceChildren(...rows.map((x, i) => h('div', { class: 'cl-row' },
+    const draw = () => list.replaceChildren(...[...rows.map((x, i) => h('div', { class: 'cl-row' },
       h('input', { name: 'layername', value: x.name, maxlength: 30, placeholder: 'Time off', 'aria-label': 'Layer name', oninput: (e) => (x.name = e.target.value) }),
       h('div', { class: 'swatches' }, COLORS.map((c) => h('button', { type: 'button', class: `sw c-${c}${c === x.color ? ' on' : ''}`, 'aria-label': c, title: c, onclick: () => { x.color = c; draw(); } }))),
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remove ' + (x.name || 'layer'), html: I.close, onclick: () => { rows.splice(i, 1); draw(); } }))),
-      rows.length < 12 ? h('button', { type: 'button', class: 'btn small cl-add', onclick: () => { rows.push({ id: rid8(), name: '', color: COLORS[rows.length % COLORS.length] }); draw(); setTimeout(() => list.querySelector('.cl-row:last-of-type input')?.focus(), 30); } }, '+ Add a layer') : null);
+      rows.length < 12 ? h('button', { type: 'button', class: 'btn small cl-add', onclick: () => { rows.push({ id: rid8(), name: '', color: COLORS[rows.length % COLORS.length] }); draw(); setTimeout(() => list.querySelector('.cl-row:last-of-type input')?.focus(), 30); } }, '+ Add a layer') : null].filter(Boolean));
     draw();
     sheet('Your layers', [h('p', { class: 'hint' }, 'Your own things on the calendar, like Time off or Truck service. Put an entry on one when you make it; each has a switch to show or hide it.'), list], async () => {
       const layers = rows.map((x) => ({ ...x, name: x.name.trim() })).filter((x) => x.name);
