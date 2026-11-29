@@ -623,6 +623,10 @@
       if (S.teams) api('GET', '/teams').then((y) => { S.teams = y; $('#settings .tm-sec, #apps .tm-sec')?.replaceWith(teamsSection()); }).catch(() => {});
     } else if (msg.type === 'companycam') {
       if (S.companycam) api('GET', '/companycam').then((y) => { S.companycam = y; $('#settings .cc-sec, #apps .cc-sec')?.replaceWith(companycamSection()); }).catch(() => {});
+    } else if (msg.type === 'services') {
+      // An owner or admin changed the team's services: fetched again when next needed (now, if Services is open).
+      SVC.list = null;
+      if (toolOpen === 'jobs' && JB.tab === 'services') jbRender();
     } else if (msg.type === 'clock') {
       // Someone clocked in or out (owners and admins hear it): the timesheets open are fetched again.
       if (TM.open && TM.tab === 'time') { TSH.at = 0; teamSoon(); }
@@ -19542,6 +19546,19 @@
       const list = items.filter((x) => x.source === 'list'), inv = items.filter((x) => x.source === 'inventory');
       openMenu(anchor, [...(list.length ? [{ head: 'Price list' }, ...list.slice(0, 80).map(row)] : []), ...(inv.length ? [{ head: 'Inventory' }, ...inv.slice(0, 80).map(row)] : [])]);
     };
+    // A service's lines, at today's prices (Services, 2026-11-29): the same lines a job started from it gets.
+    const fromService = async (e) => {
+      const anchor = e.currentTarget;
+      const list = await svcLoad();
+      if (!list.length) return toast('No services yet. Add them in Jobs → Services.');
+      openMenu(anchor, list.map((x) => ({ label: h('span', { class: 'mfile' }, h('span', { class: 'mfile-name' }, `${x.icon || '🧰'} ${x.name}`), h('small', { class: 'mfile-when' }, [x.total != null ? money2(x.total) : '', x.lines.length + (x.lines.length === 1 ? ' line' : ' lines')].filter(Boolean).join(' · '))),
+        run: () => {
+          if (x.lines.some((l) => l.missing)) return toast(`“${x.name}” uses an item that was archived. Fix it in Jobs → Services.`);
+          for (const l of x.lines) v.rows.push({ id: Math.random().toString(36).slice(2, 8), desc: l.name, qty: l.qty, unit: l.unit || '', price: l.price || 0, ...(l.taxable === false ? { taxable: false } : {}), from: 'item:' + l.itemId });
+          draw(true);
+          save();
+        } })));
+    };
     if (v.rows.some((x) => x.from) && !PRICES.list) loadPrices().then(() => box.isConnected && draw());
     // The drafted lines, with what the AI assumed and wants to know, until they're added or dropped.
     const estBox = () => {
@@ -19637,6 +19654,7 @@
         h('div', { class: 'pj-it-add' },
           h('button', { class: 'pj-newrow', onclick: () => { v.rows.push({ id: Math.random().toString(36).slice(2, 8), desc: '', qty: 1, unit: '', price: 0 }); draw(true); } }, '+ Add a line'),
           t.key !== 'price_list' ? h('button', { class: 'pj-newrow pj-from-list', onclick: fromList }, '+ From the price list') : null,
+          t.key !== 'price_list' ? h('button', { class: 'pj-newrow pj-from-svc', onclick: fromService }, '+ Add a service') : null,
           // The panel may have been redrawn while it worked, so the draft is kept with the record and drawn fresh.
           h('button', { class: 'pj-newrow pj-ai-btn', onclick: () => prEstimate(p, t, r, f, (y) => { (PR.est ||= new Map()).set(r.id, y); renderProjects(); }) }, '✦ Draft estimate')),
         ...(est ? [estBox()] : []),
@@ -20245,7 +20263,8 @@
     const kind = h('select', {}, VISIT_KINDS.map((k) => h('option', { value: k, selected: (v?.kind || pre.kind || 'Visit') === k }, k)));
     const date = h('input', { type: 'date', value: v?.date || pre.date || todayKey() });
     const start = h('input', { type: 'time', step: 900, value: hm(v?.start ?? pre.start ?? 540) });
-    const end = h('input', { type: 'time', step: 900, value: hm(v?.end ?? pre.end ?? ((v?.start ?? pre.start ?? 540) + 60)) });
+    // A new visit lasts as long as the job's services usually take (Services, 2026-11-29), else an hour.
+    const end = h('input', { type: 'time', step: 900, value: hm(v?.end ?? pre.end ?? ((v?.start ?? pre.start ?? 540) + (svcMinutesOf(r) || 60))) });
     const going = new Set(v?.memberIds || pre.memberIds || [S.me.memberId]);
     const crew = h('div', { class: 'pj-crew' }, pickable([...going]).map((m) => {
       const cb = h('input', { type: 'checkbox', checked: going.has(m.id) });
@@ -20326,6 +20345,17 @@
   // ----- Jobs and Job Flows (docs/jobflows/CONTRACTS.md): Workspace → Jobs. Every job on the team's job lists, the
   // flows they run on (owners and admins build them), New job from a flow, and on a job's Overview the step it's at
   // with a Next button that opens the sheet that does it. The server decides every step; this only shows it. -----
+  // Services (the owner, 2026-11-29): what the business sells. Each is price lines from Money → Items, a checklist, a usual
+  // length and optionally the flow its jobs start on; picked in New job (server/services.js).
+  const SVC = { list: null, busy: null };
+  function svcLoad(force) {
+    if (force) SVC.list = null;
+    if (SVC.list) return Promise.resolve(SVC.list);
+    return (SVC.busy ||= api('GET', '/services').then((y) => (SVC.list = y.services || [])).catch((e) => { toast(e.message); return (SVC.list = []); }).finally(() => { SVC.busy = null; }));
+  }
+  const svcLen = (m) => (!m ? '' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
+  // A job's usual length from its services (for booking its visit), 0 when it has none.
+  const svcMinutesOf = (r) => (r?.serviceIds || []).reduce((n, id) => n + (SVC.list?.find((x) => x.id === id)?.minutes || 0), 0);
   const JB = { tab: store.get('jbTab', 'jobs'), jobs: null, flows: null, items: null, q: '', flow: '', edit: null, loading: false, runs: new Map(), runBusy: new Set(), pick: {}, ov: null, clients: null, move: null, pipe: null, cq: '', sched: store.get('jbSched', 'day'), day: todayKey(), wk: null, mv: store.get('jbMapView', 'today'), mday: todayKey(), mund: false, mwho: '', mp: null };
   const JB_KIND = { client: ['👤', 'Add client info'], details: ['📝', 'Add job info'], book: ['🗓', 'Book a visit'], remind: ['🔔', 'Visit reminder'], omw: ['🚗', 'On my way'], work: ['🧰', 'Do the work'], signoff: ['✍️', 'Customer signs off'], quote: ['📨', 'Send the quote'], invoice: ['🧾', 'Send the invoice'], payment: ['💵', 'Collect payment'], review: ['⭐', 'Review request'], tasks: ['☑️', 'Tasks'], campaign: ['🚀', 'Run a campaign'], gearOut: ['📤', 'Gear check-out'], gearIn: ['📥', 'Gear check-in'], custom: ['⭐', 'Your own step'] };
   const JB_HOW = { remind: 'Kloomie emails (or texts) the customer at 9am the day before the next visit.', omw: 'Done when someone taps On my way on the job’s visit.', review: 'Kloomie asks the customer for a review, a while after the step before it is done.', client: 'Done when a client is on the job.', details: 'Done when the fields you pick are filled in.', book: 'Done when a visit is booked.', work: 'Done when the job’s checklist is ticked (and photos are on it, if you ask for them).', signoff: 'Done when the customer signs.', quote: 'Done when the customer accepts the quote. The accepted quote is the price.', invoice: 'Done when an invoice is sent.', payment: 'Done when the job’s invoices are paid in full.', tasks: 'Done when its tasks are done or skipped.', campaign: 'Starts a campaign from a saved one, linked to the job, when the job gets here. Done when that campaign is done.', gearOut: 'Done when the gear it lists has gone out to the job (checked out in Inventory).', gearIn: 'Done when everything checked out to the job is back.', custom: 'Done when someone taps Done, after its checklist.' };
@@ -20401,8 +20431,8 @@
     // Overview is a column beside the jobs now (the owner, 2026-11-29: "combine overview page with the main jobs sub
     // page making the overview a column widget tile to the right").
     return [['jobs', 'Jobs'], ['map', 'Map'],
-      // Items went to Money with Quotes and Invoices (the owner, 2026-11-29).
-      ...(admin ? [['flows', 'Job Flows']] : [])];
+      // Items went to Money with Quotes and Invoices (the owner, 2026-11-29). Services: what you sell, for New job.
+      ...(admin ? [['services', 'Services'], ['flows', 'Job Flows']] : [])];
   };
   function jobsTool() {
     if (!JB.jobs || !JB.flows) { jbLoad(); return [h('p', { class: 'day-hint' }, 'Loading…')]; }
@@ -20412,7 +20442,7 @@
     const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'jobs';
     const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
     // Quotes and Invoices are Finance's lists, here too (PHASE2.md §5); Items is the business's price list.
-    const body = tab === 'map' ? jbMapTab() : tab === 'flows' ? jbFlowsList() : jbJobsPage();
+    const body = tab === 'map' ? jbMapTab() : tab === 'flows' ? jbFlowsList() : tab === 'services' ? jbServicesTab() : jbJobsPage();
     return [tabs, ...body].filter(Boolean);
   }
 
@@ -20670,7 +20700,7 @@
     flowSel.addEventListener('change', () => { JB.flow = flowSel.value; draw(); });
     draw();
     const chip = JB.pipe ? h('button', { type: 'button', class: 'chip jb-pipe-chip', 'data-act': 'clear-pipe', title: 'Show every job', onclick: () => { JB.pipe = null; renderTool(true); } }, `${JB.pipe.label} ✕`) : null;
-    return [h('div', { class: 'jb-bar' }, q, flowSel, chip, can.length || jbLists().length ? h('button', { class: 'btn primary-btn', 'data-act': 'new-job', onclick: () => jbNewJob() }, '+ New job') : null), box];
+    return [h('div', { class: 'jb-bar' }, q, flowSel, chip, jbLists().length ? h('button', { class: 'btn primary-btn', 'data-act': 'new-job', onclick: () => jbNewJob() }, '+ New job') : null), box];
   }
   // A job as a card (the owner, 2026-11-29: "make them look cooler, more 3D and crisper text, and colour, keep the size of
   // the tile proportional"): its kind's orb, in its stage's colour, the name and client, the stage and day, the flow's
@@ -21045,46 +21075,193 @@
 
   // New job: which flow, what to call it, who it's for. The job and its run start together on the server.
   // With no flow to start from, a job goes straight onto a job list (the audit, 2026-11-28: Jobs had no way to add one).
-  function jbNewPlainJob() {
-    const lists = jbLists().filter(({ p }) => !p.archived);
-    if (!lists.length) return toast('There’s no job list to add a job to yet.');
-    const listSel = h('select', { 'aria-label': 'Job list' }, lists.map(({ p, t }, i) => h('option', { value: String(i) }, lists.length > 1 && p.types.length > 1 ? `${p.name} · ${t.name}` : `${t.icon || ''} ${t.name}`.trim())));
-    const name = h('input', { name: 'jobname', placeholder: 'Dana Ruiz · 3 cans', maxlength: 200 });
-    sheet('New job', [lists.length > 1 ? h('label', {}, 'List', listSel) : null, h('label', {}, 'Job', name)].filter(Boolean), async () => {
-      const { p, t } = lists[Number(listSel.value) || 0];
-      if (!name.value.trim()) throw new Error('Give the job a name.');
-      const key = t.primary || t.fields.find((f) => f.key === 'job')?.id || t.fields[0]?.id;
-      await api('POST', `/projects/${p.id}/records`, { typeId: t.id, values: { [key]: name.value.trim() } });
-      PR.records.delete(p.id);
-      toast('Job added');
-      jbLoad(true);
-    }, 'Add');
-    setTimeout(() => name.focus(), 50);
+  // Jobs → Services (owners and admins): the services as cards, + New service, and the editor.
+  function jbServicesTab() {
+    if (!SVC.list) { svcLoad().then(() => jbRender()); return [h('p', { class: 'day-hint' }, 'Loading…')]; }
+    const cards = SVC.list.map((x) => h('button', { type: 'button', class: 'svc-card kl-tile', 'data-svc': x.id, style: `--orb:${ORB_C.violet}`, onclick: () => svcEdit(x) },
+      h('span', { class: 'jb-card-top' }, h('span', { class: 'kl-orb', 'aria-hidden': 'true' }, x.icon || '🧰'), h('span', { class: 'jb-card-t' }, h('b', {}, x.name), h('small', {}, [x.total != null ? money2(x.total) : null, svcLen(x.minutes)].filter(Boolean).join(' · ') || 'No lines yet'))),
+      h('span', { class: 'svc-lines' }, x.lines.slice(0, 3).map((l) => `${l.qty} × ${l.name}`).join(', ') + (x.lines.length > 3 ? ` +${x.lines.length - 3}` : '')),
+      h('span', { class: 'jb-card-meta' }, x.checklist.length ? h('span', { class: 'kl-chip' }, `☑ ${x.checklist.length} step${x.checklist.length === 1 ? '' : 's'}`) : null, x.flowName ? h('span', { class: 'kl-chip' }, '⚡ ' + x.flowName) : null, x.lines.some((l) => l.missing) ? h('span', { class: 'kl-chip svc-warn' }, '⚠ an item was archived') : null)));
+    return [
+      h('div', { class: 'jb-bar' }, h('h3', { class: 'jb-h' }, 'Services'), h('button', { class: 'btn primary-btn', 'data-act': 'new-service', onclick: () => svcEdit(null) }, '+ New service')),
+      h('p', { class: 'day-hint' }, 'What you sell. Each one’s lines come from Money → Items, so a price changes in one place. Pick services when you start a job: its price lines, checklist and flow are set for you.'),
+      SVC.list.length ? h('div', { class: 'jb-rows jb-cards svc-cards' }, cards) : h('p', { class: 'day-hint' }, 'No services yet. Add your first: a tune-up, a deep clean, an install…'),
+    ];
   }
-  function jbNewJob(flowId) {
-    const can = jbStartable();
-    if (!can.length) return jbNewPlainJob();
+  function svcEdit(x) {
+    jbItemsLoad();
+    const lines = (x?.lines || []).map((l) => ({ itemId: l.itemId, qty: l.qty }));
+    const name = h('input', { name: 'svcname', value: x?.name || '', placeholder: 'AC tune-up', maxlength: 80 });
+    const icon = h('input', { name: 'svcicon', value: x?.icon || '', placeholder: '🧰', maxlength: 8, class: 'svc-icon-in', 'aria-label': 'Icon' });
+    const about = h('textarea', { name: 'svcabout', rows: 2, maxlength: 500, placeholder: 'What’s included (for you and your team)' });
+    about.value = x?.description || '';
+    const steps = h('textarea', { name: 'svcsteps', rows: 5, placeholder: 'One step a line:\nCheck refrigerant\nReplace filter' });
+    steps.value = (x?.checklist || []).join('\n');
+    const hrs = h('input', { type: 'number', min: 0, max: 24, step: 1, name: 'svchrs', value: x?.minutes ? Math.floor(x.minutes / 60) : '', placeholder: '0', 'aria-label': 'Hours' });
+    const mins = h('input', { type: 'number', min: 0, max: 59, step: 5, name: 'svcmins', value: x?.minutes ? x.minutes % 60 : '', placeholder: '0', 'aria-label': 'Minutes' });
+    const flows = (JB.flows || []).filter((f) => f.version && !f.archived);
+    const flow = h('select', { name: 'svcflow', 'aria-label': 'Flow' }, h('option', { value: '' }, 'No flow (or the board’s)'), ...flows.map((f) => h('option', { value: f.id, selected: f.id === x?.flowId }, `${f.icon || ''} ${f.name}`.trim())));
+    const box = h('div', { class: 'svc-lines-ed' });
+    const total = h('b', { class: 'svc-total' });
+    const draw = () => {
+      const items = JB.items || [];
+      const itemById = (id) => items.find((i) => i.id === id);
+      box.replaceChildren(...lines.map((l, i) => {
+        const it = itemById(l.itemId);
+        const qty = h('input', { type: 'number', min: 0, step: 'any', value: l.qty, class: 'svc-qty', 'aria-label': 'Quantity' });
+        qty.addEventListener('input', () => { l.qty = Number(qty.value) || 0; sum(); });
+        return h('div', { class: 'svc-line', 'data-item': l.itemId }, qty, h('span', { class: 'svc-line-n' }, it ? it.name : 'An item that was archived', it?.unit ? h('small', {}, ' / ' + it.unit) : null), h('span', { class: 'svc-line-p' }, it ? money2(it.price) : ''),
+          h('button', { type: 'button', class: 'pj-it-x', title: 'Take this line off', onclick: () => { lines.splice(i, 1); draw(); } }, '×'));
+      }), (() => {
+        const add = h('select', { class: 'svc-add', 'aria-label': 'Add an item' }, h('option', { value: '' }, items.length ? '+ Add an item from Money → Items' : JB.items ? 'No items yet: add them in Money → Items' : 'Loading items…'), ...items.filter((i) => !i.archived).map((i) => h('option', { value: i.id }, `${i.name} · ${money2(i.price)}${i.unit ? ' / ' + i.unit : ''}`)));
+        add.addEventListener('change', () => { if (!add.value) return; lines.push({ itemId: add.value, qty: 1 }); draw(); });
+        return add;
+      })());
+      sum();
+    };
+    const sum = () => { const items = JB.items || []; total.textContent = money2(lines.reduce((n, l) => n + (items.find((i) => i.id === l.itemId)?.price || 0) * (l.qty || 0), 0)); };
+    if (!JB.items) { const wait = setInterval(() => { if (JB.items || !box.isConnected) { clearInterval(wait); if (box.isConnected) draw(); } }, 200); }
+    draw();
+    const del = x ? h('button', { type: 'button', class: 'btn small danger', 'data-label': '1' }, 'Remove service') : null;
+    del?.addEventListener('click', () => confirmClick(del, async () => { await api('DELETE', '/services/' + x.id).then(() => { closeSheet(); svcLoad(true).then(jbRender); toast('Service removed. Jobs that used it keep their lines.'); }).catch((e) => toast(e.message)); }));
+    sheetOrPage(x ? 'Edit service' : 'New service', [
+      h('div', { class: 'svc-name-row' }, h('label', {}, 'Icon', icon), h('label', {}, 'Name', name)),
+      h('label', {}, 'What’s included', about),
+      h('div', { class: 'pj-label' }, 'What the customer is billed', h('small', { class: 'muted' }, ' · from Money → Items')), box, h('div', { class: 'svc-total-row' }, 'Total ', total),
+      h('label', {}, 'Checklist', steps),
+      h('div', { class: 'pj-label' }, 'Usual length', h('small', { class: 'muted' }, ' · fills in a visit’s time; change it per job')), h('div', { class: 'row2 svc-len' }, h('label', {}, 'Hours', hrs), h('label', {}, 'Minutes', mins)),
+      flows.length ? h('label', {}, 'Its jobs start on', flow) : null,
+      del,
+    ].filter(Boolean), async () => {
+      const minutes = (Number(hrs.value) || 0) * 60 + (Number(mins.value) || 0);
+      const body = { name: name.value, icon: icon.value, description: about.value, lines: lines.filter((l) => l.qty > 0), checklist: steps.value.split('\n'), minutes, flowId: flow.value || null };
+      const y = x ? await api('PATCH', '/services/' + x.id, body) : await api('POST', '/services', body);
+      SVC.list = [...(SVC.list || []).filter((z) => z.id !== y.service.id), y.service].sort((a, b) => a.name.localeCompare(b.name));
+      jbRender();
+      toast(x ? 'Saved' : 'Service added');
+    }, x ? 'Save' : 'Add service');
+    if (!x) setTimeout(() => name.focus(), 50);
+  }
+
+  // New job, everywhere (the owner, 2026-11-29: "it should simply be importing a client or contact, turning them into a
+  // client, and then adding details and job details"): the client (picked, or added), the services (their lines, checklist
+  // and length), then the details. The flow: the service's (when it's for the job's list), else the board's (flowId, from
+  // + New job on a board), else the last one used there, else none. at = { p, t } puts it on that board's list; contactId
+  // picks the client (from a contact's page).
+  async function jbNewJob(flowId, at = {}) {
+    const lists = (at.p && at.t ? [{ p: at.p, t: at.t }] : jbLists().filter(({ p }) => !p.archived));
+    if (!lists.length) return toast('There’s no job list to add a job to yet.');
+    if (!JB.flows) { jbLoad(); for (let i = 0; i < 40 && !JB.flows; i++) await new Promise((ok) => setTimeout(ok, 150)); }
+    await svcLoad();
+    if (!S.contacts && memberMay('contacts')) S.contacts = ctLoaded(await api('GET', '/contacts').catch(() => null)) || null;
     const key = 'nj-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-    const flowSel = h('select', { 'aria-label': 'Flow' }, can.map((f) => h('option', { value: f.id, selected: f.id === (flowId || store.get('jbLastFlow', '')) }, `${f.icon || ''} ${f.name}`.trim())));
-    const name = h('input', { placeholder: 'Dana Ruiz · 3 cans', maxlength: 200 });
-    const contacts = [...(S.contacts || [])].sort((a, b) => (a.name || a.company || '').localeCompare(b.name || b.company || ''));
-    const client = h('select', { 'aria-label': 'Client' }, h('option', { value: '' }, 'No client yet'), ...contacts.map((c) => h('option', { value: c.id }, c.name || c.company || c.email || 'Contact')));
+    const can = jbStartable();
+    const picked = new Set();
+    let client = at.contactId ? (S.contacts || []).find((c) => c.id === at.contactId) || null : null;
+    let flowTouched = false;
+
+    // 1. The client.
+    const cbox = h('div', { class: 'nj-client' });
+    const q = h('input', { type: 'search', name: 'njclient', placeholder: 'Search your contacts, or type a new name', 'aria-label': 'Client', autocomplete: 'off' });
+    const nc = { phone: h('input', { type: 'tel', name: 'njphone', placeholder: 'Phone' }), email: h('input', { type: 'email', name: 'njemail', placeholder: 'Email' }), address: h('input', { name: 'njaddress', placeholder: 'Address' }) };
+    let adding = false;
+    const drawClient = () => {
+      if (client) {
+        cbox.replaceChildren(h('div', { class: 'nj-picked' }, h('span', { class: 'kl-orb nj-av', 'aria-hidden': 'true' }, (contactName(client) || '?').slice(0, 1).toUpperCase()), h('span', { class: 'jb-card-t' }, h('b', {}, contactName(client)), h('small', {}, [client.phone, client.address].filter(Boolean).join(' · '))),
+          h('button', { type: 'button', class: 'btn small', 'data-act': 'change-client', onclick: () => { client = null; drawClient(); setTimeout(() => q.focus(), 30); } }, 'Change')));
+        autoName();
+        return;
+      }
+      const n = q.value.trim().toLowerCase();
+      const hits = n ? (S.contacts || []).filter((x) => [x.name, x.company, x.phone, x.email, x.address].some((v) => (v || '').toLowerCase().includes(n))).slice(0, 6) : [];
+      cbox.replaceChildren(q, h('div', { class: 'pj-pick nj-hits' }, ...hits.map((x) => h('button', { type: 'button', class: 'pj-pick-row', 'data-contact': x.id, onclick: () => { client = x; adding = false; drawClient(); } }, h('b', {}, contactName(x)), h('small', {}, [x.phone, x.address].filter(Boolean).join(' · ')))),
+        n ? h('button', { type: 'button', class: 'pj-pick-row new', 'data-act': 'new-client', onclick: () => { adding = true; drawClient(); } }, `+ New client “${q.value.trim()}”`) : null),
+        adding ? h('div', { class: 'nj-new' }, h('div', { class: 'row2' }, nc.phone, nc.email), nc.address) : '');
+    };
+    q.addEventListener('input', () => { adding = false; drawClient(); autoName(); });
+
+    // 2. The services.
+    const sbox = h('div', { class: 'nj-svcs' });
+    const sum = h('small', { class: 'nj-sum muted' });
+    const svcs = () => SVC.list.filter((x) => picked.has(x.id));
+    const drawSvcs = () => {
+      sbox.replaceChildren(...SVC.list.map((x) => h('button', { type: 'button', class: 'nj-svc kl-tile', 'data-svc': x.id, 'aria-pressed': String(picked.has(x.id)), onclick: () => { picked.has(x.id) ? picked.delete(x.id) : picked.add(x.id); drawSvcs(); pickList(); autoName(); } },
+        h('span', { class: 'nj-svc-i', 'aria-hidden': 'true' }, x.icon || '🧰'), h('span', { class: 'nj-svc-t' }, h('b', {}, x.name), h('small', {}, [x.total != null ? money2(x.total) : null, svcLen(x.minutes)].filter(Boolean).join(' · '))))));
+      const xs = svcs(), tot = xs.reduce((n, x) => n + (x.total || 0), 0), m = xs.reduce((n, x) => n + (x.minutes || 0), 0);
+      sum.textContent = xs.length ? [xs.some((x) => x.total != null) ? `${money2(tot)} on the job` : null, m ? `about ${svcLen(m)}` : null, `${xs.reduce((n, x) => n + x.checklist.length, 0)} checklist steps`].filter(Boolean).join(' · ') : '';
+    };
+
+    // 3. Where it goes, and its flow.
+    const listSel = h('select', { name: 'njlist', 'aria-label': 'Board' }, lists.map(({ p, t }, i) => h('option', { value: String(i) }, lists.length > 1 && p.types.filter(jbIsJobList).length > 1 ? `${p.name} · ${t.name}` : `${p.icon || t.icon || ''} ${p.name}`.trim())));
+    const listNow = () => lists[Number(listSel.value) || 0];
+    const sameList = (f, l) => { const b = f?.version?.body?.list; return !!b && b.projectId === l.p.id && b.typeId === l.t.id; };
+    const flowSel = h('select', { name: 'njflow', 'aria-label': 'Flow' });
     const preview = h('ol', { class: 'jb-preview' });
-    const drawPreview = () => { const f = can.find((x) => x.id === flowSel.value); preview.replaceChildren(...(f?.version?.body?.steps || []).map((s) => h('li', {}, `${JB_KIND[s.kind]?.[0] || ''} ${s.name}`))); };
-    flowSel.addEventListener('change', drawPreview);
-    drawPreview();
-    sheet('New job', [h('label', {}, 'Flow', flowSel), h('label', {}, 'Job', name), contacts.length ? h('label', {}, 'Client', client) : null, h('small', { class: 'muted' }, 'Its steps:'), preview].filter(Boolean), async () => {
-      const f = can.find((x) => x.id === flowSel.value);
-      const { p, t } = jbListOf(f);
-      if (!p || !t) throw new Error('That flow’s job list isn’t open to you.');
-      if (!name.value.trim()) throw new Error('Give the job a name.');
-      const y = await api('POST', '/jobs', { flowId: f.id, values: { [t.primary]: name.value.trim() }, ...(client.value ? { contactId: client.value } : {}), key });
-      store.set('jbLastFlow', f.id);
+    const drawPreview = () => { const f = can.find((x) => x.id === flowSel.value); preview.replaceChildren(...(f?.version?.body?.steps || []).map((st) => h('li', {}, `${JB_KIND[st.kind]?.[0] || ''} ${st.name}`))); };
+    const pickFlow = () => {
+      const l = listNow();
+      const here = can.filter((f) => sameList(f, l));
+      const was = flowSel.value;
+      flowSel.replaceChildren(h('option', { value: '' }, 'No flow'), ...here.map((f) => h('option', { value: f.id }, `${f.icon || ''} ${f.name}`.trim())));
+      const fromSvc = svcs().map((x) => x.flowId).find((id) => here.some((f) => f.id === id));
+      const want = flowTouched && here.some((f) => f.id === was) ? was : fromSvc || (here.some((f) => f.id === flowId) ? flowId : null) || (here.some((f) => f.id === store.get('jbLastFlow', '')) ? store.get('jbLastFlow', '') : '') || (here.length === 1 && !at.p ? here[0].id : '');
+      flowSel.value = want || '';
+      flowRow.hidden = !here.length;
+      drawPreview();
+    };
+    // A service whose flow is on another list moves the job there (not when a board said where it goes).
+    const pickList = () => {
+      if (!at.p) {
+        const f = svcs().map((x) => can.find((y) => y.id === x.flowId)).find(Boolean);
+        const i = f ? lists.findIndex((l) => sameList(f, l)) : -1;
+        if (i >= 0 && String(i) !== listSel.value) { listSel.value = String(i); fieldsFor(); }
+      }
+      pickFlow();
+    };
+    flowSel.addEventListener('change', () => { flowTouched = true; drawPreview(); });
+    const flowRow = h('div', { class: 'nj-flow' }, h('label', {}, 'Flow', flowSel), preview);
+
+    // 4. Details: the job's name (made from the client and services until typed), and its notes when the list has them.
+    const name = h('input', { name: 'jobname', placeholder: 'Dee Chen · AC tune-up', maxlength: 200 });
+    let nameTyped = false;
+    name.addEventListener('input', () => { nameTyped = !!name.value.trim(); });
+    const autoName = () => { if (nameTyped) return; const who = client ? contactName(client) : q.value.trim(); name.value = [who, svcs().map((x) => x.name).join(' + ')].filter(Boolean).join(' · '); };
+    const notes = h('textarea', { name: 'jobnotes', rows: 3, placeholder: 'Gate code, what they told you on the phone…' });
+    const notesRow = h('label', {}, 'Notes', notes);
+    const notesField = () => listNow().t.fields.find((f) => f.key === 'notes' && f.type === 'text');
+    const fieldsFor = () => { notesRow.hidden = !notesField(); pickFlow(); };
+    listSel.addEventListener('change', fieldsFor);
+
+    drawClient(); drawSvcs(); fieldsFor();
+    const step = (n, title, ...kids) => h('section', { class: 'nj-step', 'data-step': n }, h('h4', { class: 'nj-h' }, h('span', { class: 'nj-n' }, String(n)), title), ...kids);
+    sheetOrPage('New job', [
+      step(1, 'Client', S.contacts ? cbox : h('p', { class: 'day-hint' }, 'Contacts are off for members, so an owner or admin sets the client.')),
+      step(2, 'Services', SVC.list.length ? sbox : h('p', { class: 'day-hint' }, amAdmin() ? 'No services yet. Add them in Jobs → Services, and a job is priced and set up the moment you pick one.' : 'Your team hasn’t added services yet.'), sum),
+      step(3, 'Details', lists.length > 1 ? h('label', {}, 'Board', listSel) : null, h('label', {}, 'Job', name), notesRow, flowRow),
+    ], async () => {
+      const l = listNow();
+      let who = client;
+      if (!who && q.value.trim()) {
+        // A new client: added to Contacts (a contact with a job counts as a client).
+        const y = await api('POST', '/contacts', { name: q.value.trim(), phone: nc.phone.value, email: nc.email.value, address: nc.address.value });
+        S.contacts = [...(S.contacts || []).filter((z) => z.id !== y.id), y];
+        who = client = y;
+      }
+      const title = name.value.trim() || [who && contactName(who), svcs().map((x) => x.name).join(' + ')].filter(Boolean).join(' · ');
+      if (!title) throw new Error('Pick a client or give the job a name.');
+      const primary = l.t.primary || l.t.fields.find((f) => f.key === 'job')?.id || l.t.fields[0]?.id;
+      const nf = notesField();
+      const values = { [primary]: title, ...(nf && notes.value.trim() ? { [nf.id]: notes.value.trim() } : {}) };
+      const f = can.find((x) => x.id === flowSel.value && sameList(x, l));
+      const y = await api('POST', '/jobs', { ...(f ? { flowId: f.id } : { list: { projectId: l.p.id, typeId: l.t.id } }), serviceIds: [...picked], values, ...(who ? { contactId: who.id } : {}), key });
+      if (f) store.set('jbLastFlow', f.id);
       JB.runs.set(y.job.id, y.run || null);
+      prUpsertRecord(y.job);
+      PR.records.delete(l.p.id);
       jbSoon();
-      await openJob(p.id, y.job.id);
+      await openJob(l.p.id, y.job.id);
     }, 'Start the job');
-    setTimeout(() => name.focus(), 50);
+    setTimeout(() => (client ? name : q).focus(), 50);
   }
 
   // Job Flows (owners and admins): the flows, a new one (blank or from a ready-made start), and the builder.
