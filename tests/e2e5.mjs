@@ -59,7 +59,7 @@ await A.tap(`[...document.querySelectorAll('#projects .pjn-row')].find((b) => b.
 ok(await A.until(`document.querySelector('#projects .pjn-detail h3')?.textContent === 'Sales pipeline' && document.querySelector('#projects .pjn-d-group').textContent === 'Business Operations'`), 'Business Operations has Sales pipeline');
 await A.ev(`(() => { const n = document.querySelector('#projects .pjn-name'); n.value = 'Sales'; n.dispatchEvent(new Event('input')); })()`);
 await A.tap(`document.querySelector('#projects .pjn-create')`);
-ok(await A.until(`document.querySelector('#projects .pj-name')?.textContent === 'Sales'`), 'CRM project made and opened');
+ok(await A.until(`document.querySelector('#projects .bt-tab.on .bt-name')?.textContent === 'Sales'`), 'CRM project made and opened');
 ok(await A.ev(`[...document.querySelectorAll('#projects .pj-types button')].map((b) => b.textContent.replace(/\\d+$/, '').trim()).join('|')`) === '👤 Contacts|💰 Deals|🏢 Companies', 'it opens on Contacts, with Deals and Companies');
 // a contact, through its panel
 await A.tap(`[...document.querySelectorAll('#projects .pj-bar .btn')].find((b) => b.textContent.startsWith('+ New contact'))`);

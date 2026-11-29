@@ -59,7 +59,7 @@ try {
   ok(await A.until(`${P('h2')}?.textContent === 'Boards' && !!${P('.pj-new-board')} && !!${P('.pj-use-tpl')}`), 'All boards has + New board and Use a template');
   // + New board: straight onto a blank board.
   await A.tap(P('.pj-new-board'));
-  ok(await A.until(`${P('.pj-name')}?.textContent === 'Board' && !!${P('.pj-board')}`), '+ New board opens a blank board, no questions');
+  ok(await A.until(`${P('.bt-tab.on .bt-name')}?.textContent === 'Board' && !!${P('.pj-board')}`), '+ New board opens a blank board, no questions');
   ok(await cols() === 'New|Scheduled|In progress|Done', 'with columns New, Scheduled, In progress, Done: ' + await cols());
   ok(await A.ev(`!!${P('.pj-blank-hint')} && !!${P('.pj-blank-tpl')}`), 'it says how to change it, with Use a template instead');
   await shot('board-blank');
@@ -180,24 +180,24 @@ try {
   // Use a template instead: an untouched blank board is swapped for the template.
   await A.tap(`document.querySelector('#projects .bt-strip [aria-label="All boards"]')`);
   await A.tap(P('.pj-new-board'));
-  ok(await A.until(`${P('.pj-name')}?.textContent === 'Board 2' && !!${P('.pj-blank-tpl')}`), 'a second blank board is Board 2');
+  ok(await A.until(`${P('.bt-tab.on .bt-name')}?.textContent === 'Board 2' && !!${P('.pj-blank-tpl')}`), 'a second blank board is Board 2');
   await A.tap(P('.pj-blank-tpl'));
   ok(await A.until(`${P('.pj-head h2')}?.textContent === 'Use a template' && !!${P('.pjn')}`), 'Use a template instead opens the template list');
   await A.tap(`[...document.querySelectorAll('#projects .pjn-row')].find((b) => b.textContent.includes('Sales pipeline'))`);
   await A.until(`${P('.pjn-detail h3')}?.textContent === 'Sales pipeline'`);
   await A.tap(P('.pjn-create'));
-  ok(await A.until(`${P('.pj-name')}?.textContent === 'Sales pipeline'`), 'picking one makes it');
+  ok(await A.until(`${P('.bt-tab.on .bt-name')}?.textContent === 'Sales pipeline'`), 'picking one makes it');
   await sleep(300);
   const names = (await api('GET', '/projects')).map((x) => x.name).sort().join('|');
   ok(names === 'Board|Jobs|Sales|Sales pipeline|Tasks', 'and the untouched Board 2 is gone (the used Board stays; Jobs and Tasks are the team’s own, 2026-11-29): ' + names);
   // Esc from Use a template goes back to the blank board.
   await A.tap(`document.querySelector('#projects .bt-strip [aria-label="All boards"]')`);
   await A.tap(P('.pj-new-board'));
-  await A.until(`${P('.pj-name')}?.textContent === 'Board 2'`);
+  await A.until(`${P('.bt-tab.on .bt-name')}?.textContent === 'Board 2'`);
   await A.tap(P('.pj-blank-tpl'));
   await A.until(`!!${P('.pjn')}`);
   await A.cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  ok(await A.until(`${P('.pj-name')}?.textContent === 'Board 2'`), 'Esc goes back to the blank board');
+  ok(await A.until(`${P('.bt-tab.on .bt-name')}?.textContent === 'Board 2'`), 'Esc goes back to the blank board');
   // Settings over an open board (the team audit, step 6: it opened underneath, every time).
   await A.ev(`document.querySelector('#settingsBtn').click(); true`);
   ok(await A.until(`(() => { const st = document.querySelector('#settings'); if (!st || st.classList.contains('hidden')) return false; const r = st.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 200)); return !!e?.closest('#settings'); })()`), 'Settings opens on top of an open board, not under it');

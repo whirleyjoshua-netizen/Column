@@ -146,8 +146,8 @@ await A.tap(`[...document.querySelectorAll('#projects .pjn-row')].find((b) => b.
 await A.until(`document.querySelector('#projects .pjn-detail h3')?.textContent === 'Sales + pricing'`);
 await A.ev(`(() => { const n = document.querySelector('#projects .pjn-name'); n.value = 'Second office'; n.dispatchEvent(new Event('input')); })()`);
 await A.tap(`document.querySelector('#projects .pjn-create')`);
-const okNew = await A.until(`document.querySelector('#projects .pj-name')?.textContent === 'Second office' && [...document.querySelectorAll('#projects .pj-types button')].map((b) => b.textContent.replace(/\\d+$/, '').trim()).join('|') === '👤 Contacts|💰 Deals|🏢 Companies|🏷️ Price list'`);
-if (!okNew) console.log('NOW:', await A.ev(`(document.querySelector('#projects .pj-name')?.textContent || 'no name') + ' :: ' + [...document.querySelectorAll('#projects .pj-types button')].map((b) => b.textContent).join('|') + ' :: sheet ' + document.querySelector('#sheet .err')?.textContent`));
+const okNew = await A.until(`document.querySelector('#projects .bt-tab.on .bt-name')?.textContent === 'Second office' && [...document.querySelectorAll('#projects .pj-types button')].map((b) => b.textContent.replace(/\\d+$/, '').trim()).join('|') === '👤 Contacts|💰 Deals|🏢 Companies|🏷️ Price list'`);
+if (!okNew) console.log('NOW:', await A.ev(`(document.querySelector('#projects .bt-tab.on .bt-name')?.textContent || 'no name') + ' :: ' + [...document.querySelectorAll('#projects .pj-types button')].map((b) => b.textContent).join('|') + ' :: sheet ' + document.querySelector('#sheet .err')?.textContent`));
 ok(okNew, 'a new project from it has the same four lists, empty');
 ok(!A.errors.length, 'no page errors' + (A.errors.length ? ': ' + A.errors.join(' / ') : ''));
 A.close(); chrome.kill();

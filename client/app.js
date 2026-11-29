@@ -17022,10 +17022,11 @@
     if (pjKind(p) !== 'job' || !jbIsJobList(t)) return null;
     if (!JB.flows) { jbLoad(); return null; }
     const cur = pjFlowOf(p, t);
-    const label = cur ? `${cur.icon || '⚡'} ${cur.name}` : 'None';
+    const label = cur ? cur.name : 'None';
     // A member sees which flow it is (from the board: members may not have the flow itself), no menu.
-    if (!amAdmin()) return p.flow ? h('span', { class: 'pj-flow is-ro', title: 'New jobs on this board start on this flow' }, 'Flow: ', h('b', {}, `${p.flow.icon || '⚡'} ${p.flow.name}`)) : null;
-    return h('button', { type: 'button', class: 'btn small pj-flow', 'aria-haspopup': 'menu', title: 'The job flow new jobs on this board start on', onclick: (e) => pjFlowMenu(e.currentTarget, p, t) }, '⚡ Flow: ', h('b', {}, label), h('span', { class: 'pj-flow-caret', 'aria-hidden': 'true' }, ' ▾'));
+    // Just ⚡ ▾ to the left of All boards (the owner, 2026-11-29); which flow it is shows on hover and to screen readers.
+    if (!amAdmin()) return p.flow ? h('span', { class: 'pj-flow is-ro is-on', role: 'img', 'aria-label': `Flow: ${p.flow.name}`, title: `Flow: ${p.flow.name}. New jobs on this board start on it` }, '⚡') : null;
+    return h('button', { type: 'button', class: 'pj-flow' + (cur ? ' is-on' : ''), 'aria-haspopup': 'menu', 'aria-label': `Flow: ${label}`, title: `Flow: ${label}. The job flow new jobs on this board start on`, onclick: (e) => pjFlowMenu(e.currentTarget, p, t) }, '⚡', h('span', { class: 'pj-flow-caret', 'aria-hidden': 'true' }, '▾'));
   }
   async function pjSetFlow(p, id, quiet) {
     try { const y = await api('PATCH', '/projects/' + p.id, { flowId: id }); prUpsertProject(y); renderProjects(); if (!quiet) toast(id ? 'New jobs on this board start on that flow' : 'New jobs on this board aren’t on a flow'); } catch (e) { toast(e.message); }
@@ -17068,16 +17069,16 @@
     sheet('New board', [h('div', { class: 'new-list bt-kinds' }, BT_KINDS.map(([k, ic, name, sub]) => h('button', { type: 'button', class: 'more-row bt-kind', 'data-kind': k, onclick: () => { closeSheet(); setTimeout(() => pjNewOpen(null, { kind: k }), 30); } },
       h('span', { class: 'app-ic bt-kind-ic' }, ic), h('span', { class: 'more-l' }, h('b', {}, name), h('small', {}, sub)), h('span', { class: 'more-chev', 'aria-hidden': 'true' }, '›'))))]);
   }
-  function btStrip() {
+  function btStrip(lead) {
     const tab = (id) => {
       const p = projById(id);
       const on = id === (PR.open || (PR.home || PR.newing ? null : btActive()));
       return h('div', { class: 'bt-tab' + (on ? ' on' : ''), role: 'tab', 'aria-selected': String(on), 'data-board': id, title: p.name, onclick: () => { if (PR.open !== id || PR.newing) openProject(id); },
         onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); btClose(id); } } },
-        h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, p.icon || '🗂️'), h('span', { class: 'bt-name' }, p.name),
+        h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, p.icon || '🗂️'), h('span', { class: 'bt-name' }, p.name), p.private ? h('small', { class: 'bt-lock', title: 'Private' }, '🔒') : null,
         h('button', { type: 'button', class: 'bt-x', 'aria-label': 'Close ' + p.name, title: 'Close tab', onclick: (e) => { e.stopPropagation(); btClose(id); } }, '×'));
     };
-    return h('div', { class: 'bt-strip', role: 'tablist', 'aria-label': 'Open boards' },
+    return h('div', { class: 'bt-strip', role: 'tablist', 'aria-label': 'Open boards' }, lead || null,
       h('button', { type: 'button', class: 'bt-all' + (PR.home ? ' on' : ''), 'aria-label': 'All boards', title: 'All boards', html: TAB_IC.projects || '▦', onclick: () => { PR.open = null; PR.newing = null; PR.home = true; renderProjects(); } }),
       ...btTabs().map(tab),
       h('button', { type: 'button', class: 'bt-add', 'aria-label': 'New board', title: 'New board', onclick: newBoardSheet }, '+'));
@@ -17115,7 +17116,9 @@
     // The open record's name being typed keeps its place, its words and the cursor through a redraw (its visits loading, say).
     const tIn = document.activeElement?.matches?.('#projects .pj-panel .pj-title') ? document.activeElement : null;
     const typing = tIn ? [panel?.dataset.id, tIn.value, tIn.selectionStart, tIn.selectionEnd] : null;
-    root.replaceChildren(btStrip(), ...(p ? projectView(p) : PR.newing && pjWide() ? pjNewPage() : projectsHome()).filter(Boolean));
+    // The view first: it settles which list is open, and the board's ⚡ flow menu sits at the start of the tab row.
+    const body = (p ? projectView(p) : PR.newing && pjWide() ? pjNewPage() : projectsHome()).filter(Boolean);
+    root.replaceChildren(btStrip(p ? pjFlowBtn(p, prType(p, PR.type) || p.types[0]) : null), ...body);
     if (!p && PR.newing && pjWide()) pjNewFocus();
     const now = $('#projects .pj-body');
     if (now && at) [now.scrollLeft, now.scrollTop] = at;
@@ -17660,20 +17663,19 @@
       t.views.length > 1 ? { label: 'Delete view', danger: true, run: () => { PR.view = null; prSchema(p, { op: 'removeView', typeId: t.id, viewId: x.id }); } } : null,
     ].filter(Boolean));
     return [
-      h('div', { class: 'pj-top' },
-        h('span', { class: 'pj-ic' }, p.icon), h('b', { class: 'pj-name' }, p.name), p.private ? h('small', { title: 'Private' }, '🔒') : null,
-        pjFlowBtn(p, t),
-        h('div', { class: 'pj-types' }, p.types.map((x) => h('button', { class: x.id === t.id ? 'on' : null, onclick: () => { PR.type = x.id; PR.view = null; PR.panel = null; renderProjects(); } }, `${x.icon || ''} ${x.name}`, h('small', {}, String(prRecs(p.id).filter((r) => r.typeId === x.id).length))))),
-        isTech(p) ? h('div', { class: 'pj-tools' }, h('button', { class: 'btn small', onclick: () => planFeatureSheet(p) }, '✦ Plan a feature'), h('button', { class: 'btn small', onclick: () => standupSheet(p) }, '☀️ Standup'), h('button', { class: 'btn small', onclick: () => techDocsSheet(p) }, '📚 Docs'), h('button', { class: 'btn small', onclick: () => githubSheet(p) }, '🐙 GitHub'),
-          t.key === 'tests' ? h('button', { class: 'btn small', onclick: async () => { try { const o = await api('POST', `/projects/${p.id}/test-run`, {}); PR.records.set(p.id, await api('GET', `/projects/${p.id}/records`)); renderProjects(); toast(`New test run: ${plural(o.reset, 'test')} to run`); } catch (e) { toast(e.message); } } }, '🧪 New test run') : null) : null,
-        h('button', { class: 'icon-btn', 'aria-label': 'Project options', html: I.more, onclick: more }),
-        h('button', { class: 'icon-btn pj-close', 'aria-label': 'Close Boards', html: I.close, onclick: closeProjects })),
+      // One row (the owner, 2026-11-29): the board's own header is gone. Its name is the open tab, its ⚡ flow is at the
+      // start of the tab row, a board with one list doesn't show the list's name, and ⋯ and ✕ end this row.
       h('div', { class: 'pj-bar' },
+        p.types.length > 1 ? h('div', { class: 'pj-types' }, p.types.map((x) => h('button', { class: x.id === t.id ? 'on' : null, onclick: () => { PR.type = x.id; PR.view = null; PR.panel = null; renderProjects(); } }, `${x.icon || ''} ${x.name}`, h('small', {}, String(prRecs(p.id).filter((r) => r.typeId === x.id).length))))) : null,
         h('div', { class: 'pj-views' }, t.views.map((x) => h('button', { class: x.id === v.id ? 'on' : null, onclick: () => { PR.view = x.id; renderProjects(); }, oncontextmenu: (e) => { e.preventDefault(); viewMenu(e, x); } }, { board: '▥ ', timeline: '▤ ', sprint: '🏃 ', calendar: '📅 ' }[x.kind] || '☰ ', x.name)),
           h('button', { class: 'pj-view-more', title: 'This view', 'aria-label': 'View options', onclick: (e) => viewMenu(e, v) }, '⌄'),
           h('button', { class: 'pj-view-add', title: 'Add a view', onclick: (e) => openMenu(e.currentTarget, [{ label: '☰ Table', run: () => prSchema(p, { op: 'addView', typeId: t.id, name: 'Table', kind: 'table' }, true) }, { label: '▥ Board', run: () => prSchema(p, { op: 'addView', typeId: t.id, name: 'Board', kind: 'board' }, true) }, t.fields.some((f) => f.type === 'date') ? { label: '📅 Calendar', run: () => prSchema(p, { op: 'addView', typeId: t.id, name: 'Calendar', kind: 'calendar' }, true) } : null].filter(Boolean)) }, '+')),
         search,
-        h('button', { class: 'btn primary-btn', onclick: () => (pjFlowOf(p, t) ? jbNewJob(pjFlowOf(p, t).id, { p, t }) : prNew(p, t)) }, `+ New ${(t.singular || 'record').toLowerCase()}`)),
+        h('button', { class: 'btn primary-btn', onclick: () => (pjFlowOf(p, t) ? jbNewJob(pjFlowOf(p, t).id, { p, t }) : prNew(p, t)) }, `+ New ${(t.singular || 'record').toLowerCase()}`),
+        isTech(p) ? h('div', { class: 'pj-tools' }, h('button', { class: 'btn small', onclick: () => planFeatureSheet(p) }, '✦ Plan a feature'), h('button', { class: 'btn small', onclick: () => standupSheet(p) }, '☀️ Standup'), h('button', { class: 'btn small', onclick: () => techDocsSheet(p) }, '📚 Docs'), h('button', { class: 'btn small', onclick: () => githubSheet(p) }, '🐙 GitHub'),
+          t.key === 'tests' ? h('button', { class: 'btn small', onclick: async () => { try { const o = await api('POST', `/projects/${p.id}/test-run`, {}); PR.records.set(p.id, await api('GET', `/projects/${p.id}/records`)); renderProjects(); toast(`New test run: ${plural(o.reset, 'test')} to run`); } catch (e) { toast(e.message); } } }, '🧪 New test run') : null) : null,
+        h('button', { class: 'icon-btn', 'aria-label': 'Project options', html: I.more, onclick: more }),
+        h('button', { class: 'icon-btn pj-close', 'aria-label': 'Close Boards', html: I.close, onclick: closeProjects })),
       p.template === 'board' && !p.archived && PR.records.has(p.id) && !prRecs(p.id).length && v.kind === 'board' ? h('div', { class: 'pj-blank-hint' },
         h('span', {}, h('b', {}, 'A blank board. '), 'Click a column’s name to rename it, ', h('b', {}, '+ Add column'), ' for more, ', h('b', {}, '+ New'), ' for a job. Open a job for its customer, tasks, campaigns and ', h('b', {}, '+ Add a detail'), '.'),
         h('button', { class: 'btn small pj-blank-tpl', onclick: () => newProjectSheet(null, { replace: p.id }) }, 'Use a template instead')) : null,

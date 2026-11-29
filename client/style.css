@@ -5951,10 +5951,14 @@ body.wide #projects .pj-board .pj-col { min-height: calc(100vh - 330px); }
 .qb-name { font: inherit; font-weight: 600; font-size: 16px; padding: 6px 10px; border: 1px solid transparent; border-radius: 9px; background: none; min-width: 260px; color: var(--text); }
 .qb-name:hover, .qb-name:focus { border-color: var(--line); background: var(--card); }
 /* A Job board's Flow menu (Boards step 2). */
-#projects .pj-flow { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; border-radius: 999px; }
-#projects .pj-flow b { font-weight: 700; color: var(--accent); }
-#projects .pj-flow.is-ro { padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); background: color-mix(in srgb, var(--accent) 7%, #fff); font-size: 12.5px; }
-#projects .pj-flow-caret { color: var(--muted); font-size: 11px; }
+/* Just ⚡ ▾ at the start of the board tabs, left of All boards (the owner, 2026-11-29); lit when the board has a flow. */
+#projects .pj-flow { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 1px; height: 34px; min-width: 34px; padding: 0 6px; margin-bottom: 4px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; filter: grayscale(1); opacity: .75; }
+#projects .pj-flow.is-on { filter: none; opacity: 1; }
+#projects button.pj-flow:hover { background: var(--card-hover); filter: none; opacity: 1; }
+#projects .pj-flow.is-ro { cursor: default; }
+#projects .pj-flow-caret { color: var(--muted); font-size: 10px; }
+#projects .bt-lock { font-size: 11px; }
+#projects .pj-bar .pj-types { flex: none; margin-left: 0; }
 
 /* Jobs as a list, like a spreadsheet (the owner, 2026-11-29): the page's look, quieter. */
 #tool .jb-bar-gap { flex: 1; }
