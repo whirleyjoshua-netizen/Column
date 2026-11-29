@@ -21108,11 +21108,13 @@
     }));
   }
   // Ready-made starts: the steps, and the stage each reaches when the job list has it.
-  function jbNewFlow() {
+  // `pre` ({ p, t }, a board's job list) picks that list to start with (a board's Flow menu, column-98).
+  function jbNewFlow(pre = null) {
     const lists = jbLists();
     if (!lists.length) return jbTemplateFlow(); // no job board yet: start from a board template
     const name = h('input', { placeholder: 'Trash can cleaning, individual', maxlength: 80 });
-    const list = h('select', { 'aria-label': 'Job list' }, lists.map(({ p, t }, i) => h('option', { value: i }, `${p.name} · ${t.name}`)));
+    const preAt = pre ? lists.findIndex(({ p, t }) => p.id === pre.p?.id && t.id === pre.t?.id) : -1;
+    const list = h('select', { 'aria-label': 'Job list' }, lists.map(({ p, t }, i) => h('option', { value: i, selected: i === preAt }, `${p.name} · ${t.name}`)));
     // The ready-made starts come from the server, as steps for the list picked (PHASE5.md §6).
     const start = h('select', { 'aria-label': 'Start from', disabled: true }, h('option', { value: '' }, 'Loading…'));
     // The starts for the list picked now: an answer for a list picked before is dropped; until it's here (or if it
