@@ -5759,6 +5759,10 @@ body:not(.wide) .contacts-bar { flex-wrap: wrap; } body:not(.wide) .contacts-bar
 .fb-preview { font-size: 13px; white-space: nowrap; }
 .fb-board { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; }
 .fb-col { flex: 0 0 250px; min-width: 0; border-radius: 14px; background: var(--soft, rgba(127,127,127,.08)); padding: 10px; display: grid; gap: 8px; align-content: start; }
+/* A board template's board, read only, in the New flow sheet (FLOW-TEMPLATES.md). */
+.fb-tpl { min-width: 0; max-width: 100%; margin: 4px 0 8px; }
+.fb-board.is-tpl .fb-col { flex-basis: 200px; }
+.fb-board.is-tpl .fb-step { cursor: default; }
 .fb-colh { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
 .fb-steps { display: grid; gap: 6px; }
 .fb-step { display: flex; align-items: center; gap: 6px; text-align: left; width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--card, var(--bg)); padding: 6px 8px; font: inherit; font-size: 13px; cursor: pointer; flex-wrap: wrap; }

@@ -20903,19 +20903,89 @@
           { label: 'Edit…', run: () => jbEdit(f) },
           f.version && !f.archived ? { label: 'Start a job on it…', run: () => jbNewJob(f.id) } : null,
           { label: 'Make a copy', run: async () => { const y = await api('POST', `/job-flows/${f.id}/copy`).catch((er) => toast(er.message)); if (y) { JB.flows.push(y); jbEdit(y); } } },
+          jbLists().length > 1 ? { label: 'Copy onto another board…', run: () => jbCopyTo(f) } : null,
           { label: f.archived ? 'Bring it back' : 'Archive (no new jobs; running ones go on)', run: () => api('POST', `/job-flows/${f.id}/archive`, { archived: !f.archived }).then((y) => { Object.assign(f, y); renderTool(true); }).catch((er) => toast(er.message)) },
         ].filter(Boolean)) }));
     });
     return [
       h('p', { class: 'day-hint' }, 'A job flow is the steps one kind of job goes through, in order: add the client, book it, do the work, get paid. A job started on a flow shows the step it’s at with a button to do it, and ticks each step off by itself when it’s done.'),
-      h('div', { class: 'jb-bar' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-flow', onclick: () => jbNewFlow() }, '+ New flow')),
+      h('div', { class: 'jb-bar' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-flow', onclick: () => jbNewFlow() }, '+ New flow'), h('button', { class: 'btn', 'data-act': 'flow-template', onclick: () => jbTemplateFlow() }, 'From a board template')),
       h('div', { class: 'jb-rows' }, rows.length ? rows : [h('p', { class: 'day-hint' }, 'No flows yet.')]),
     ];
+  }
+  // A flow onto another board's job list (FLOW-TEMPLATES.md): its steps keep the phases that board has.
+  function jbCopyTo(f) {
+    const here = f.draft?.list || f.version?.body?.list || {};
+    const lists = jbLists().filter(({ p, t }) => !(p.id === here.projectId && t.id === here.typeId));
+    const to = h('select', { 'aria-label': 'Board', 'data-field': 'copy-to' }, lists.map(({ p, t }, i) => h('option', { value: i }, `${p.name} · ${t.name}`)));
+    sheet(`Copy “${f.name}” onto another board`, [h('label', {}, 'Onto the jobs on', to), h('small', { class: 'muted' }, 'The copy is a draft. Steps keep the phases that board has; a step moving jobs to a phase it hasn’t got moves them nowhere until you pick one.')], async () => {
+      const { p, t } = lists[Number(to.value)];
+      const y = await api('POST', `/job-flows/${f.id}/copy`, { list: { projectId: p.id, typeId: t.id } });
+      JB.flows.push(y);
+      jbEdit(y);
+    }, 'Copy it');
+  }
+  // Board templates in the flow editor (FLOW-TEMPLATES.md): pick a kind of job board, see its board laid out with a
+  // start's steps before anything is made, then make the board and the flow on it, and edit the flow there.
+  function jbTemplateFlow() {
+    const pick = h('select', { 'aria-label': 'Template', 'data-field': 'tpl', disabled: true }, h('option', { value: '' }, 'Loading…'));
+    const start = h('select', { 'aria-label': 'Start from', 'data-field': 'tpl-start', disabled: true });
+    const name = h('input', { placeholder: 'Install', maxlength: 80, 'data-field': 'tpl-name' });
+    const view = h('div', { class: 'fb-tpl' }, h('small', { class: 'muted' }, 'Pick a template to see its board.'));
+    let pv = null, ask = 0;
+    const load = async () => {
+      const n = ++ask;
+      pv = null;
+      if (!pick.value) return;
+      view.replaceChildren(h('small', { class: 'muted' }, 'Loading…'));
+      const y = await api('GET', `/job-flows/templates/${encodeURIComponent(pick.value)}${start.value ? '?start=' + encodeURIComponent(start.value) : ''}`).catch((e) => ({ error: e.message }));
+      if (n !== ask) return;
+      if (!y?.stages) { view.replaceChildren(h('p', { class: 'err' }, y?.error || 'Couldn’t load that template.')); return; }
+      pv = y;
+      if (!start.options.length) { start.replaceChildren(...y.starts.map((x) => h('option', { value: x.key }, x.label))); start.disabled = false; }
+      start.value = y.start;
+      view.replaceChildren(jbTplBoard(y));
+    };
+    pick.addEventListener('change', () => { start.replaceChildren(); load(); });
+    start.addEventListener('change', load);
+    api('GET', '/job-flows/templates').then((y) => {
+      pick.replaceChildren(h('option', { value: '' }, 'Pick one…'), ...y.families.map((fm) => h('optgroup', { label: fm.name }, fm.trades.map((x) => h('option', { value: x.key }, `${x.icon || ''} ${x.name}`)))));
+      pick.disabled = false;
+    }, (e) => { pick.replaceChildren(h('option', { value: '' }, 'Couldn’t load the templates')); toast(e.message); });
+    sheet('New flow from a board template', [h('label', {}, 'Kind of work', pick), h('label', {}, 'Start from', start), view, h('label', {}, 'Flow name', name),
+      h('small', { class: 'muted' }, 'This makes a new board with these phases, and the flow on it as a draft. You can change every phase, step and field before you publish it.')], async () => {
+      if (!pv) throw new Error('Pick a template first.');
+      if (!name.value.trim()) throw new Error('Give the flow a name.');
+      const p = await newJobsProject([pv.key], { name: `${pv.name} jobs`.slice(0, 80) });
+      if (!p) throw new Error('Couldn’t make the board.');
+      const t = p.types.find((x) => x.key === 'trade_' + pv.key) || p.types.find(jbIsJobList);
+      const y = await api('POST', '/job-flows', { name: name.value.trim(), list: { projectId: p.id, typeId: t.id }, steps: pv.steps });
+      JB.flows.push(y);
+      jbEdit(y);
+      toast(`Made the board ${p.name} and the flow on it`);
+    }, 'Make the board and flow');
+  }
+  // A template's board, read only: its phases as columns, the start's steps where their work is done (as the builder
+  // lays them out), and the card a worker sees in each.
+  function jbTplBoard(pv) {
+    const cols = pv.stages, colOf = [];
+    let cur = 0;
+    pv.steps.forEach((s, i) => { colOf[i] = cur; if (s.stage) { const k = cols.findIndex((c) => c.label.toLowerCase() === s.stage.toLowerCase()); if (k >= 0) cur = k; } });
+    return h('div', { class: 'fb-board is-tpl', 'data-view': 'template' }, cols.map((c, k) => {
+      const mine = pv.steps.map((s, i) => i).filter((i) => colOf[i] === k);
+      const n = mine.length ? pv.steps[mine[0]] : null;
+      return h('div', { class: 'fb-col', 'data-phase': c.label },
+        h('div', { class: 'fb-colh' }, h('b', {}, c.label), h('small', { class: 'muted' }, plural(mine.length, 'step'))),
+        h('div', { class: 'fb-steps' }, mine.map((i) => { const s = pv.steps[i]; return h('span', { class: 'fb-step', 'data-kind': s.kind }, h('span', { class: 'jb-dot' }, String(i + 1)), h('span', { class: 'fb-sname' }, `${JB_KIND[s.kind]?.[0] || ''} ${s.name}`), s.stage ? h('small', { class: 'fb-to' }, `→ ${s.stage}`) : null); })),
+        h('div', { class: 'fb-card', 'data-phase': c.label },
+          h('div', { class: 'fb-ch' }, h('small', { class: 'muted' }, `${pv.icon || ''} ${pv.singular || 'Job'}`), h('b', {}, 'A sample job'), h('span', { class: 'fb-stage' }, c.label)),
+          n ? h('div', { class: 'fb-next' }, h('small', {}, `Next: ${JB_KIND[n.kind]?.[0] || ''} ${n.name}`), h('span', { class: 'btn small primary-btn fb-fake' }, JB_NEXT[n.kind] || 'Done')) : h('small', { class: 'muted fb-next' }, 'No step here: the job waits.')));
+    }));
   }
   // Ready-made starts: the steps, and the stage each reaches when the job list has it.
   function jbNewFlow() {
     const lists = jbLists();
-    if (!lists.length) return toast('Make a job board first (Workspace → Boards → a trade’s jobs).');
+    if (!lists.length) return jbTemplateFlow(); // no job board yet: start from a board template
     const name = h('input', { placeholder: 'Trash can cleaning, individual', maxlength: 80 });
     const list = h('select', { 'aria-label': 'Job list' }, lists.map(({ p, t }, i) => h('option', { value: i }, `${p.name} · ${t.name}`)));
     // The ready-made starts come from the server, as steps for the list picked (PHASE5.md §6).

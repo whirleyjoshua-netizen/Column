@@ -5,7 +5,7 @@
 // stands for really being true on the job (a client, its fields, a visit, the checklist, the signature, an invoice
 // sent or paid, its tasks, a Done button). A run is never a campaign to anyone: it lives behind the job.
 import crypto from 'node:crypto';
-import { TRADES } from './trades.js';
+import { TRADES, FAMILIES, tradeType } from './trades.js';
 
 export const STEP_KINDS = ['client', 'details', 'book', 'remind', 'omw', 'work', 'signoff', 'quote', 'invoice', 'payment', 'review', 'tasks', 'campaign', 'gearOut', 'gearIn', 'custom'];
 // Steps Kloomie does by itself (PHASE3.md §1): who they're for doesn't matter.
@@ -1114,6 +1114,23 @@ export function jobFlowsModule(ctx) {
           if (!t || !isJobList(t)) return send(res, 404, { error: 'That job list is gone.' });
           return send(res, 200, { starts: Object.keys(STARTS).map((key) => ({ key, label: STARTS[key].label, steps: startSteps(key, t) })), suggested: suggestedStart(t) });
         }
+        // Board templates in the flow editor (FLOW-TEMPLATES.md): the job board templates by family, and one previewed
+        // (its phases, the fields a job has, a start's steps on those phases) before anything is made.
+        if (m === 'GET' && b === 'templates') {
+          if (!admin) return send(res, 403, { error: 'Only owners and admins build job flows.' });
+          if (!c) return send(res, 200, { families: Object.entries(FAMILIES).map(([key, f]) => ({ key, name: f.name, about: f.about, trades: Object.entries(TRADES).filter(([, x]) => x.family === key).map(([k, x]) => ({ key: k, name: x.name, icon: x.icon })) })).filter((f) => f.trades.length) });
+          const tt = Object.hasOwn(TRADES, c) ? tradeType(c) : null;
+          if (!tt) return send(res, 404, { error: 'That template is gone.' });
+          const sf = tt.fields.find((f) => f.key === 'status');
+          const want = new URL(req.url, 'http://x').searchParams.get('start');
+          const start = Object.hasOwn(STARTS, want || '') ? want : suggestedStart(tt);
+          return send(res, 200, {
+            key: c, name: tt.name, icon: tt.icon, singular: tt.singular, family: TRADES[c].family,
+            stages: sf.choices.map((x) => ({ label: x.label, color: x.color })),
+            fields: tt.fields.filter((f) => f !== sf && !['job', 'checklist', 'signoff', 'before', 'after'].includes(f.key)).map((f) => ({ key: f.key, name: f.name, type: f.type })),
+            starts: startList(), suggested: suggestedStart(tt), start, steps: startSteps(start, tt, ws),
+          });
+        }
         const flow = b && db.jobFlows[b];
         if (!flow || flow.wsId !== ws.id || !mayRead(ws, auth, admin, flow)) return send(res, 404, { error: 'That flow is gone.' });
         if (m === 'GET' && !c) return send(res, 200, publicFlow(flow, admin));
@@ -1147,8 +1164,14 @@ export function jobFlowsModule(ctx) {
         if (m === 'POST' && c === 'copy') {
           if (Object.values(db.jobFlows).filter((f) => f.wsId === ws.id).length >= MAX_FLOWS) return send(res, 400, { error: `A team can have ${MAX_FLOWS} job flows.` });
           const src = activeVersion(flow)?.body || flow.draft;
-          const { t } = listOf(ws, auth, src.list);
-          const draft = { ...copy(src), steps: cleanSteps(ws, t, src.steps, new Set(), true) };
+          // Onto another board's job list too ({ list }): its steps keep the phases that list has, and the phase fields
+          // the list has (FLOW-TEMPLATES.md).
+          const body = await readJson(req, 2_000).catch(() => ({}));
+          const to = body?.list && typeof body.list === 'object' ? { projectId: String(body.list.projectId || ''), typeId: String(body.list.typeId || '') } : src.list;
+          const { t } = listOf(ws, auth, to);
+          const stages = stageLabels(t).map((l) => l.toLowerCase());
+          const phases = cleanPhases(t, Object.fromEntries(Object.entries(src.phases || {}).filter(([k]) => stages.includes(k.toLowerCase()))));
+          const draft = { ...copy(src), list: { projectId: to.projectId, typeId: to.typeId }, phases, steps: cleanSteps(ws, t, src.steps.map((x) => (x.stage && !stages.includes(String(x.stage).toLowerCase()) ? { ...x, stage: null } : x)), new Set(), true) };
           const nf = { id: rid(), wsId: ws.id, name: `${flow.name} (copy)`.slice(0, 80), icon: flow.icon, draft, activeVersionId: null, archived: false, createdBy: auth.memberId, createdAt: Date.now(), updatedAt: Date.now() };
           db.jobFlows[nf.id] = nf;
           // A field made for the flow is the copy's too (PHASE-FIELDS.md).
