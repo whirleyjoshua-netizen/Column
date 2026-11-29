@@ -43,7 +43,7 @@ try {
   await api('PATCH', '/workspace', { tools: { ...st.workspace.tools, projects: true } });
   const p = await api('POST', '/projects', { template: 'trades', trades: ['hvac'] });
   const tp = p.types.find((x) => x.key === 'trade_hvac');
-  const job = await api('POST', `/projects/${p.id}/records`, { typeId: tp.id, values: { job: 'Chen no-cool', address: '4210 W Sahara Ave, Las Vegas' } });
+  const job = await api('POST', `/projects/${p.id}/records`, { typeId: tp.id, values: { job: 'Chen no-cool', address: '4210 W Sahara Ave, Las Vegas', price: { rows: [{ desc: 'Repair', qty: 1, price: 240 }] } } });
   const today = new Date().toLocaleDateString('en-CA');
   const later = Math.min(23 * 60, new Date().getHours() * 60 + new Date().getMinutes() + 30);
   await api('POST', `/records/${job.id}/visits`, { kind: 'Repair', date: today, start: later, end: Math.min(later + 60, 1439), memberIds: [auth.workspace.members[0].id] });
@@ -70,6 +70,15 @@ try {
   ok(await A.until(`!!document.querySelector('.pj-panel .pj-clock [data-act=clock-start]')`), 'stopping it there: Start the clock again');
   c = await api('GET', '/clock');
   ok(c.open === null && c.today.every((x) => x.out), 'off the clock on the server');
+  // Paying on site (the team audit): the office sends the invoice; the job's Work tab shows its QR code.
+  await A.ev(`document.querySelector('.pj-panel [data-act=payhere]').click(); true`);
+  ok(await A.until(`[...document.querySelectorAll('#toasts .toast')].some((x) => /Nothing to pay yet/.test(x.textContent))`), 'with no invoice sent yet, it says so');
+  const inv = await api('POST', `/records/${job.id}/invoices`, {});
+  await api('POST', `/invoices/${inv.id ?? inv.invoice?.id}/send`, {});
+  await A.ev(`document.querySelector('.pj-panel [data-act=payhere]').click(); true`);
+  ok(await A.until(`(document.querySelector('#sheet .payhere-qr img')?.src || '').startsWith('data:image/svg') && [...document.querySelectorAll('#sheet a.btn')].some((a) => a.href.startsWith('sms:'))`), 'once it’s sent: a QR code to scan, and Text the link');
+  await A.ev(`document.querySelector('#sheet [aria-label=Close], #sheet .sheet-x, #sheetBack')?.click(); true`);
+  await A.cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   // Team → Timesheets.
   await A.ev(`(document.querySelector('.pj-panel [aria-label=Close]')?.click(), true)`);
   await A.ev(`openTeam ? 0 : 0`).catch(() => {});

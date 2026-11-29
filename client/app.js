@@ -18145,7 +18145,7 @@
     // Work: visits, the campaigns and tasks, the field forms (checklist, measurements, readings, signature, permit),
     // and the equipment on it.
     const work = () => [
-      job && clockLoad() ? h('div', { class: 'btns pj-clock' }, clockBtn(r.id, null, 'btn small')) : null,
+      job ? h('div', { class: 'btns pj-clock' }, clockLoad() ? clockBtn(r.id, null, 'btn small') : null, h('button', { class: 'btn small pj-payhere', 'data-act': 'payhere', onclick: () => payHere(r) }, '💳 Let the customer pay')) : null,
       custFields.length ? prVisits(p, t, r) : null,
       prActivity(p, t, r, 'work'),
       !camps.length && !jobTasks.length ? h('p', { class: 'day-hint' }, 'No campaign or tasks yet. Start one with + Campaign on the Overview, and its steps show here.') : null,
@@ -19429,6 +19429,22 @@
     prUpsertProject(p);
     PR.records.set(p.id, []);
     return p;
+  }
+  // Paying on site (the team audit): the job's unpaid sent invoice as a QR code for the customer to scan, or a link to
+  // text them; no amounts for the crew (the customer's page has them).
+  async function payHere(r) {
+    let y;
+    try { y = await api('GET', `/records/${r.id}/payhere`); } catch (e) { return toast(e.message); }
+    if (!y.invoices.length) return toast('Nothing to pay yet: the office sends the invoice, then it shows here.');
+    const x = y.invoices[0];
+    sheet(`Pay ${x.number || 'the invoice'}`, [
+      h('p', { class: 'day-hint' }, 'The customer scans this with their phone’s camera, or opens the link, to see the invoice and pay it.'),
+      h('div', { class: 'payhere-qr' }, h('img', { src: x.qr, alt: 'QR code to pay ' + (x.number || 'the invoice'), width: 220, height: 220 })),
+      h('div', { class: 'btns' },
+        h('a', { class: 'btn', href: 'sms:?&body=' + encodeURIComponent('Here’s your invoice: ' + x.url) }, '💬 Text the link'),
+        h('button', { class: 'btn', onclick: () => { copyText(x.url); toast('Link copied'); } }, 'Copy link')),
+      y.invoices.length > 1 ? h('p', { class: 'day-hint' }, `${y.invoices.length - 1} more unpaid on this job: the office has them in Invoices.`) : null,
+    ]);
   }
   // Deleted records go to a 30-day trash, with undo (the team audit, 2026-11-28: a $7,400 job was deleted for good).
   async function recordRestore(id) {

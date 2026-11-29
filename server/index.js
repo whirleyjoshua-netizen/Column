@@ -9243,6 +9243,16 @@ async function api(req, res, url) {
 
   // A job's visits: list, schedule, change, cancel.
   // A job's Checklist, as tasks (tests/job_tasks.mjs), for whoever sees the job.
+  // Paying on site (the team audit): whoever can see the job gets its unpaid sent invoices as a link and a QR code to
+  // show the customer, with no amounts (the customer's page has them; the crew doesn't see prices).
+  if (a === 'records' && c === 'payhere' && m === 'GET' && !d) {
+    const rec = db.records[b];
+    if (!rec || rec.wsId !== ws.id || !PJ.recordAt(rec.id, ws.id, auth.memberId)) return send(res, 404, { error: 'That job is gone.' });
+    const invoices = Object.values(db.invoices || {}).filter((x) => x.recordId === rec.id && x.token && ['sent', 'viewed', 'partial'].includes(x.status) && (INV.totals(x).balance || 0) > 0)
+      .sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)).slice(0, 5)
+      .map((x) => { const url = `${PUBLIC_URL}/i/${x.token}`; return { id: x.id, number: x.number || '', url, qr: 'data:image/svg+xml;base64,' + Buffer.from(qrSvg(url, { scale: 6 })).toString('base64') }; });
+    return send(res, 200, { invoices });
+  }
   if (a === 'records' && c === 'steps' && m === 'GET' && !d) {
     const at = PJ.recordAt(b, ws.id, auth.memberId);
     if (!at) return send(res, 404, { error: 'That job is gone.' });
