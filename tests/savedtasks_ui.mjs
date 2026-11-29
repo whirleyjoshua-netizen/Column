@@ -76,7 +76,9 @@ try {
 
   // From a task's menu, and a bundle.
   await api('POST', '/tasks', { text: 'Book the install' });
-  await A.tap(`[...document.querySelectorAll('#day .day-modes button')].find((b) => b.textContent === 'List')`);
+  await A.tap(`document.querySelector('#tabs [data-tab=home]')`);
+  await A.until(`!!document.querySelector('#home .home-subs [data-sub=todo]')`);
+  await A.tap(`document.querySelector('#home .home-subs [data-sub=todo]')`); // the list is Home → To-do (2026-11-28)
   ok(await A.until(`[...document.querySelectorAll('#day .p-text')].some((r) => r.textContent.includes('Book the install'))`), 'the List shows the new task');
   await A.ev(`(() => { let r = [...document.querySelectorAll('#day .p-text')].find((x) => x.textContent.includes('Book the install')); while (r && !r.querySelector('.t-btn[aria-label="More"]')) r = r.parentElement; r.querySelector('.t-btn[aria-label="More"]').click(); return true; })()`);
   await sleep(200);
@@ -113,7 +115,7 @@ try {
   // Someone paused (the team audit, 2026-11-28) isn't offered to give a task to, and is again once turned back on.
   await api('POST', '/tasks', { text: 'Check the pause' });
   const assignNames = async () => {
-    await A.tap(`[...document.querySelectorAll('#day .day-modes button')].find((b) => b.textContent === 'List')`);
+    await A.tap(`document.querySelector('#tabs [data-tab=home]')`); await A.until(`!!document.querySelector('#home .home-subs [data-sub=todo]')`); await A.tap(`document.querySelector('#home .home-subs [data-sub=todo]')`);
     await A.until(`[...document.querySelectorAll('#day .p-text')].some((r) => r.textContent.includes('Check the pause'))`);
     await A.ev(`(() => { let r = [...document.querySelectorAll('#day .p-text')].find((x) => x.textContent.includes('Check the pause')); while (r && !r.querySelector('.t-btn[aria-label="More"]')) r = r.parentElement; r.querySelector('.t-btn[aria-label="More"]').click(); return true; })()`);
     await A.until(`[...document.querySelectorAll('#menu button')].some((b) => b.textContent.startsWith('Assign to'))`);
@@ -138,6 +140,7 @@ try {
   await A.tap(`document.querySelector('#sheet .primary-btn')`);
   ok(await A.until(`[...document.querySelectorAll('#day .sv-chip.block')].some((c) => c.textContent.includes('Shop day') && c.textContent.includes('240 min'))`), 'it’s on the shelf: Shop day, 8:00, 240 min');
   const blk = (await api('GET', '/task-presets')).presets.find((x) => x.kind === 'block');
+  await A.tap(`document.querySelector('#tabs [data-tab=work]')`); // Calendar
   await A.tap(`[...document.querySelectorAll('#day .day-modes button')].find((b) => b.textContent === 'Month')`);
   await A.until(`document.querySelectorAll('#day .mo-cell').length >= 28`);
   await A.ev(drag(`document.querySelector('#day .sv-chip[data-preset="${blk.id}"]')`, cell(22)));

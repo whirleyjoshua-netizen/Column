@@ -79,11 +79,10 @@ try {
   // A task's menu.
   await A.ev(`document.querySelector('.pj-panel [aria-label=Close]')?.click(); true`);
   await A.until(`!!document.querySelector('#side button')`);
-  await A.tap(`[...document.querySelectorAll('#side button')].find((b) => b.textContent.trim() === 'Workspace')`);
-  await A.until(`!!document.querySelector('#tabs [data-tab=day]')`, 8000);
-  await A.ev(`document.querySelector('#tabs [data-tab=day]').click(); true`);
-  await A.until(`!!document.querySelector('.day-modes [data-view=list]')`, 10000);
-  await A.ev(`document.querySelector('.day-modes [data-view=list]').click(); true`);
+  // The task list is Home → To-do (2026-11-28).
+  await A.tap(`[...document.querySelectorAll('#side button')].find((b) => b.textContent.trim() === 'Home')`);
+  await A.until(`!!document.querySelector('#home .home-subs [data-sub=todo]')`, 10000);
+  await A.ev(`document.querySelector('#home .home-subs [data-sub=todo]').click(); true`);
   await A.until(`[...document.querySelectorAll('.task-row')].some((x) => x.offsetParent && x.textContent.includes('Swap filters at Oak St'))`, 10000);
   await A.tap(`[...document.querySelectorAll('.task-row')].find((x) => x.offsetParent && x.textContent.includes('Swap filters at Oak St')).querySelector('[aria-label=More]')`);
   ok(await A.until(`[...document.querySelectorAll('#menu button')].some((b) => b.textContent === 'Use stock for it…')`), 'a task’s menu has “Use stock for it…”');
