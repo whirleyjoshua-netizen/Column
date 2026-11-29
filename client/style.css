@@ -5673,6 +5673,13 @@ body:not(.wide) .app-dock { box-shadow: 0 -10px 24px -18px rgba(80, 50, 200, .35
 .cal-views-caret { font-size: 11px; color: var(--muted); }
 .cal-views-menu { position: absolute; top: calc(100% - 4px); left: 8px; z-index: 40; min-width: 240px; max-height: min(70vh, 460px); overflow-y: auto; padding: 6px; background: var(--card, #fff); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px -12px rgba(30, 20, 80, .35); }
 .cal-views-menu[hidden] { display: none; }
+/* Calendar → Team (whose work is on it): a row a person, with Only. */
+.cal-tm-row { display: flex; align-items: center; gap: 6px; }
+.cal-tm-pick { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; cursor: pointer; }
+.cal-tm-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-tm-only { flex: none; border: 0; background: none; color: var(--accent); font-size: 12px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.cal-tm-only:hover { background: var(--panel); }
+.cal-tm-all { margin-bottom: 4px; }
 .cal-view { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; color: var(--text); }
 .cal-view:hover { background: var(--card-hover); }
 .cal-view input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); flex: none; }
@@ -5750,6 +5757,53 @@ body:not(.wide) .contacts-bar { flex-wrap: wrap; } body:not(.wide) .contacts-bar
 .pf-want.req .pj-flabel::after { content: ' *'; color: var(--bad, #c92a2a); }
 .pf-want.need .pj-cell { outline: 1px dashed var(--bad, #c92a2a); border-radius: 6px; }
 .pf-more > summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 8px 0 4px; }
+/* ---------- Boards, redesigned (the owner, 2026-11-29): tabs like a browser's, columns with depth, jobs as glossy tiles ---------- */
+.bt-strip { display: flex; align-items: flex-end; gap: 4px; flex: none; padding: 8px 14px 0; border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 4%, var(--panel)), var(--panel)); }
+.bt-strip::-webkit-scrollbar { display: none; }
+.bt-all, .bt-add { flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 4px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 20px; cursor: pointer; }
+.bt-all svg { width: 18px; height: 18px; }
+.bt-all:hover, .bt-add:hover, .bt-all.on { background: var(--card-hover); color: var(--accent); }
+.bt-tab { position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; max-width: 230px; min-height: 40px; padding: 8px 8px 8px 14px; border: 1px solid transparent; border-bottom: 0; border-radius: 12px 12px 0 0; color: var(--muted); font-size: 13.5px; font-weight: 600; cursor: pointer; user-select: none; }
+.bt-tab:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); color: var(--text); }
+.bt-tab.on { margin-bottom: -1px; background: linear-gradient(180deg, #fff, #faf9ff); border-color: var(--line); color: var(--text); box-shadow: 0 -6px 16px -10px rgba(80, 50, 200, .35); }
+.bt-tab.on::before { content: ''; position: absolute; left: 10px; right: 10px; top: -1px; height: 3px; border-radius: 0 0 3px 3px; background: linear-gradient(90deg, #8b6cff, var(--accent)); }
+.bt-ic { flex: none; font-size: 14px; }
+.bt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-x { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; }
+.bt-x:hover { background: var(--card-hover); color: var(--text); }
+.bt-kind b { display: block; }
+.bt-kind small { display: block; color: var(--muted); font-weight: 400; }
+.bt-kind-ic { font-size: 20px; }
+body:not(.wide) .bt-tab { min-height: 44px; }
+/* Columns: muted, with depth and a glossy edge. */
+#projects .pj-col { width: 290px; padding: 10px; border: 1px solid rgba(124, 92, 240, .22); border-radius: 20px;
+  /* Every column the same: glossy, almost see-through Kloomie purple (the owner, 2026-11-29). */
+  background: linear-gradient(180deg, rgba(255, 255, 255, .6) 0, rgba(255, 255, 255, 0) 110px), linear-gradient(180deg, rgba(124, 92, 240, .17) 0%, rgba(107, 76, 240, .08) 100%);
+  -webkit-backdrop-filter: blur(8px) saturate(1.2); backdrop-filter: blur(8px) saturate(1.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 0 0 1px rgba(255, 255, 255, .28), inset 0 -16px 28px -22px rgba(80, 50, 200, .35), 0 14px 30px -22px rgba(80, 50, 200, .45); }
+#projects .pj-col-h { padding: 4px 6px 8px; }
+#projects .pj-col-h b { font-size: 14.5px; }
+#projects .pj-col-h small { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: rgba(255, 255, 255, .8); box-shadow: inset 0 -1px 0 rgba(40, 20, 120, .08); font-weight: 600; }
+#projects .pj-col .pj-dot { width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 0 12%, transparent 45%), var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent); }
+#projects .pj-col-cards { gap: 10px; }
+/* Jobs: raised, glossy tiles with a bubble icon. */
+#projects .pj-card-r { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: start; gap: 12px; padding: 12px; border: 1px solid rgba(110, 90, 220, .14); border-radius: 18px; font-size: 13px;
+  background: linear-gradient(180deg, #fff 0%, #fbfaff 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 10px 20px -12px rgba(60, 40, 170, .4), 0 2px 4px -2px rgba(60, 40, 170, .14); transition: transform .15s ease, box-shadow .15s ease; }
+#projects .pj-card-r:hover { transform: translateY(-2px); border-color: rgba(110, 90, 220, .28); box-shadow: inset 0 1px 0 #fff, 0 16px 26px -14px rgba(60, 40, 170, .5), 0 3px 6px -3px rgba(60, 40, 170, .2); }
+#projects .pj-card-r.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent), 0 14px 24px -14px rgba(60, 40, 170, .5); }
+#projects .pj-orb { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: #fff;
+  background: radial-gradient(circle at 32% 26%, rgba(255, 255, 255, .9) 0 7%, rgba(255, 255, 255, 0) 34%), linear-gradient(150deg, color-mix(in srgb, var(--orb, var(--c)) 62%, #fff) 0%, var(--orb, var(--c)) 52%, color-mix(in srgb, var(--orb, var(--c)) 72%, #12083d) 100%);
+  box-shadow: inset 0 -4px 7px rgba(0, 0, 0, .2), inset 0 2px 3px rgba(255, 255, 255, .45), 0 8px 14px -6px color-mix(in srgb, var(--orb, var(--c)) 70%, transparent); }
+#projects .pj-card-r.is-done .pj-orb { --orb: #16a34a; }
+#projects .pj-card-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#projects .pj-card-top { display: flex; align-items: flex-start; gap: 8px; }
+#projects .pj-card-top b { flex: 1; min-width: 0; font-size: 14px; line-height: 1.3; }
+#projects .pj-card-date { flex: none; padding: 2px 8px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--orb, var(--c)) 30%, transparent); background: color-mix(in srgb, var(--orb, var(--c)) 10%, #fff); color: color-mix(in srgb, var(--orb, var(--c)) 80%, #1a1a2e); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+#projects .pj-card-f { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { #projects .pj-card-r { transition: none; } #projects .pj-card-r:hover { transform: none; } }
+#projects .pj-top > .pj-ic, #projects .pj-top > .pj-name { display: none; }
+body.wide #projects .pj-board .pj-col { min-height: calc(100vh - 330px); }
 
 /* Money at full size: its pages in a sidebar beside the page (the owner, 2026-11-29). */
 .mn-layout { display: flex; gap: 22px; align-items: flex-start; }

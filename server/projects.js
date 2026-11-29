@@ -338,6 +338,16 @@ export const TEMPLATES = {
       { key: 'stage', name: 'Stage', type: 'select', choices: [choice('New', 'gray'), choice('Scheduled', 'blue'), choice('In progress', 'amber'), choice('Done', 'green')] },
     ], views: [{ name: 'Board', kind: 'board', groupBy: 'stage' }, { name: 'All jobs', kind: 'table' }] }],
   },
+  // A task board (2026-11-29): the team's own to-dos in columns.
+  tasks: {
+    name: 'Tasks', icon: '✅', about: 'To-dos in columns: To do, Doing, Done, with who and when',
+    types: [{ key: 'tasks', name: 'Tasks', singular: 'Task', icon: '✅', primary: 'name', fields: [
+      { key: 'name', name: 'Task', type: 'text' },
+      { key: 'status', name: 'Status', type: 'select', choices: [choice('To do', 'gray'), choice('Doing', 'blue'), choice('Done', 'green')] },
+      { key: 'who', name: 'Who', type: 'person' },
+      { key: 'due', name: 'Due', type: 'date' },
+    ], views: [{ name: 'Board', kind: 'board', groupBy: 'status' }, { name: 'All tasks', kind: 'table' }] }],
+  },
   blank: {
     name: 'Blank', icon: '📁', about: 'One list to shape as you like',
     types: [{ key: 'items', name: 'Items', singular: 'Item', icon: '📄', primary: 'name', fields: [{ key: 'name', name: 'Name', type: 'text' }, { key: 'status', name: 'Status', type: 'select', choices: [choice('To do', 'gray'), choice('Doing', 'blue'), choice('Done', 'green')] }], views: [{ name: 'All', kind: 'table' }, { name: 'Board', kind: 'board', groupBy: 'status' }] }],
@@ -450,7 +460,10 @@ export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile =
   };
 
   // The GitHub hook's address and secret stay on the server; the app only hears whether it's connected, and to what.
-  const publicProject = ({ wsId, github, ...p }) => ({ ...p, ...(github ? { github: { connected: true, repo: github.repo || null } } : {}) });
+  // Three kinds of board (2026-11-29): job, task, project. A board from before is a job board when it holds a job list.
+  const BOARD_KINDS = ['job', 'task', 'project'];
+  const kindOf = (p) => (BOARD_KINDS.includes(p.kind) ? p.kind : p.types?.some((t) => t.key === 'jobs' || String(t.key || '').startsWith('trade_')) ? 'job' : p.types?.some((t) => t.key === 'tasks') ? 'task' : 'project');
+  const publicProject = ({ wsId, github, ...p }) => ({ ...p, kind: kindOf(p), ...(github ? { github: { connected: true, repo: github.repo || null } } : {}) });
   // A record goes out with the contacts it points at (name and how to reach them), so whoever does the job can
   // call the customer and find the place, even if they can't open Contacts.
   // What's in a locked field (rec.secrets) never goes out with a record: only that one is set ({ set, at } in values).
@@ -1746,10 +1759,26 @@ export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile =
         const p = { id: rid(), wsId: ws.id, name: cleanText(body.name, 80) || own?.name || (described ? described.name || 'New project' : trades ? 'Jobs' : TEMPLATES[template].name), icon: cleanText(body.icon, 8) || icon || TEMPLATES[template].icon, template, types, private: !!body.private, memberIds: [], memberId: auth.memberId, by: auth.member, createdAt: Date.now(), updatedAt: Date.now() };
         // A software project's keys start with letters from its name: Atlas → ATL-1.
         if (tech) for (const t of p.types) for (const f of t.fields) if (f.type === 'autonumber') f.prefix = techPrefix(p.name);
+        p.kind = BOARD_KINDS.includes(body.kind) ? body.kind : kindOf(p);
         db.projects[p.id] = p;
         if (trades && body.setup === true) (ws.setup ||= {}).jobsProjectId = p.id;
         projectNews(p);
         return send(res, 200, publicProject(p));
+      }
+      // Every team has a Job board and a Task board (2026-11-29): the empty ones it's missing, made once (whoever asks).
+      if (m === 'POST' && b === 'defaults' && !c) {
+        const have = Object.values(db.projects).filter((x) => x.wsId === ws.id && !x.archived && !isProfile(x)).map(kindOf);
+        const made = [];
+        for (const [kind, key, name] of [['job', 'board', 'Jobs'], ['task', 'tasks', 'Tasks']]) {
+          if (have.includes(kind)) continue;
+          const tpl = TEMPLATES[key];
+          const x = { id: rid(), wsId: ws.id, name, icon: tpl.icon, template: key, kind, types: buildTypes(tpl.types), private: false, memberIds: [], memberId: auth.memberId, by: auth.member, createdAt: Date.now(), updatedAt: Date.now() };
+          db.projects[x.id] = x;
+          projectNews(x);
+          made.push(publicProject(x));
+        }
+        if (made.length) save();
+        return send(res, 200, { projects: made });
       }
       const p = b && db.projects[b];
       if (!p || p.wsId !== ws.id || !sees(p, auth.memberId)) return send(res, 404, { error: 'That project is gone.' });
@@ -1888,6 +1917,8 @@ export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile =
         for (const r of Object.values(db.records)) if (r.projectId === p.id) { delete db.records[r.id]; onRecordGone?.(r); }
         delete db.projects[p.id];
         for (const h of Object.values(db.webhooks)) if (h.projectId === p.id) delete db.webhooks[h.id];
+        // Out of everyone's open board tabs.
+        for (const mem of ws.members) if (mem.boardTabs?.tabs?.includes(p.id)) { mem.boardTabs.tabs = mem.boardTabs.tabs.filter((x) => x !== p.id); if (mem.boardTabs.active === p.id) mem.boardTabs.active = mem.boardTabs.tabs[0] || null; }
         save();
         broadcast(ws.id, { type: 'project:remove', id: p.id });
         return send(res, 200, { ok: true });

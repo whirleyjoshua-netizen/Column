@@ -48,9 +48,13 @@ await A.until(`!document.querySelector('#app')?.classList.contains('hidden') && 
 const token = await A.ev(`JSON.parse(localStorage.getItem('column.token'))`);
 const api = async (m, p, body) => (await fetch(APP + 'api' + p, { method: m, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined })).json();
 await A.until(`!!document.querySelector('#tabs [data-tab=projects]')`, 10000); await A.ev(`document.querySelector('#tabs [data-tab=projects]').click()`);
-// At full size an empty Projects is the New project list itself (2026-11-19; the sheet stays for narrow windows).
-ok(await A.until(`!!document.querySelector('#projects .pjn.pjn-first')`), 'Projects tab, empty to start');
-ok(await A.ev(`[...document.querySelectorAll('#projects .pjn-group')].map((b) => b.textContent.replace('// ', '')).join('|')`) === 'Start blank|Construction & Trades|Technology & Software|Creative & Agencies|Business Operations|Draft it with AI', 'it offers a blank board and the four kinds of work');
+// Boards opens on the team's own Job board (2026-11-29); All boards → Use a template is every way to start.
+ok(await A.until(`!!document.querySelector('#projects .pj-board')`, 10000), 'Boards opens on the team’s Job board');
+await A.until(`!!document.querySelector('#projects .bt-all')`, 10000); await A.ev(`document.querySelector('#projects .bt-all').click()`); // All boards (2026-11-29: Boards opens on a board)
+await A.until(`[...document.querySelectorAll('#projects .btn')].some((b) => b.textContent === 'Use a template')`);
+await A.tap(`[...document.querySelectorAll('#projects .btn')].find((b) => b.textContent === 'Use a template')`);
+await A.until(`!!document.querySelector('#projects .pjn-group')`);
+ok(await A.ev(`[...document.querySelectorAll('#projects .pjn-group')].map((b) => b.textContent.replace('// ', '')).join('|')`) === 'Start blank|Tasks|Construction & Trades|Technology & Software|Creative & Agencies|Business Operations|Draft it with AI', 'it offers a blank board and the four kinds of work');
 await A.tap(`[...document.querySelectorAll('#projects .pjn-row')].find((b) => b.textContent.includes('Sales pipeline'))`);
 ok(await A.until(`document.querySelector('#projects .pjn-detail h3')?.textContent === 'Sales pipeline' && document.querySelector('#projects .pjn-d-group').textContent === 'Business Operations'`), 'Business Operations has Sales pipeline');
 await A.ev(`(() => { const n = document.querySelector('#projects .pjn-name'); n.value = 'Sales'; n.dispatchEvent(new Event('input')); })()`);
@@ -142,6 +146,7 @@ const B = await tab(APP);
 await B.until(`!document.querySelector('#app').classList.contains('hidden')`);
 await sleep(800);
 await B.until(`!!document.querySelector('#tabs [data-tab=projects]')`, 10000); await B.ev(`document.querySelector('#tabs [data-tab=projects]').click()`);
+await B.until(`!!document.querySelector('#projects .bt-all')`, 10000); await B.ev(`document.querySelector('#projects .bt-all').click()`); // All boards (2026-11-29)
 await B.tap(`[...document.querySelectorAll('#projects .pj-card')].find((c) => c.textContent.includes('Sales'))`);
 await B.until(`document.querySelector('#projects .pj-table')?.textContent.includes('Luis Vega')`);
 await A.tap(`[...document.querySelectorAll('#projects .pj-bar .btn')].find((b) => b.textContent.startsWith('+ New contact'))`);

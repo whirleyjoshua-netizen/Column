@@ -2865,7 +2865,7 @@
       else if (!$('#projects').classList.contains('hidden')) {
         if (!e.target.matches?.('input, textarea, select') && $('#menu').classList.contains('hidden')) {
           if (PR.panel) PR.panel = null;
-          else if (PR.open) PR.open = null;
+          else if (PR.open) { PR.open = null; PR.home = true; } // Esc on a board: All boards
           else closeProjects();
           renderProjects();
         }
@@ -3577,8 +3577,55 @@
   const rid8 = () => Math.random().toString(36).slice(2, 10);
   const taskLayer = (t) => (t.goalId || t.recordId ? 'work' : 'todo');
   const entryLayer = (e) => (e.layer && myLayers().some((l) => l.id === e.layer) ? 'u:' + e.layer : e.cal?.imported ? 'linked' : e.visitId ? 'visits' : e.taskId && taskById(e.taskId) ? taskLayer(taskById(e.taskId)) : 'plans');
-  const calEntriesOn = (k) => entriesOn(k).filter((e) => calOn(entryLayer(e)));
-  const calTask = (t) => calOn(taskLayer(t));
+  const calEntriesOn = (k) => (calTeamOn(S.me?.memberId) ? entriesOn(k).filter((e) => calOn(entryLayer(e))) : []);
+  const calTask = (t) => calOn(taskLayer(t)) && calTeamOn(S.me?.memberId);
+  // Team (the owner, 2026-11-29): whose work is on the calendar. Everyone by default; picks kept on this device as the
+  // ones taken off, so someone new shows. Teammates' job visits and the tasks given them, not their own plans (those
+  // stay theirs). For owners and admins, and members when the team's schedule is on for them, as on the Team page.
+  const calTeamMay = () => memberMay('teamSchedule') && (S.workspace?.members || []).filter((m) => !m.paused).length > 1;
+  const calTeamOff = () => { const v = store.get('calTeam', null); return new Set(Array.isArray(v?.off) ? v.off : []); };
+  const calTeamOn = (id) => !calTeamMay() || !calTeamOff().has(id);
+  const calMates = () => (S.workspace?.members || []).filter((m) => !m.paused && m.id !== S.me?.memberId);
+  // Teammates' visits a week at a time (/schedule?week, the Crew view's), kept a minute.
+  const CALTM = { weeks: new Map(), busy: new Set() };
+  const sundayOf = (k) => addDays(k, -keyDate(k).getDay());
+  function calTeamWeek(k) {
+    const w = sundayOf(k), got = CALTM.weeks.get(w);
+    if ((!got || Date.now() - got.at > 60_000) && !CALTM.busy.has(w)) {
+      CALTM.busy.add(w);
+      api('GET', '/schedule?week=' + w).then((x) => { CALTM.weeks.set(w, { at: Date.now(), people: x.people || [] }); })
+        .catch(() => CALTM.weeks.set(w, { at: Date.now(), people: [] }))
+        .finally(() => { CALTM.busy.delete(w); if (S.tab === 'day' && D.sub === 'schedule' && D.scroll) renderDay(); });
+    }
+    return got?.people || [];
+  }
+  function calTeamItems(k) {
+    if (!calTeamMay()) return [];
+    const mates = calMates().filter((m) => calTeamOn(m.id));
+    if (!mates.length) return [];
+    const first = (id) => (memberName(id) || '').split(' ')[0];
+    const out = [];
+    if (calOn('visits')) {
+      const i = keyDate(k).getDay(), mine = new Set(calTeamOn(S.me?.memberId) ? entriesOn(k).map((e) => e.visitId).filter(Boolean) : []);
+      const byVisit = new Map();
+      for (const pp of calTeamWeek(k)) {
+        if (!mates.some((m) => m.id === pp.id)) continue;
+        for (const v of pp.cells?.[i] || []) {
+          if (mine.has(v.id)) continue;
+          const x = byVisit.get(v.id) || byVisit.set(v.id, { v, who: [] }).get(v.id);
+          x.who.push(pp.id);
+        }
+      }
+      for (const { v, who } of [...byVisit.values()].sort((a, b) => (a.v.start ?? 9999) - (b.v.start ?? 9999))) {
+        out.push({ text: `${v.start != null ? fmtTime(v.start) + ' ' : ''}${who.map(first).join(', ')} · ${v.kind ? v.kind + ', ' : ''}${v.label}`, who: who[0], team: true, done: v.done, open: () => openRecord(v.recordId) });
+      }
+    }
+    for (const t of S.tasks) {
+      if (t.done || t.due !== k || !t.assigneeId || t.assigneeId === S.me?.memberId || !mates.some((m) => m.id === t.assigneeId) || !calOn(taskLayer(t))) continue;
+      out.push({ text: `${first(t.assigneeId)}: ${t.text}`, who: t.assigneeId, team: true, task: true, open: () => showStep(t) });
+    }
+    return out;
+  }
   const calBills = (k) => (calOn('money') ? billsDueOn(k) : []);
   // Step 3: what else has a date. Campaigns: the days they start and end. Money, for owners and admins (who see
   // prices): invoices sent and not paid, on the day they're due, and quotes waiting, on their last day.
@@ -3592,7 +3639,7 @@
       .finally(() => { CALX.busy = false; if (S.tab === 'day' && D.sub === 'schedule' && D.scroll) renderDay(); });
   }
   function calExtras(k) {
-    const out = [];
+    const out = calTeamItems(k);
     if (calOn('camps')) for (const c of S.campaigns || []) {
       if (c.archived) continue;
       const open = () => { closeTool(); setTab('camps'); openCampaign(c.id); };
@@ -3629,11 +3676,45 @@
     menu.hidden = !CALV.open;
     const on = CAL_LAYERS.filter(([k]) => calOn(k)).length + myLayers().filter((x) => calOn('u:' + x.id)).length;
     const btn = h('button', { type: 'button', class: 'btn small cal-views-btn', 'aria-haspopup': 'true', 'aria-expanded': String(CALV.open), title: `${on} of ${CAL_LAYERS.length + myLayers().length} showing`,
-      onclick: (e) => { e.stopPropagation(); CALV.open = !CALV.open; menu.hidden = !CALV.open; btn.setAttribute('aria-expanded', String(CALV.open)); } }, 'Views ', h('span', { class: 'cal-views-caret', 'aria-hidden': 'true' }, '▾'));
+      onclick: (e) => { e.stopPropagation(); CALV.open = !CALV.open; if (CALV.open) closeCalTeam(); menu.hidden = !CALV.open; btn.setAttribute('aria-expanded', String(CALV.open)); } }, 'Views ', h('span', { class: 'cal-views-caret', 'aria-hidden': 'true' }, '▾'));
+    return [btn, menu, ...calTeamBar(() => { CALV.open = false; menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); })];
+  }
+  // Team, beside Views: a box for each person (you too), with Only to see just them, and Everyone.
+  const CALT = { open: false };
+  function calTeamBar(closeViews) {
+    if (!calTeamMay()) return [];
+    const people = [S.workspace.members.find((m) => m.id === S.me?.memberId), ...calMates()].filter(Boolean);
+    const off = calTeamOff();
+    const save = (set) => { store.set('calTeam', { off: [...set] }); renderDay(); };
+    const row = (m) => {
+      const cb = h('input', { type: 'checkbox', 'data-member': m.id, checked: !off.has(m.id), onchange: () => { const o = calTeamOff(); cb.checked ? o.delete(m.id) : o.add(m.id); save(o); } });
+      return h('div', { class: 'cal-view cal-tm-row' }, h('label', { class: 'cal-tm-pick' }, cb, avatar(m.id, 20), h('span', {}, m.id === S.me?.memberId ? `${m.name} (you)` : m.name)),
+        h('button', { type: 'button', class: 'cal-tm-only', title: `Only ${m.name}`, onclick: () => save(new Set(people.filter((y) => y.id !== m.id).map((y) => y.id))) }, 'Only'));
+    };
+    const menu = h('div', { class: 'cal-views-menu cal-team-menu', role: 'group', 'aria-label': 'Whose work is on the calendar' },
+      h('button', { type: 'button', class: 'cal-layer-add cal-tm-all', onclick: () => save(new Set()) }, 'Everyone'), ...people.map(row));
+    menu.hidden = !CALT.open;
+    const shown = people.filter((m) => !off.has(m.id)).length;
+    const btn = h('button', { type: 'button', class: 'btn small cal-views-btn cal-team-btn', 'aria-haspopup': 'true', 'aria-expanded': String(CALT.open), title: `${shown} of ${people.length} showing`,
+      onclick: (e) => {
+        e.stopPropagation();
+        CALT.open = !CALT.open;
+        if (CALT.open) { closeViews(); menu.style.left = btn.offsetLeft + 'px'; }
+        menu.hidden = !CALT.open;
+        btn.setAttribute('aria-expanded', String(CALT.open));
+      } }, shown === people.length ? 'Team ' : `Team · ${shown} `, h('span', { class: 'cal-views-caret', 'aria-hidden': 'true' }, '▾'));
+    if (CALT.open) requestAnimationFrame(() => { menu.style.left = btn.offsetLeft + 'px'; });
     return [btn, menu];
   }
-  document.addEventListener('pointerdown', (e) => { if (CALV.open && !e.target.closest?.('.cal-layers')) closeCalViews(); }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && CALV.open) { e.stopPropagation(); closeCalViews(); } }, true);
+  function closeCalTeam() {
+    if (!CALT.open) return;
+    CALT.open = false;
+    const m = D.layers?.querySelector('.cal-team-menu');
+    if (m) m.hidden = true;
+    D.layers?.querySelector('.cal-team-btn')?.setAttribute('aria-expanded', 'false');
+  }
+  document.addEventListener('pointerdown', (e) => { if ((CALV.open || CALT.open) && !e.target.closest?.('.cal-layers')) { closeCalViews(); closeCalTeam(); } }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (CALV.open || CALT.open)) { e.stopPropagation(); closeCalViews(); closeCalTeam(); } }, true);
 
   // Your own layers: a name and a colour each, up to 12. One taken away leaves what was on it on My plans.
   function calLayersSheet() {
@@ -16805,6 +16886,8 @@
   async function openProject(id, typeId) {
     PR.open = id;
     PR.newing = null;
+    PR.home = false;
+    if (projById(id) && !isProfileP(projById(id))) btTouch(id);
     const p = projById(id);
     PR.type = typeId || (PR.type && prType(p, PR.type) ? PR.type : p?.types[0]?.id);
     PR.view = prType(p, PR.type)?.views[0]?.id;
@@ -16824,8 +16907,76 @@
   function showProjects() {
     closeTool();
     $('#projects').classList.remove('hidden');
+    // Boards always opens on a board: the one in front last time (2026-11-29).
+    if (!PR.open && !PR.newing) { markTabs(); return btStart(); }
     renderProjects();
     markTabs();
+  }
+  // ----- board tabs, like a browser's (the owner, 2026-11-29: "open like new tabs on a web browser and … always stay
+  // there unless closed or deleted"), kept on the person's account. A team starts with its Job board and Task board. -----
+  const BT = { chain: null, defaulted: false };
+  const pjKind = (p) => p?.kind || (p?.types?.some((t) => t.key === 'jobs' || String(t.key || '').startsWith('trade_')) ? 'job' : 'project');
+  const btState = () => (S.me ||= {}, S.me.boardTabs ||= { tabs: [], active: null });
+  const btTabs = () => btState().tabs.filter((id) => projById(id) && !isProfileP(projById(id)));
+  const btActive = () => (btTabs().includes(btState().active) ? btState().active : btTabs()[0] || null);
+  // Saved straight away, one after another, so a reload right after closing a tab keeps it closed.
+  function btSave() {
+    const body = { tabs: btTabs(), active: btActive() };
+    BT.chain = (BT.chain || Promise.resolve()).then(() => api('PUT', '/account/board-tabs', body)).catch(() => {});
+  }
+  function btTouch(id) { const s = btState(); s.tabs = btTabs(); if (!s.tabs.includes(id)) s.tabs.push(id); s.active = id; btSave(); }
+  function btClose(id) {
+    const s = btState(), list = btTabs(), i = list.indexOf(id);
+    s.tabs = list.filter((x) => x !== id);
+    if (s.active === id || PR.open === id) {
+      s.active = s.tabs[Math.min(Math.max(i, 0), s.tabs.length - 1)] || null;
+      btSave();
+      if (s.active) return openProject(s.active);
+      PR.open = null; PR.home = true;
+      return renderProjects();
+    }
+    btSave();
+    renderProjects();
+  }
+  async function btStart() {
+    const id = btActive();
+    if (id) return openProject(id);
+    if (!BT.defaulted) {
+      BT.defaulted = true;
+      try { const y = await api('POST', '/projects/defaults', {}); for (const p of y.projects || []) if (!projById(p.id)) prUpsertProject(p); } catch {}
+    }
+    const live = boardsOnly().filter((p) => !p.archived);
+    const pick = ['job', 'task'].map((k) => live.find((p) => pjKind(p) === k)).filter(Boolean);
+    if (!pick.length && live[0]) pick.push(live[0]);
+    if (!pick.length) { PR.home = true; return renderProjects(); }
+    btState().tabs = pick.map((p) => p.id);
+    return openProject(pick[0].id);
+  }
+  const BT_KINDS = [['job', '🧰', 'Job board', 'Jobs from new to paid. Connect a job flow to run them.'], ['task', '✅', 'Task board', 'To-dos in columns: To do, Doing, Done.'], ['project', '📁', 'Project board', 'Projects, sales, software, gear: any work in columns.']];
+  // The glyph in a card's bubble: a house for a job, a tick for a task (and for anything in the last column), a folder.
+  const PJ_ORB = {
+    job: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>',
+    task: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>',
+    project: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+    done: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  };
+  function newBoardSheet() {
+    sheet('New board', [h('div', { class: 'new-list bt-kinds' }, BT_KINDS.map(([k, ic, name, sub]) => h('button', { type: 'button', class: 'more-row bt-kind', 'data-kind': k, onclick: () => { closeSheet(); setTimeout(() => pjNewOpen(null, { kind: k }), 30); } },
+      h('span', { class: 'app-ic bt-kind-ic' }, ic), h('span', { class: 'more-l' }, h('b', {}, name), h('small', {}, sub)), h('span', { class: 'more-chev', 'aria-hidden': 'true' }, '›'))))]);
+  }
+  function btStrip() {
+    const tab = (id) => {
+      const p = projById(id);
+      const on = id === (PR.open || (PR.home || PR.newing ? null : btActive()));
+      return h('div', { class: 'bt-tab' + (on ? ' on' : ''), role: 'tab', 'aria-selected': String(on), 'data-board': id, title: p.name, onclick: () => { if (PR.open !== id || PR.newing) openProject(id); },
+        onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); btClose(id); } } },
+        h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, p.icon || '🗂️'), h('span', { class: 'bt-name' }, p.name),
+        h('button', { type: 'button', class: 'bt-x', 'aria-label': 'Close ' + p.name, title: 'Close tab', onclick: (e) => { e.stopPropagation(); btClose(id); } }, '×'));
+    };
+    return h('div', { class: 'bt-strip', role: 'tablist', 'aria-label': 'Open boards' },
+      h('button', { type: 'button', class: 'bt-all' + (PR.home ? ' on' : ''), 'aria-label': 'All boards', title: 'All boards', html: TAB_IC.projects || '▦', onclick: () => { PR.open = null; PR.newing = null; PR.home = true; renderProjects(); } }),
+      ...btTabs().map(tab),
+      h('button', { type: 'button', class: 'bt-add', 'aria-label': 'New board', title: 'New board', onclick: newBoardSheet }, '+'));
   }
   function closeProjects() {
     if (splitOpen === 'projects') return; // a pinned board beside the page stays until its ✕
@@ -16850,6 +17001,7 @@
     root.classList.toggle('pj-solo', !!PR.solo);
     const p = projById(PR.open);
     if (!p) PR.open = null;
+    if (!p && !PR.newing && !PR.home && btActive()) return openProject(btActive());
     if (!p && PR.newing && pjWide() && !PJN.redraw && $('#projects .pjn:not(.pjn-first)')) return;
     const keep = $('#projects .pj-body');
     const at = keep ? [keep.scrollLeft, keep.scrollTop] : null;
@@ -16859,7 +17011,7 @@
     // The open record's name being typed keeps its place, its words and the cursor through a redraw (its visits loading, say).
     const tIn = document.activeElement?.matches?.('#projects .pj-panel .pj-title') ? document.activeElement : null;
     const typing = tIn ? [panel?.dataset.id, tIn.value, tIn.selectionStart, tIn.selectionEnd] : null;
-    root.replaceChildren(...(p ? projectView(p) : PR.newing && pjWide() ? pjNewPage() : projectsHome()).filter(Boolean));
+    root.replaceChildren(btStrip(), ...(p ? projectView(p) : PR.newing && pjWide() ? pjNewPage() : projectsHome()).filter(Boolean));
     if (!p && PR.newing && pjWide()) pjNewFocus();
     const now = $('#projects .pj-body');
     if (now && at) [now.scrollLeft, now.scrollTop] = at;
@@ -17099,7 +17251,7 @@
     try {
       const y = await api('PATCH', '/projects/' + p.id, { archived: on, ...(why ? { why } : {}) });
       prUpsertProject(y);
-      if (on && PR.open === p.id && !why) PR.open = null;
+      if (on && PR.open === p.id && !why) { PR.open = null; PR.home = true; }
       if ($('#projects') && !$('#projects').classList.contains('hidden')) renderProjects();
       if (!why) toast(on ? `${p.name} archived. It’s under Archived in Boards.` : `${p.name} is back`);
       return y;
@@ -17140,18 +17292,22 @@
       { key: 'tech', tpl: 'tech', ic: '💻', name: 'Software team', about: kind('tech').sub, group: kind('tech'), def: 'Atlas' }];
     for (const g of ['creative', 'ops']) for (const [k, ic, nm, about] of PJ_SUBS[g]) rows.push({ key: k, tpl: k, ic, name: nm, about, group: kind(g), def: nm.replace('Agency client work', 'Client work') });
     for (const x of PJN.own || []) rows.push({ key: 'custom:' + x.id, tpl: 'custom:' + x.id, ic: '⭐', name: x.name, about: x.about || 'Your team’s template', gets: x.lists, group: { k: 'own', c: 'amber', name: 'Your templates' }, def: x.name, own: x });
+    rows.splice(1, 0, { key: 'tasks', tpl: 'tasks', ic: '✅', name: 'Task board', about: 'To-dos in columns: To do, Doing, Done, with who and when.', group: { k: 'tasks', name: 'Tasks', c: 'green' }, def: 'Tasks' });
     rows.push({ key: 'describe', ic: '✨', name: 'Something else? Describe how you work', about: 'Say what you do and how a job moves along. Sidekick drafts the lists, details and stages, and you look it over before anything is made.', group: { k: 'ai', c: 'blue', name: 'Draft it with AI' } });
-    return rows.map((r) => ({ ...r, gets: r.gets || PJ_GETS[r.key] || [] }));
+    // Only the templates for the kind of board asked for (job, task or project); your own and Describe fit any.
+    const K = PR.newing?.kind, FOR = { job: ['board', 'trades'], task: ['tasks'], project: ['tech', 'creative', 'ugc', 'team', 'crm', 'assets'] };
+    const fits = (r) => !K || r.key === 'describe' || r.key.startsWith('custom:') || FOR[K]?.includes(r.key);
+    return rows.filter(fits).map((r) => ({ ...r, gets: r.gets || PJ_GETS[r.key] || [] }));
   }
   function pjNewOpen(kind = null, opts = {}) {
-    const first = { trades: 'trades', tech: 'tech', creative: 'creative', ops: 'team' }[kind] || 'board';
-    PR.newing = { sel: first, q: '', draft: null, replace: opts.replace || null };
+    const first = opts.kind ? { job: 'board', task: 'tasks', project: 'team' }[opts.kind] : { trades: 'trades', tech: 'tech', creative: 'creative', ops: 'team' }[kind] || 'board';
+    PR.newing = { sel: first, q: '', draft: null, replace: opts.replace || null, kind: opts.kind || null, back: PR.home && !PR.open ? null : PR.open || btActive() };
     PR.open = null;
     showProjects();
     pjRedraw();
     if (!PJN.own) api('GET', '/project-templates').then((list) => { PJN.own = list; if (PR.newing && pjWide()) pjRedraw(); }).catch(() => (PJN.own = []));
   }
-  function pjNewClose() { const back = PR.newing?.replace; PR.newing = null; if (back && projById(back)) return openProject(back); pjRedraw(); }
+  function pjNewClose() { const back = PR.newing?.replace || PR.newing?.back; PR.newing = null; if (back && projById(back)) return openProject(back); PR.home = true; pjRedraw(); }
   // Use a template from a blank board nobody has put anything on yet: the blank one goes once the new one is made.
   async function pjDropBlank() {
     const id = PR.newing?.replace;
@@ -17255,7 +17411,7 @@
     create.addEventListener('click', async () => {
       busy(create, true);
       try {
-        const p = await api('POST', '/projects', { template: r.tpl, name: name.value.trim() || r.def, private: priv.checked });
+        const p = await api('POST', '/projects', { template: r.tpl, name: name.value.trim() || r.def, private: priv.checked, ...(N.kind ? { kind: N.kind } : {}) });
         prUpsertProject(p);
         PR.records.set(p.id, []);
         await pjDropBlank();
@@ -17394,7 +17550,6 @@
     ].filter(Boolean));
     return [
       h('div', { class: 'pj-top' },
-        h('button', { class: 'icon-btn', 'aria-label': 'All boards', html: I.back, onclick: () => { PR.open = null; renderProjects(); } }),
         h('span', { class: 'pj-ic' }, p.icon), h('b', { class: 'pj-name' }, p.name), p.private ? h('small', { title: 'Private' }, '🔒') : null,
         h('div', { class: 'pj-types' }, p.types.map((x) => h('button', { class: x.id === t.id ? 'on' : null, onclick: () => { PR.type = x.id; PR.view = null; PR.panel = null; renderProjects(); } }, `${x.icon || ''} ${x.name}`, h('small', {}, String(prRecs(p.id).filter((r) => r.typeId === x.id).length))))),
         isTech(p) ? h('div', { class: 'pj-tools' }, h('button', { class: 'btn small', onclick: () => planFeatureSheet(p) }, '✦ Plan a feature'), h('button', { class: 'btn small', onclick: () => standupSheet(p) }, '☀️ Standup'), h('button', { class: 'btn small', onclick: () => techDocsSheet(p) }, '📚 Docs'), h('button', { class: 'btn small', onclick: () => githubSheet(p) }, '🐙 GitHub'),
@@ -18262,10 +18417,15 @@
     const cols = [...(recs.some((r) => !r.values[g.id]) ? [{ id: '', label: `No ${g.name.toLowerCase()}`, color: 'gray' }] : []), ...g.choices];
     const board = h('div', { class: 'pj-board' });
     const card = (r) => {
-      const el = h('div', { class: 'pj-card-r' + (PR.panel === r.id ? ' on' : ''), 'data-id': r.id, onclick: () => { PR.panel = r.id; renderProjects(); } },
-        h('b', {}, recName(t, r)),
-        ...cardFields.map((f) => { const s2 = prShow(p, f, r.values[f.id], r); return s2 == null ? null : h('div', { class: 'pj-card-f' }, s2); }),
-        ...t.fields.filter((f) => f.type === 'signature' && !r.values[f.id] && !cardFields.includes(f)).map((f) => { const c = signPending(r, f); return c ? h('div', { class: 'pj-card-f' }, c) : null; }));
+      // A raised, glossy tile (2026-11-29): a bubble icon in its column's colour, the name, its date as a chip, the rest.
+      const dateF = cardFields.find((f) => f.type === 'date' && r.values[f.id]);
+      const done = g.choices.length > 1 && r.values[g.id] === g.choices.at(-1).id;
+      const el = h('div', { class: 'pj-card-r' + (PR.panel === r.id ? ' on' : '') + (done ? ' is-done' : ''), 'data-id': r.id, onclick: () => { PR.panel = r.id; renderProjects(); } },
+        h('span', { class: 'pj-orb', 'aria-hidden': 'true', html: done ? PJ_ORB.done : PJ_ORB[pjKind(p)] || PJ_ORB.job }),
+        h('div', { class: 'pj-card-main' },
+          h('div', { class: 'pj-card-top' }, h('b', {}, recName(t, r)), dateF ? h('span', { class: 'pj-card-date' }, prShow(p, dateF, r.values[dateF.id], r)) : null),
+          ...cardFields.filter((f) => f !== dateF).map((f) => { const s2 = prShow(p, f, r.values[f.id], r); return s2 == null ? null : h('div', { class: 'pj-card-f' }, s2); }),
+          ...t.fields.filter((f) => f.type === 'signature' && !r.values[f.id] && !cardFields.includes(f)).map((f) => { const c = signPending(r, f); return c ? h('div', { class: 'pj-card-f' }, c) : null; })));
       // Drag a card to another column to change its stage.
       el.addEventListener('pointerdown', (ev) => {
         let ghost = null, over = null, at = null, roll = null;
@@ -18312,7 +18472,7 @@
     for (const c of cols) {
       const inCol = recs.filter((r) => (r.values[g.id] || '') === c.id);
       const total = inCol.reduce((n, r) => n + val(r), 0);
-      board.append(h('div', { class: 'pj-col', 'data-choice': c.id, style: `--c:${PF_COLOR[c.color] || PF_COLOR.gray}` },
+      board.append(h('div', { class: 'pj-col', 'data-choice': c.id, style: `--c:${PF_COLOR[c.color] || PF_COLOR.gray};--orb:${!c.color || c.color === 'gray' ? 'var(--accent)' : 'var(--c)'}` },
         prColHead(p, t, g, c, inCol, sumF && total ? h('small', { class: 'pj-num pj-col-sum' }, money(total)) : null),
         h('div', { class: 'pj-col-cards' }, inCol.slice(0, 300).map(card)),
         h('button', { class: 'pj-newrow', onclick: () => prNew(p, t, c.id ? { [g.id]: c.id } : {}) }, '+ New')));
