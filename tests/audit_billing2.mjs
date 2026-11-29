@@ -61,7 +61,9 @@ try {
   db.workspaces[wsId].deleteAt = Date.now() - 1000;
   fs.writeFileSync(DIR + '/db.json', JSON.stringify(db));
   await start();
-  await sleep(17_000); // erasing runs 15 seconds after start
+  // Erasing runs 15 seconds after start; under load it can be later, so wait for the call (up to 45 s).
+  for (let i = 0; i < 90 && !calls.some(([m, u]) => m === 'DELETE' && u.startsWith('/v1/subscriptions/sub_1')); i++) await sleep(500);
+  await sleep(500);
   ok(calls.some(([m, u]) => m === 'DELETE' && u.startsWith('/v1/subscriptions/sub_1')), '(setup) it tried to cancel the subscription');
   await stop();
   ok(!!readDb().workspaces[wsId], 'G12 the cancel failed, so the team isn’t erased yet (it would have kept paying)');
