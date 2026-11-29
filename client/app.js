@@ -2119,7 +2119,7 @@
     const input = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden' });
     const add = h('button', { type: 'button', class: 'btn small fm-addph', onclick: () => input.click() }, '📷 Add photos');
     const draw = () => wrap.replaceChildren(...ids.map((x) => h('span', { class: 'fm-th' }, h('img', { src: x.url, alt: x.name }),
-      h('button', { type: 'button', class: 'fm-th-x', 'aria-label': 'Take off ' + x.name, onclick: () => { ids.splice(ids.indexOf(x), 1); draw(); } }, '×'))), ids.length < 10 ? add : null, input);
+      h('button', { type: 'button', class: 'fm-th-x', 'aria-label': 'Take off ' + x.name, onclick: () => { ids.splice(ids.indexOf(x), 1); draw(); } }, '×'))), ...(ids.length < 10 ? [add] : []), input);
     input.addEventListener('change', async () => {
       const files = [...input.files].filter((y) => /^image\//.test(y.type)).slice(0, 10 - ids.length);
       input.value = '';
