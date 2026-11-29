@@ -20438,6 +20438,8 @@
     if (!JB.jobs || !JB.flows) { jbLoad(); return [h('p', { class: 'day-hint' }, 'Loading…')]; }
     const admin = amAdmin();
     if (JB.edit && admin) return jbBuilder();
+    if (JB.tpl && admin) return jbTplPage();
+    if (JB.gal && admin) return jbGallery();
     const list = jbTabs();
     const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'jobs';
     const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
@@ -21494,9 +21496,39 @@
     });
     return [
       h('p', { class: 'day-hint' }, 'A job flow is the steps one kind of job goes through, in order: add the client, book it, do the work, get paid. A job started on a flow shows the step it’s at with a button to do it, and ticks each step off by itself when it’s done.'),
-      h('div', { class: 'jb-bar' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-flow', onclick: () => jbNewFlow() }, '+ New flow'), h('button', { class: 'btn', 'data-act': 'flow-template', onclick: () => jbTemplateFlow() }, 'From a board template')),
+      h('div', { class: 'jb-bar' }, h('button', { class: 'btn primary-btn', 'data-act': 'new-flow', onclick: () => jbTemplateFlow() }, '+ New flow')),
       h('div', { class: 'jb-rows' }, rows.length ? rows : [h('p', { class: 'day-hint' }, 'No flows yet.')]),
     ];
+  }
+  // A library of icons to pick from (the owner, 2026-11-29: "give us a cool library of icons or emojis to choose
+  // from"): by kind of work, with a search by name, or type your own.
+  const ICON_LIB = [
+    ['Trades', [['🛠️', 'tools'], ['🔧', 'wrench'], ['🔨', 'hammer'], ['🪚', 'saw'], ['🪛', 'screwdriver'], ['🧰', 'toolbox'], ['⚡', 'electric'], ['🔌', 'plug'], ['💡', 'light'], ['🚿', 'shower plumbing'], ['🚰', 'water tap'], ['🪠', 'plunger drain'], ['❄️', 'cooling hvac'], ['🔥', 'heating fire'], ['🌡️', 'thermostat'], ['🪜', 'ladder'], ['🧱', 'brick masonry'], ['🏗️', 'construction'], ['🪟', 'window'], ['🚪', 'door'], ['🎨', 'paint'], ['🖌️', 'brush'], ['🧹', 'cleaning broom'], ['🧽', 'sponge'], ['🪣', 'bucket'], ['🗑️', 'trash bin'], ['♻️', 'recycle'], ['🐜', 'pest'], ['🔒', 'lock security'], ['📹', 'camera security']]],
+    ['Home & outdoors', [['🏠', 'house'], ['🏡', 'home garden'], ['🏢', 'office building'], ['🏬', 'store'], ['🌳', 'tree'], ['🌱', 'plant lawn'], ['🌿', 'landscape'], ['🌻', 'garden'], ['💧', 'water irrigation'], ['🏊', 'pool'], ['☀️', 'solar sun'], ['🪴', 'potted plant'], ['🛋️', 'furniture'], ['🛏️', 'bed'], ['🧺', 'laundry'], ['❄️', 'snow']]],
+    ['Vehicles & moving', [['🚚', 'truck delivery'], ['🚛', 'big truck'], ['🚐', 'van'], ['🚗', 'car'], ['🛻', 'pickup'], ['🚜', 'tractor'], ['🚧', 'roadwork'], ['📦', 'box package'], ['🏍️', 'motorbike'], ['🚲', 'bike courier'], ['🛞', 'tire'], ['⛽', 'fuel']]],
+    ['Creative & media', [['🎨', 'design'], ['🎬', 'video'], ['📸', 'photo'], ['🎥', 'film'], ['🎙️', 'podcast mic'], ['🎵', 'music'], ['✏️', 'pencil'], ['🖋️', 'pen writing'], ['📝', 'notes'], ['📰', 'press'], ['📣', 'marketing'], ['💄', 'beauty'], ['👗', 'fashion'], ['✨', 'sparkle']]],
+    ['Business', [['💼', 'business'], ['🤝', 'deal handshake'], ['📈', 'growth'], ['📊', 'report'], ['💵', 'money'], ['🧾', 'invoice receipt'], ['📋', 'clipboard'], ['📅', 'calendar'], ['📞', 'phone call'], ['✉️', 'email'], ['🎯', 'target goal'], ['🏆', 'win'], ['📐', 'estimate measure'], ['🗂️', 'files'], ['🧑‍💼', 'person'], ['👥', 'team']]],
+    ['Tech', [['💻', 'laptop software'], ['🖥️', 'computer'], ['📱', 'mobile app'], ['⚙️', 'settings gear'], ['🤖', 'robot automation'], ['🧪', 'test'], ['🐞', 'bug'], ['🚀', 'launch'], ['☁️', 'cloud'], ['🔗', 'link'], ['🛰️', 'satellite'], ['🔋', 'battery']]],
+    ['Care & food', [['🩺', 'health'], ['💊', 'pharmacy'], ['🐾', 'pets'], ['🐕', 'dog'], ['👶', 'childcare'], ['🍽️', 'catering'], ['☕', 'coffee'], ['🍰', 'bakery'], ['🧘', 'wellness'], ['💇', 'hair'], ['🏋️', 'fitness'], ['🎓', 'school']]],
+    ['Symbols', [['⭐', 'star'], ['✅', 'done check'], ['🔔', 'bell'], ['❤️', 'heart'], ['💎', 'premium'], ['🔶', 'diamond'], ['🟢', 'green'], ['🔵', 'blue'], ['🟣', 'purple'], ['🟠', 'orange'], ['🏁', 'finish'], ['📍', 'pin']]],
+  ];
+  function iconLibrary(cur, done) {
+    const q = h('input', { type: 'search', placeholder: 'Search icons: truck, pool, paint…', 'aria-label': 'Search icons', 'data-field': 'icon-q' });
+    const own = h('input', { maxlength: 8, value: cur || '', 'aria-label': 'Or type your own', class: 'icon-own', 'data-field': 'icon-own' });
+    const grid = h('div', { class: 'icon-lib' });
+    const pick = (ic) => { closeSheet(); done(ic); };
+    const draw = () => {
+      const w = q.value.trim().toLowerCase();
+      grid.replaceChildren(...ICON_LIB.map(([cat, xs]) => {
+        const hit = xs.filter(([ic, n]) => !w || n.includes(w) || cat.toLowerCase().includes(w));
+        return hit.length ? h('div', { class: 'icon-cat' }, h('small', { class: 'icon-cat-h' }, cat), h('div', { class: 'icon-grid' }, hit.map(([ic, n]) => h('button', { type: 'button', class: 'icon-tile' + (ic === cur ? ' on' : ''), title: n, 'aria-label': n, 'data-icon': ic, onclick: () => pick(ic) }, ic)))) : null;
+      }).filter(Boolean));
+      if (!grid.children.length) grid.append(h('p', { class: 'day-hint' }, 'No icon by that name. Type your own below.'));
+    };
+    q.addEventListener('input', draw);
+    draw();
+    sheet('Pick an icon', [q, grid, h('label', { class: 'icon-own-row' }, 'Or type your own (any emoji)', own)], async () => { if (own.value.trim()) done(own.value.trim()); }, 'Use it');
+    setTimeout(() => q.focus(), 50);
   }
   // A flow onto another board's job list (FLOW-TEMPLATES.md): its steps keep the phases that board has.
   function jbCopyTo(f) {
@@ -21510,45 +21542,74 @@
       jbEdit(y);
     }, 'Copy it');
   }
-  // Board templates in the flow editor (FLOW-TEMPLATES.md): pick a kind of job board, see its board laid out with a
-  // start's steps before anything is made, then make the board and the flow on it, and edit the flow there.
-  function jbTemplateFlow() {
-    const pick = h('select', { 'aria-label': 'Template', 'data-field': 'tpl', disabled: true }, h('option', { value: '' }, 'Loading…'));
-    const start = h('select', { 'aria-label': 'Start from', 'data-field': 'tpl-start', disabled: true });
-    const name = h('input', { placeholder: 'Install', maxlength: 80, 'data-field': 'tpl-name' });
-    const view = h('div', { class: 'fb-tpl' }, h('small', { class: 'muted' }, 'Pick a template to see its board.'));
-    let pv = null, ask = 0;
-    const load = async () => {
-      const n = ++ask;
-      pv = null;
-      if (!pick.value) return;
-      view.replaceChildren(h('small', { class: 'muted' }, 'Loading…'));
-      const y = await api('GET', `/job-flows/templates/${encodeURIComponent(pick.value)}${start.value ? '?start=' + encodeURIComponent(start.value) : ''}`).catch((e) => ({ error: e.message }));
-      if (n !== ask) return;
-      if (!y?.stages) { view.replaceChildren(h('p', { class: 'err' }, y?.error || 'Couldn’t load that template.')); return; }
-      pv = y;
-      if (!start.options.length) { start.replaceChildren(...y.starts.map((x) => h('option', { value: x.key }, x.label))); start.disabled = false; }
-      start.value = y.start;
-      view.replaceChildren(jbTplBoard(y));
+  // Board templates live in Job Flows (FLOW-TEMPLATES.md; the owner, 2026-11-29: "this is where the templates should
+  // live and open into this format so admin/users can see the flow and edit it accordingly before publishing"). + New
+  // flow opens the gallery: every template (the trades, creative, operations, software, blank), each a card with its
+  // phases. One opens in the builder's look: its board with a start's steps. Use it makes the board and the flow as a
+  // draft and opens the builder, where everything is changed before publishing.
+  function jbTemplateFlow() { JB.gal = true; JB.tpl = null; if (toolOpen !== 'jobs') openTool('jobs'); else renderTool(true); }
+  function jbGallery() {
+    if (!JB.tplList) { api('GET', '/job-flows/templates').then((y) => { JB.tplList = y.families; renderTool(true); }, (e) => { JB.tplList = []; toast(e.message); renderTool(true); }); }
+    const q = h('input', { type: 'search', class: 'tg-q', placeholder: 'Find a template: HVAC, roofing, agency…', value: JB.tgq || '', 'aria-label': 'Find a template', 'data-field': 'tpl-q' });
+    const grid = h('div', { class: 'tg-fams' });
+    const draw = () => {
+      const w = (JB.tgq || '').trim().toLowerCase();
+      const fams = (JB.tplList || []).map((fm) => ({ ...fm, trades: fm.trades.filter((x) => !w || x.name.toLowerCase().includes(w) || fm.name.toLowerCase().includes(w)) })).filter((fm) => fm.trades.length);
+      grid.replaceChildren(...(JB.tplList ? fams.map((fm) => h('section', { class: 'tg-fam', 'data-family': fm.key },
+        h('div', { class: 'tg-fam-h' }, h('h4', {}, fm.name), fm.about ? h('small', { class: 'muted' }, fm.about) : null),
+        h('div', { class: 'tg-grid' }, fm.trades.map((x) => h('button', { type: 'button', class: 'tg-card kl-tile', 'data-tpl': x.key, onclick: () => { JB.tpl = { key: x.key, start: '', name: '' }; JB.tplPv = null; renderTool(true); } },
+          h('span', { class: 'kl-orb tg-orb', 'aria-hidden': 'true' }, x.icon || '🗂️'),
+          h('b', { class: 'tg-name' }, x.name),
+          h('span', { class: 'tg-phases' }, (x.stages || []).slice(0, 4).map((l) => h('i', {}, l)), (x.stages || []).length > 4 ? h('i', { class: 'more' }, `+${x.stages.length - 4}`) : null)))))) : [h('p', { class: 'day-hint' }, 'Loading the templates…')]));
+      if (JB.tplList && !fams.length) grid.append(h('p', { class: 'day-hint' }, 'No template by that name.'));
     };
-    pick.addEventListener('change', () => { start.replaceChildren(); load(); });
-    start.addEventListener('change', load);
-    api('GET', '/job-flows/templates').then((y) => {
-      pick.replaceChildren(h('option', { value: '' }, 'Pick one…'), ...y.families.map((fm) => h('optgroup', { label: fm.name }, fm.trades.map((x) => h('option', { value: x.key }, `${x.icon || ''} ${x.name}`)))));
-      pick.disabled = false;
-    }, (e) => { pick.replaceChildren(h('option', { value: '' }, 'Couldn’t load the templates')); toast(e.message); });
-    sheet('New flow from a board template', [h('label', {}, 'Kind of work', pick), h('label', {}, 'Start from', start), view, h('label', {}, 'Flow name', name),
-      h('small', { class: 'muted' }, 'This makes a new board with these phases, and the flow on it as a draft. You can change every phase, step and field before you publish it.')], async () => {
-      if (!pv) throw new Error('Pick a template first.');
-      if (!name.value.trim()) throw new Error('Give the flow a name.');
-      const p = await newJobsProject([pv.key], { name: `${pv.name} jobs`.slice(0, 80) });
-      if (!p) throw new Error('Couldn’t make the board.');
-      const t = p.types.find((x) => x.key === 'trade_' + pv.key) || p.types.find(jbIsJobList);
-      const y = await api('POST', '/job-flows', { name: name.value.trim(), list: { projectId: p.id, typeId: t.id }, steps: pv.steps });
-      JB.flows.push(y);
-      jbEdit(y);
-      toast(`Made the board ${p.name} and the flow on it`);
-    }, 'Make the board and flow');
+    q.addEventListener('input', () => { JB.tgq = q.value; draw(); });
+    draw();
+    const have = jbLists();
+    return [
+      h('div', { class: 'jb-titlebar' }, h('button', { class: 'icon-btn jb-back', 'data-act': 'back', 'aria-label': 'Back to Job Flows', onclick: () => { JB.gal = false; renderTool(true); } }, '←'), h('h3', { class: 'tg-title' }, 'Start a flow'), h('span', { style: 'flex:1' }), q),
+      have.length ? h('button', { type: 'button', class: 'tg-have kl-tile', 'data-act': 'on-my-board', onclick: () => jbNewFlow() }, h('span', { class: 'kl-orb tg-orb', 'aria-hidden': 'true' }, '🗂️'), h('span', {}, h('b', {}, 'On a board you already have'), h('small', { class: 'muted' }, have.map(({ p, t }) => `${p.name} · ${t.name}`).slice(0, 3).join(', ') + (have.length > 3 ? '…' : ''))), h('span', { class: 'more-chev', 'aria-hidden': 'true' }, '›')) : null,
+      grid,
+    ].filter(Boolean);
+  }
+  // One template, before anything is made: its phases as the board's columns, the start's steps in them, each phase's
+  // worker card. Name it, pick a start, and Use it.
+  function jbTplPage() {
+    const T = JB.tpl;
+    if (!JB.tplPv || JB.tplPv.key !== T.key || (T.start && JB.tplPv.start !== T.start)) {
+      if (!T.loading) { T.loading = true; api('GET', `/job-flows/templates/${encodeURIComponent(T.key)}${T.start ? '?start=' + encodeURIComponent(T.start) : ''}`).then((y) => { JB.tplPv = y; T.start = y.start; T.loading = false; renderTool(true); }, (e) => { T.loading = false; toast(e.message); JB.tpl = null; renderTool(true); }); }
+      return [h('div', { class: 'jb-titlebar' }, h('button', { class: 'icon-btn jb-back', 'aria-label': 'Back to the templates', onclick: () => { JB.tpl = null; renderTool(true); } }, '←'), h('h3', { class: 'tg-title' }, 'Loading…'))];
+    }
+    const pv = JB.tplPv;
+    T.icon ||= pv.icon || '🧰';
+    const name = h('input', { class: 'jb-name', value: T.name || pv.name, maxlength: 80, 'aria-label': 'Flow name', 'data-field': 'tpl-name' });
+    name.addEventListener('input', () => { T.name = name.value; });
+    const icon = h('button', { type: 'button', class: 'jb-icon-btn', 'data-act': 'pick-icon', 'aria-label': `Icon: ${T.icon}. Pick another`, onclick: () => iconLibrary(T.icon, (ic) => { T.icon = ic; renderTool(true); }) }, T.icon);
+    const start = h('select', { 'aria-label': 'Start from', 'data-field': 'tpl-start', class: 'tg-start' }, pv.starts.map((x) => h('option', { value: x.key, selected: x.key === pv.start }, x.label)));
+    start.addEventListener('change', () => { T.start = start.value; renderTool(true); });
+    const use = async (btn) => {
+      btn.disabled = true;
+      try {
+        const nm = (name.value || pv.name).trim();
+        const p = await api('POST', '/projects', { ...pv.make, name: `${pv.name}${pv.make.template === 'trades' ? ' jobs' : ''}`.slice(0, 80) });
+        prUpsertProject(p);
+        PR.records.set(p.id, []);
+        const t = p.types.find((x) => x.key === 'trade_' + pv.key) || p.types.find(jbIsJobList);
+        const y = await api('POST', '/job-flows', { name: nm, icon: T.icon, list: { projectId: p.id, typeId: t.id }, steps: pv.steps, billing: 'steps' });
+        JB.flows.push(y);
+        JB.gal = false; JB.tpl = null;
+        jbEdit(y);
+        toast(`Made the board ${p.name} and the flow on it. Change anything, then publish.`);
+      } catch (e) { btn.disabled = false; toast(e.message); }
+    };
+    return [
+      h('div', { class: 'jb-titlebar' }, h('button', { class: 'icon-btn jb-back', 'data-act': 'back', 'aria-label': 'Back to the templates', onclick: () => { JB.tpl = null; renderTool(true); } }, '←'), icon, name, start,
+        h('span', { class: 'jb-state' }, 'Template')),
+      h('div', { class: 'fb-head' }, h('h4', {}, 'Phases & steps'), h('small', { class: 'muted' }, 'A preview: nothing is made until you use it.')),
+      h('div', { class: 'fb-wrap' }, jbTplBoard(pv)),
+      h('div', { class: 'jb-save' }, h('small', { class: 'muted' }, `Makes the board “${pv.name}${pv.make.template === 'trades' ? ' jobs' : ''}” with these phases, and this flow on it as a draft. Rename phases, change steps and pick what workers fill in before you publish.`), h('span', { style: 'flex:1' }),
+        h('button', { class: 'btn primary-btn', 'data-act': 'use-template', onclick: (e) => use(e.currentTarget) }, 'Use this template')),
+    ];
   }
   // A template's board, read only: its phases as columns, the start's steps where their work is done (as the builder
   // lays them out), and the card a worker sees in each.
@@ -21602,7 +21663,7 @@
       const { p, t } = lists[Number(list.value)];
       const chosen = forList === list.value && starts?.find((x) => x.key === start.value);
       if (!chosen) throw new Error('The ready-made starts for that list haven’t loaded yet. Try again in a moment.');
-      const y = await api('POST', '/job-flows', { name: name.value.trim(), list: { projectId: p.id, typeId: t.id }, steps: chosen.steps });
+      const y = await api('POST', '/job-flows', { name: name.value.trim(), list: { projectId: p.id, typeId: t.id }, steps: chosen.steps, billing: 'steps' });
       JB.flows.push(y);
       jbEdit(y);
     }, 'Make it');
@@ -21612,6 +21673,7 @@
     const d = f.draft || f.version?.body;
     JB.edit = { id: f.id, name: f.name, icon: f.icon || '🧰', list: { ...d.list }, whoCreates: d.whoCreates || 'admins', stack: !!d.stack, billing: d.billing || 'hand', items: JSON.parse(JSON.stringify(d.items || [])), dueDays: d.dueDays ?? null, steps: JSON.parse(JSON.stringify(d.steps || [])), phases: JSON.parse(JSON.stringify(d.phases || {})), err: '' };
     JB.tab = 'flows';
+    JB.gal = false; JB.tpl = null; // the gallery's done once a flow is open
     // What step settings pick from (saved bundles; Inventory's places and gear), loaded fresh as the builder opens.
     JB.presets = null; JB.places = null; JB.invItems = null;
     jbPresetsLoad();
@@ -21759,6 +21821,24 @@
             h('span', { class: 'pj-fic' }, PF_IC[f.type] || ''), h('span', {}, f.name), h('span', { class: 'fb-empty' }, 'Empty')))) : h('small', { class: 'muted' }, 'Nothing to fill in here.'))
           : kit.phase(c));
     };
+    // A phase's title, changed right here (the owner, 2026-11-29): it's the board's column, so the board shows the new
+    // name too, and the steps and phase fields that used the old one follow it (here, and on the server for every flow).
+    const phaseName = (c) => {
+      const inp = h('input', { class: 'fb-colname', value: c.label, maxlength: 60, 'aria-label': `Phase name: ${c.label}`, 'data-phase-name': c.label, title: 'Rename this phase' });
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.value = c.label; inp.blur(); } });
+      inp.addEventListener('change', async () => {
+        const label = inp.value.trim(), old = c.label;
+        if (!label || label === old) { inp.value = old; return; }
+        if (cols.some((x) => x !== c && x.label.toLowerCase() === label.toLowerCase())) { inp.value = old; return toast(`${t.name} already has ${label}.`); }
+        const y = await prSchema(p, { op: 'updateField', typeId: t.id, fieldId: kit.sf.id, choices: cols.map((x) => ({ id: x.id, label: x === c ? label : x.label, color: x.color })) });
+        if (!y) { inp.value = old; return; }
+        for (const st of E.steps) { if (st.stage && st.stage.toLowerCase() === old.toLowerCase()) st.stage = label; if (st.name === old) st.name = label; }
+        if (E.phases?.[old]) { E.phases[label] = E.phases[old]; delete E.phases[old]; }
+        toast(`Renamed to ${label}, on the board too`);
+        redraw();
+      });
+      return inp;
+    };
     const addPhase = () => {
       const nm = h('input', { placeholder: 'Measured', maxlength: 60, 'data-field': 'phase-name' });
       const after = h('select', { 'aria-label': 'After', 'data-field': 'phase-after' }, cols.map((c, i) => h('option', { value: c.id, selected: i === cols.length - 1 }, `After ${c.label}`)));
@@ -21776,7 +21856,7 @@
     };
     const board = h('div', { class: 'fb-board' + (E.preview ? ' is-preview' : ''), 'data-view': 'board' },
       cols.map((c, k) => h('div', { class: 'fb-col', 'data-phase': c.label },
-        h('div', { class: 'fb-colh' }, h('b', {}, c.label), h('small', { class: 'muted' }, plural(inCol(k).length, 'step'))),
+        h('div', { class: 'fb-colh' }, E.preview ? h('b', {}, c.label) : phaseName(c), h('small', { class: 'muted' }, plural(inCol(k).length, 'step'))),
         E.preview ? null : h('div', { class: 'fb-steps' }, inCol(k).map(chip), h('button', { type: 'button', class: 'linkish fb-add', 'data-act': 'col-add-step', onclick: (e) => addTo(e.currentTarget, k) }, '+ Step')),
         sample(c, k))),
       E.preview ? null : h('button', { type: 'button', class: 'fb-col fb-newcol', 'data-act': 'add-phase', onclick: addPhase }, '+ Phase'));
@@ -21800,19 +21880,12 @@
     const redraw = () => renderTool(true);
     const name = h('input', { class: 'jb-name', value: E.name, maxlength: 80, 'aria-label': 'Flow name' });
     name.addEventListener('input', () => { E.name = name.value; });
-    const icon = h('input', { class: 'jb-icon', value: E.icon, maxlength: 8, 'aria-label': 'Icon' });
-    icon.addEventListener('input', () => { E.icon = icon.value; });
-    const list = h('select', { 'aria-label': 'Job list' }, lists.map(({ p, t: x }, i) => h('option', { value: i, selected: p.id === E.list.projectId && x.id === E.list.typeId }, `${p.name} · ${x.name}`)));
-    list.addEventListener('change', () => {
-      const n = lists[Number(list.value)];
-      E.list = { projectId: n.p.id, typeId: n.t.id };
-      const ok = jbStages(n.t), keys = new Set(n.t.fields.map((x) => x.key));
-      for (const s of E.steps) { if (s.stage && !ok.includes(s.stage)) s.stage = null; if (s.kind === 'details') s.settings = { fields: (s.settings?.fields || []).filter((k) => keys.has(k)) }; }
-      redraw();
-    });
+    const icon = h('button', { type: 'button', class: 'jb-icon-btn', 'data-act': 'pick-icon', title: 'Pick an icon', 'aria-label': `Icon: ${E.icon}. Pick another`, onclick: () => iconLibrary(E.icon, (ic) => { E.icon = ic; redraw(); }) }, E.icon || '🧰');
     const who = h('select', { 'aria-label': 'Who starts jobs' }, h('option', { value: 'admins', selected: E.whoCreates !== 'everyone' }, 'Owners and admins'), h('option', { value: 'everyone', selected: E.whoCreates === 'everyone' }, 'Everyone on the team'));
     who.addEventListener('change', () => { E.whoCreates = who.value; });
     const roles = S.workspace?.roles || [], members = S.workspace?.members || [];
+    // Billing comes from the steps (a Send the quote step: quote first) and the team's Money setting (automatic or by hand).
+    const autoBill = () => !!S.workspace?.jobBilling?.auto && !E.steps.some((x) => x.kind === 'quote');
     const move = (i, by) => { const j = i + by; if (j < 0 || j >= E.steps.length) return; [E.steps[i], E.steps[j]] = [E.steps[j], E.steps[i]]; if (E.open === i) E.open = j; redraw(); };
     const stepCard = (s, i) => {
       const nm = h('input', { value: s.name || '', maxlength: 80, 'aria-label': 'Step name', 'data-field': 'name' });
@@ -21857,7 +21930,7 @@
         const fu = h('input', { type: 'number', min: 0, max: 30, step: 1, value: s.settings.followUpDays || 0, 'data-field': 'followUpDays' });
         fu.addEventListener('input', () => { s.settings.followUpDays = Number(fu.value) || 0; });
         extra = h('div', {}, h('label', { class: 'pick' }, em, 'Email the quote to the customer when it’s sent'), h('label', {}, 'Follow up after (days without an answer; 0 = never)', fu));
-      } else if (s.kind === 'invoice' && E.billing === 'auto') {
+      } else if (s.kind === 'invoice' && autoBill()) {
         const em = h('input', { type: 'checkbox', checked: s.settings.email !== false, 'data-field': 'email' });
         em.addEventListener('change', () => { s.settings.email = em.checked; });
         extra = h('label', { class: 'pick' }, em, 'Email it to the customer, with the pay link');
@@ -21920,12 +21993,12 @@
           h('button', { class: 'icon-btn', html: I.close, 'aria-label': 'Remove step', onclick: () => { E.steps.splice(i, 1); E.open = null; redraw(); } })),
         h('small', { class: 'muted' }, JB_HOW[s.kind]),
         nm, h('div', { class: 'row2' }, whoEl, st), extra,
-        s.kind === 'invoice' && E.billing === 'auto' ? h('small', { class: 'jb-auto' }, 'Automatic: made from the job’s lines when the step before it is done, and its link is ready. Whether its email goes by itself or asks you first is set below.') : null,
-        ['remind', 'review', 'quote', 'payment'].includes(s.kind) || (s.kind === 'invoice' && E.billing === 'auto') ? jbSendPick(s) : null,
+        s.kind === 'invoice' && autoBill() ? h('small', { class: 'jb-auto' }, 'Automatic: made from the job’s lines when the step before it is done, and its link is ready. Whether its email goes by itself or asks you first is set below.') : null,
+        ['remind', 'review', 'quote', 'payment'].includes(s.kind) || (s.kind === 'invoice' && autoBill()) ? jbSendPick(s) : null,
         h('label', { class: 'pick' }, skip, 'Whoever does it may skip it (with a reason)'));
     };
     // The kinds of step to add, at a place in the flow (the end unless the board's + Step says where).
-    const addMenu = (anchor, at = E.steps.length, then = null) => openMenu(anchor, Object.entries(JB_KIND).filter(([k]) => (k !== 'quote' || (E.billing === 'quote' && !E.steps.some((x) => x.kind === 'quote'))) && (!['gearOut', 'gearIn'].includes(k) || toolOn('inventory'))).map(([k, [ic, l]]) => ({ label: `${ic} ${l}`, run: () => {
+    const addMenu = (anchor, at = E.steps.length, then = null) => openMenu(anchor, Object.entries(JB_KIND).filter(([k]) => (k !== 'quote' || !E.steps.some((x) => x.kind === 'quote')) && (!['gearOut', 'gearIn'].includes(k) || toolOn('inventory'))).map(([k, [ic, l]]) => ({ label: `${ic} ${l}`, run: () => {
       const s = { kind: k, name: l, stage: null, who: { type: JB_MONEY.includes(k) || JB_AUTO.includes(k) || k === 'campaign' ? 'admins' : 'anyone' }, canSkip: false, settings: k === 'tasks' ? { tasks: [] } : k === 'review' ? { delayHours: 1 } : k === 'gearOut' ? { items: [] } : {} };
       E.steps.splice(at, 0, s);
       then?.(s);
@@ -21935,37 +22008,7 @@
     // Board (the flow laid out on its board, the default) or List (every step's settings in a row).
     E.view ||= store.get('jbView') === 'list' ? 'list' : 'board';
     const viewSeg = h('div', { class: 'seg fb-views', role: 'tablist' }, [['board', 'Board'], ['list', 'List']].map(([k, l]) => h('button', { type: 'button', class: E.view === k ? 'on' : null, 'data-view': k, 'aria-selected': String(E.view === k), onclick: () => { E.view = k; store.set('jbView', k); redraw(); } }, l)));
-    const stackBox = h('input', { type: 'checkbox', checked: !!E.stack, 'data-field': 'stack' });
-    stackBox.addEventListener('change', () => { E.stack = stackBox.checked; });
-    // Billing: by hand, quote first (puts a Send the quote step before the invoice), or automatic.
-    const bill = h('select', { 'aria-label': 'Billing', 'data-field': 'billing' }, [['hand', 'By hand: an owner or admin sends the invoice'], ['quote', 'Quote first: the customer accepts a quote, then the invoice'], ['auto', 'Automatic: the invoice sends itself after the work']].map(([k, l]) => h('option', { value: k, selected: E.billing === k }, l)));
-    bill.addEventListener('change', () => {
-      E.billing = bill.value;
-      if (E.billing !== 'quote') E.steps = E.steps.filter((x) => x.kind !== 'quote');
-      if (E.billing === 'quote' && !E.steps.some((x) => x.kind === 'quote')) {
-        const at = E.steps.findIndex((x) => x.kind === 'invoice');
-        const q = { kind: 'quote', name: JB_KIND.quote[1], stage: null, who: { type: 'admins' }, canSkip: false, settings: {} };
-        if (at >= 0) E.steps.splice(at, 0, q);
-        else E.steps.push(q, { kind: 'invoice', name: JB_KIND.invoice[1], stage: null, who: { type: 'admins' }, canSkip: false, settings: {} });
-      }
-      if (E.billing === 'auto' && !E.steps.some((x) => x.kind === 'invoice')) E.steps.push({ kind: 'invoice', name: JB_KIND.invoice[1], stage: null, who: { type: 'admins' }, canSkip: false, settings: {} });
-      redraw();
-    });
-    const due = h('input', { type: 'number', min: 0, max: 120, step: 1, value: E.dueDays ?? '', placeholder: '14', 'aria-label': 'Invoices due in days', 'data-field': 'dueDays' });
-    due.addEventListener('input', () => { E.dueDays = due.value === '' ? null : Number(due.value); });
-    // Default items: what a new job's lines start with (from Items).
-    jbItemsLoad();
-    const live = (JB.items || []).filter((x) => !x.archived);
-    const itemRows = h('div', { class: 'jb-defaults' }, E.items.map((x, i) => {
-      const it = (JB.items || []).find((y) => y.id === x.itemId);
-      const qty = h('input', { type: 'number', min: 0, step: 'any', value: x.qty, 'aria-label': 'Quantity', class: 'jb-qty' });
-      qty.addEventListener('input', () => { x.qty = Number(qty.value); });
-      return h('div', { class: 'jb-defrow', 'data-default': x.itemId }, qty, h('span', {}, it ? `${it.name} · ${money2(it.price)}${it.archived ? ' (archived)' : ''}` : 'An item that was deleted'), h('button', { class: 'icon-btn', html: I.close, 'aria-label': 'Remove item', onclick: () => { E.items.splice(i, 1); redraw(); } }));
-    }));
-    const addItem = live.filter((x) => !E.items.some((y) => y.itemId === x.id));
-    const itemPick = h('select', { 'aria-label': 'Add a default item', 'data-field': 'add-item' }, h('option', { value: '' }, addItem.length ? '+ Add a default item…' : JB.items?.length ? 'Every item is in' : 'No items yet (Jobs → Items)'), addItem.map((x) => h('option', { value: x.id }, `${x.name} · ${money2(x.price)}`)));
-    itemPick.addEventListener('change', () => { if (itemPick.value) { E.items.push({ itemId: itemPick.value, qty: 1 }); redraw(); } });
-    const body = () => ({ name: E.name.trim(), icon: E.icon.trim() || '🧰', list: E.list, whoCreates: E.whoCreates, stack: !!E.stack, billing: E.billing, items: E.items, dueDays: E.dueDays, phases: E.phases || {}, steps: E.steps.map((s) => ({ ...(s.id ? { id: s.id } : {}), kind: s.kind, name: s.name, stage: s.stage || null, who: s.who || { type: 'anyone' }, canSkip: !!s.canSkip, settings: s.settings || {} })) });
+    const body = () => ({ name: E.name.trim(), icon: E.icon.trim() || '🧰', list: E.list, whoCreates: E.whoCreates, stack: !!E.stack, billing: 'steps', items: E.items, dueDays: E.dueDays, phases: E.phases || {}, steps: E.steps.map((s) => ({ ...(s.id ? { id: s.id } : {}), kind: s.kind, name: s.name, stage: s.stage || null, who: s.who || { type: 'anyone' }, canSkip: !!s.canSkip, settings: s.settings || {} })) });
     const keep = (y) => { const i = JB.flows.findIndex((x) => x.id === y.id); if (i >= 0) JB.flows[i] = y; else JB.flows.push(y); };
     const save = async (publish) => {
       try {
@@ -21977,21 +22020,25 @@
         renderTool(true);
       } catch (e) { E.err = e.message; redraw(); }
     };
+    const onP = at ? at.p : null;
     return [
-      h('div', { class: 'jb-bh' }, h('button', { class: 'btn small', 'data-act': 'back', onclick: () => { JB.edit = null; renderTool(true); } }, '← Job Flows'), h('span', { style: 'flex:1' }),
-        f?.version ? h('small', { class: 'muted' }, `Version ${f.version.n} is live`) : h('small', { class: 'muted' }, 'Not published yet')),
-      h('div', { class: 'jb-nameline' }, icon, name),
-      h('div', { class: 'row2' }, h('label', {}, 'For the jobs on', list), h('label', {}, 'Who starts jobs on it', who)),
-      h('label', { class: 'pick' }, stackBox, 'Give each job a 📁 Files stack (photos, plans, notes), seen by whoever sees the job'),
-      h('div', { class: 'jb-money' }, h('label', {}, 'Billing', bill), h('div', { class: 'row2' }, h('div', {}, h('small', { class: 'muted' }, 'Default items on a new job'), itemRows, itemPick), h('label', {}, 'Invoices due in (days)', due))),
-      h('div', { class: 'fb-head' }, h('h4', {}, 'Steps'), viewSeg),
+      // The title row: small and simple (the owner, 2026-11-29). The board it's on is a chip; its phases are the columns.
+      h('div', { class: 'jb-titlebar' },
+        h('button', { class: 'icon-btn jb-back', 'data-act': 'back', 'aria-label': 'Back to Job Flows', title: 'Job Flows', onclick: () => { JB.edit = null; renderTool(true); } }, '←'),
+        icon, name,
+        onP ? h('button', { type: 'button', class: 'jb-board-chip', title: `Open ${onP.name}`, onclick: () => openProject(onP.id) }, h('span', { 'aria-hidden': 'true' }, onP.icon || '🗂️'), onP.name) : h('span', { class: 'jb-board-chip off' }, 'Its board is gone'),
+        h('span', { class: 'jb-state' + (f?.version ? ' live' : '') }, f?.version ? `v${f.version.n} live` : 'Draft')),
+      h('div', { class: 'fb-head' }, h('h4', {}, 'Phases & steps'), viewSeg),
       ...(E.view === 'board' && at ? [jbFlowBoard(at.p, t, E, redraw, { stepCard, addMenu })] : [
         h('div', { class: 'jb-scards' }, E.steps.map(stepCard)),
         add,
         at ? jbPhaseFields(at.p, t, E, redraw) : null]),
       E.err ? h('p', { class: 'err' }, E.err) : null,
-      h('div', { class: 'jb-save' }, h('button', { class: 'btn', 'data-act': 'save', onclick: () => save(false) }, 'Save draft'), h('button', { class: 'btn primary-btn', 'data-act': 'publish', onclick: () => save(true) }, f?.version ? 'Publish changes' : 'Publish')),
-      h('small', { class: 'muted' }, 'Publishing makes a new version. Jobs already on this flow keep the version they started on.'),
+      h('div', { class: 'jb-save' },
+        h('label', { class: 'jb-who-start' }, 'Who starts jobs on it', who),
+        h('span', { style: 'flex:1' }),
+        h('button', { class: 'btn', 'data-act': 'save', onclick: () => save(false) }, 'Save draft'), h('button', { class: 'btn primary-btn', 'data-act': 'publish', onclick: () => save(true) }, f?.version ? 'Publish changes' : 'Publish')),
+      h('small', { class: 'muted jb-foot' }, 'Publishing makes a new version: jobs already on it keep theirs. Billing follows the steps (a Send the quote step means quote first); sending invoices by themselves and when they’re due are in ', amAdmin() ? h('button', { type: 'button', class: 'linkish', onclick: () => moneyAt('look') }, 'Money → Brand & look') : 'Money', '.'),
     ].filter(Boolean);
   }
   // The visit you came from, at the top of the job: when, who, directions, done.
@@ -28271,8 +28318,31 @@
   }
   // Brand & look (owners and admins): the logo and colours, and everything quotes and invoices show and ask, moved here
   // from Settings (the owner, 2026-11-29). Kept as one element while it's open, so typing isn't lost to a redraw.
+  // How jobs are billed (moved out of each Job Flow, the owner, 2026-11-29: "billing needs to be written way simpler and
+  // put somewhere else like in money settings … where the invoice flow is"). One setting for the team: the invoice goes
+  // by itself when the work's done, or an owner or admin sends it; and when it's due. A flow with a Send the quote step
+  // is quote first. Saved with its own button: this page stays one element while it's open.
+  function jobBillingSection() {
+    if (!amAdmin()) return null;
+    const jb = S.workspace?.jobBilling || { auto: false, dueDays: null };
+    let auto = !!jb.auto;
+    const seg = h('div', { class: 'seg jbb-mode', role: 'radiogroup', 'aria-label': 'Who sends a job’s invoice' }, [[false, 'I send it'], [true, 'It sends itself']].map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(auto === v), 'data-auto': String(v), class: auto === v ? 'on' : null, onclick: () => { auto = v; seg.querySelectorAll('button').forEach((b) => { const on = b.dataset.auto === String(v); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }); hint.textContent = say(); } }, l)));
+    const due = h('input', { type: 'number', min: 0, max: 120, step: 1, value: jb.dueDays ?? '', placeholder: '14', 'aria-label': 'Invoices due in days', 'data-field': 'jbb-due', class: 'jbb-due' });
+    const say = () => (auto ? 'When a job’s work is done, its invoice is made from the job’s lines and sent with the pay link.' : 'When a job’s work is done, an owner or admin makes and sends the invoice.');
+    const hint = h('small', { class: 'muted' }, say());
+    const save = h('button', { type: 'button', class: 'btn primary-btn', 'data-act': 'jbb-save', onclick: async () => {
+      const dd = due.value === '' ? null : Number(due.value);
+      try { S.workspace = await api('PATCH', '/workspace', { jobBilling: { auto, dueDays: dd } }); toast('Saved: new and running jobs bill this way'); } catch (e) { toast(e.message); }
+    } }, 'Save');
+    return h('section', { class: 'mn-sec jbb-sec', 'data-sec': 'job-billing' },
+      h('h3', {}, 'How jobs are billed'),
+      h('div', { class: 'jbb-row' }, h('span', { class: 'jbb-l' }, 'The invoice'), seg), hint,
+      h('div', { class: 'jbb-row' }, h('label', { class: 'jbb-l', for: 'jbb-due' }, 'Due'), h('span', { class: 'jbb-due-w' }, (due.id = 'jbb-due', due), ' days after it’s made')),
+      h('small', { class: 'muted' }, 'A job flow with a Send the quote step asks for the customer’s OK on a quote first, then bills.'),
+      h('div', { class: 'btns' }, save));
+  }
   function moneyLookPage() {
-    FIN.lookEl ||= h('div', { class: 'mn-look' }, templatesSection(), brandLookSection(), docsLookSection());
+    FIN.lookEl ||= h('div', { class: 'mn-look' }, templatesSection(), brandLookSection(), docsLookSection(), jobBillingSection());
     return [FIN.lookEl];
   }
   const moneyTabsBar = (allowed, go) => h('div', { class: 'seg fin-tabs' }, allowed.map(([k, t]) => h('button', { class: FIN.tab === k ? 'on' : null, 'data-fin': k, onclick: () => go(k) }, t)));

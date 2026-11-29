@@ -669,6 +669,7 @@ const publicWorkspace = (ws, memberId) => ({
   memberAccess: memberAccessOf(ws),
   myAccess: memberAccessFor(ws, memberId), // this person's own, with their roles
   myBoards: boardsFor(ws, memberId), // the boards in this person's workspace (board access)
+  jobBilling: isAdminId(ws.id, memberId) ? JF.jobBillingOf(ws) : undefined,
   boardAccess: isAdminId(ws.id, memberId) ? (ws.boardAccess || { people: {}, roles: {} }) : undefined,
   jobChats: jobChatsOn(ws),
   billing: publicBilling(ws),
@@ -12276,7 +12277,7 @@ async function api(req, res, url) {
   if (a === 'workspace' && m === 'PATCH') {
     const body = await readJson(req);
     const was = ws.settings.visibility || 'all';
-    if ((body.expireHours !== undefined || body.visibility !== undefined || body.tools !== undefined || body.memberAccess !== undefined || body.jobChats !== undefined || body.boardAccess !== undefined) && !isAdmin(auth)) return send(res, 403, { error: 'Only team owners and admins can change that.' });
+    if ((body.expireHours !== undefined || body.visibility !== undefined || body.tools !== undefined || body.memberAccess !== undefined || body.jobChats !== undefined || body.boardAccess !== undefined || body.jobBilling !== undefined) && !isAdmin(auth)) return send(res, 403, { error: 'Only team owners and admins can change that.' });
     if (body.tools && typeof body.tools === 'object') {
       const next = toolsOf(ws);
       for (const k of TOOL_KEYS) if (body.tools[k] !== undefined) next[k] = !!body.tools[k];
@@ -12290,6 +12291,14 @@ async function api(req, res, url) {
       for (const k of Object.keys(MEMBER_DEFAULTS)) if (typeof body.memberAccess[k] === 'boolean') next[k] = body.memberAccess[k];
       ws.settings.memberAccess = next;
       broadcast(ws.id, { type: 'resync' }); // members' devices drop (or pick up) what changed
+    }
+    // How jobs are billed (Money → Brand & look; jobflows.js billingOf): the invoice goes by itself when the work is done,
+    // or an owner or admin sends it; and how many days after it's made it's due.
+    if (body.jobBilling && typeof body.jobBilling === 'object') {
+      const dd = body.jobBilling.dueDays;
+      if (dd !== undefined && dd !== null && !(Number.isInteger(dd) && dd >= 0 && dd <= 120)) return send(res, 400, { error: 'Invoices are due 0 to 120 days after they’re made.' });
+      const was = JF.jobBillingOf(ws);
+      ws.settings.jobBilling = { auto: body.jobBilling.auto !== undefined ? !!body.jobBilling.auto : was.auto, dueDays: dd !== undefined ? dd : was.dueDays };
     }
     // Board access for one person or role: { who: 'person' | 'role', id, rule } (rule null clears it).
     if (body.boardAccess !== undefined) {
@@ -13375,7 +13384,7 @@ async function replayAs(ws, memberId, approvalId, { method, path: p, body }, as 
 const hold = (...a) => RULES.hold(...a);
 const PJ = projectsModule({ quoteSheet: (ws, data, recId) => DT.sheet(ws, 'quote', data, recId), quotePdf: async (res, ws, data, photos, recId) => DT.sendPdf(res, await DT.pdf(ws, 'quote', data, async (src) => { const it = photos.get(src); return it ? { bytes: await fsp.readFile(path.join(FILES_DIR, it.id)), mime: it.mime } : null; }, null, recId), `${ws.name} ${data.number || 'quote'}`), quoteFile: (req, res, it) => serveFile(req, res, path.join(FILES_DIR, it.id), { name: it.name, mime: it.mime, cache: 'no-store' }), depositMake: (rec, t, amt) => INV.makeDeposit(rec, t, amt), depositOf: (rec) => INV.depositOf(rec), trashRecord: (ws, auth, rec) => trashRecord(ws, auth, rec), mayDo: (wsId, memberId, k) => mayDo(wsId, memberId, k), jobCurrentWho: (rec) => JF.currentWho(rec), onTouch: (rec) => JF.wake(rec.id), docsOf, bizHtml, inkedPng, jobQuote: (rec) => JF.jobQuote(rec), seesLinked: (kind, x, memberId) => canSee({ memberId }, kind, x), proofUrl: (ws) => pagesProof(ws), onEvent: (...a) => recordEvent(...a), onPrice: (...a) => priceChanged(...a), canSeeItem: (auth, it) => canSee(auth, 'item', it), seal, unseal, db, save, broadcast, rid, hold, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, allowLocalHooks: process.env.ALLOW_LOCAL_WEBHOOKS === '1', qrSvg, publicUrl: PUBLIC_URL,
   onRecordGone: (rec) => recordGoneAll(rec), stageGate: (...a) => stageGate(...a),
- onMade: (rec) => jobMade(rec),
+ onMade: (rec) => jobMade(rec), onStageRenamed: (p, t, ren) => JF.stageRenamed(p, t, ren),
   onRecordNews: (rec) => { jobChanged(rec); jobChatFollow(rec); jcFromField(rec); if (rec.share || rec.qbo?.estId) QB.soon(rec.wsId); },
   // A follow-up from a record's timeline: a task for whoever logged it, about the record.
   makeTask: (ws, auth, { text, due, recordId }) => {

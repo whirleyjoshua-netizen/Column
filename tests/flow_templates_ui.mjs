@@ -62,30 +62,66 @@ try {
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
   await jbTab('flows');
 
-  // ---- from a board template ----
-  ok(await A.until(`!!${TOOL('[data-act=flow-template]')}`, 8000), 'Job Flows has From a board template');
-  await A.tap(TOOL('[data-act=flow-template]'));
-  ok(await A.until(`!document.querySelector('#sheet [data-field=tpl]').disabled`, 8000), 'the sheet lists the templates');
-  await A.pick(`document.querySelector('#sheet [data-field=tpl]')`, 'hvac');
-  const COLS = `[...document.querySelectorAll('#sheet .fb-board.is-tpl .fb-col')].map((c) => c.dataset.phase).join('|')`;
-  ok(await A.until(`${COLS}.startsWith('New|Scheduled')`, 8000), `HVAC’s board shows before anything is made (${await A.ev(COLS)})`);
+  // ---- the template gallery (+ New flow) ----
+  ok(await A.until(`!!${TOOL('[data-act=new-flow]')}`, 8000), 'Job Flows has + New flow');
+  await A.tap(TOOL('[data-act=new-flow]'));
+  ok(await A.until(`!!${TOOL('.tg-card[data-tpl=hvac]')} && !!${TOOL('.tg-card[data-tpl="creative.projects"]')} && !!${TOOL('.tg-card[data-tpl="board.jobs"]')}`, 8000), 'it opens the gallery: the trades, creative, operations, software and blank');
+  ok(await A.ev(`${TOOL('.tg-card[data-tpl="creative.projects"] .tg-phases')}.textContent.includes('Brief')`), 'each card shows its phases');
+  await A.type(TOOL('[data-field=tpl-q]'), 'agency');
+  ok(await A.until(`!${TOOL('.tg-card[data-tpl=hvac]')} && !!${TOOL('.tg-card[data-tpl="creative.projects"]')}`), 'the search narrows it');
+  await A.type(TOOL('[data-field=tpl-q]'), '');
+  await shot('0-gallery');
+  await A.tap(TOOL('.tg-card[data-tpl=hvac]'));
+  const COLS = `[...document.querySelectorAll('#tool .fb-board.is-tpl .fb-col')].map((c) => c.dataset.phase).join('|')`;
+  ok(await A.until(`${COLS}.startsWith('New|Scheduled')`, 8000), `HVAC opens in the builder’s look, its board before anything is made (${await A.ev(COLS)})`);
   ok((await api('GET', '/state')).projects.filter((p) => p.template !== 'profile').length === 0, 'and nothing is made yet');
-  await A.pick(`document.querySelector('#sheet [data-field=tpl-start]')`, 'install');
-  const STEPS = (l) => `[...(document.querySelector('#sheet .fb-col[data-phase="${l}"]')?.querySelectorAll('.fb-step .fb-sname') || [])].map((x) => x.textContent.trim().replace(/^\\S+\\s/, '')).join('|')`;
+  await A.pick(TOOL('[data-field=tpl-start]'), 'install');
+  const STEPS = (l) => `[...(document.querySelector('#tool .fb-col[data-phase="${l}"]')?.querySelectorAll('.fb-step .fb-sname') || [])].map((x) => x.textContent.trim().replace(/^\\S+\\s/, '')).join('|')`;
   ok(await A.until(`${STEPS('New')}.includes('Book the measure')`, 8000), `the install start’s steps sit in their phases (New: ${await A.ev(STEPS('New'))})`);
-  ok(await A.ev(`!!document.querySelector('#sheet .fb-col[data-phase="New"] .fb-card .fb-next')`), 'each phase has the worker’s card');
+  ok(await A.ev(`!!document.querySelector('#tool .fb-col[data-phase="New"] .fb-card .fb-next')`), 'each phase has the worker’s card');
+  // The icon: a library to pick from.
+  await A.tap(TOOL('[data-act=pick-icon]'));
+  ok(await A.until(`document.querySelectorAll('#sheet .icon-tile').length > 60`), 'the icon opens a library of icons');
+  await A.type(`document.querySelector('#sheet [data-field=icon-q]')`, 'pool');
+  ok(await A.until(`[...document.querySelectorAll('#sheet .icon-tile')].some((b) => b.dataset.icon === '🏊') && document.querySelectorAll('#sheet .icon-tile').length < 5`), 'searching it finds the pool');
+  await A.tap(`[...document.querySelectorAll('#sheet .icon-tile')].find((b) => b.dataset.icon === '🏊')`);
+  ok(await A.until(`${TOOL('[data-act=pick-icon]')}?.textContent === '🏊'`), 'picking one sets the flow’s icon');
   await shot('1-template');
-  await A.type(`document.querySelector('#sheet [data-field=tpl-name]')`, 'Install');
-  await A.tap(btnText('#sheet', 'Make the board and flow'));
-  ok(await A.until(`!!${TOOL('.fb-board:not(.is-tpl)')}`, 10000), 'making it opens the builder on the new board');
+  await A.type(TOOL('[data-field=tpl-name]'), 'Install');
+  await A.tap(TOOL('[data-act=use-template]'));
+  ok(await A.until(`!!${TOOL('.fb-board:not(.is-tpl)')}`, 10000), 'Use this template opens the builder on the new board');
   let flows = (await api('GET', '/job-flows')).flows || await api('GET', '/job-flows');
   flows = Array.isArray(flows) ? flows : flows.flows || [];
   const made = flows.find((f) => f.name === 'Install');
   const projects = (await api('GET', '/state')).projects.filter((p) => p.template !== 'profile');
   const hvac = projects.find((p) => p.id === made?.draft?.list?.projectId);
-  ok(!!hvac && made.draft.steps.some((s) => s.name === 'Book the measure') && !made.activeVersionId, `the board and the flow are made, the flow a draft (${hvac?.name})`);
-  ok(await A.ev(`[...document.querySelectorAll('#tool .fb-col')].map((c) => c.dataset.phase).join('|')`).then((x) => x.startsWith('New|Scheduled')), 'the builder shows the board’s phases');
+  ok(!!hvac && made.draft.steps.some((s) => s.name === 'Book the measure') && !made.activeVersionId && made.icon === '🏊', `the board and the flow are made, the flow a draft with its icon (${hvac?.name} ${made?.icon})`);
+
+  // ---- the builder: the title row, then Phases & steps ----
+  ok(await A.ev(`!!${TOOL('.jb-titlebar .jb-board-chip')} && ${TOOL('.jb-titlebar .jb-board-chip')}.textContent.includes(${JSON.stringify(hvac?.name || '')}) && !${TOOL('select[data-field=billing]')} && !${TOOL('input[data-field=stack]')}`), 'the builder’s top is one small row: icon, name, its board; no billing or files stack');
+  ok(await A.ev(`[...document.querySelectorAll('#tool .fb-col')].map((c) => c.dataset.phase).join('|')`).then((x) => x.startsWith('New|Scheduled')), 'then the board’s phases');
   await shot('2-builder');
+  // A phase renamed on its column: the board shows it, and the steps that moved jobs there follow.
+  await A.ev(`(() => { const i = document.querySelector('#tool .fb-colname[data-phase-name="Scheduled"]'); i.value = 'Booked'; i.dispatchEvent(new Event('change')); return true; })()`);
+  ok(await A.until(`[...document.querySelectorAll('#tool .fb-col')].map((c) => c.dataset.phase).join('|').startsWith('New|Booked')`, 8000), 'renaming Scheduled to Booked on its column renames the phase');
+  const tNow = (await api('GET', '/state')).projects.find((p) => p.id === hvac.id).types[0];
+  ok(tNow.fields.find((f) => f.key === 'status').choices.some((c) => c.label === 'Booked'), 'the board has Booked now');
+  ok(await A.ev(`[...document.querySelectorAll('#tool .fb-step .fb-to')].some((x) => x.textContent.includes('Booked'))`), 'and the step that moved jobs to Scheduled moves them to Booked');
+  await A.tap(TOOL('[data-act=save]'));
+  await A.until(`!${TOOL('.jb-titlebar')}`, 8000);
+
+  // ---- billing: one setting, in Money → Brand & look ----
+  await A.ev(`document.querySelector('#workTabs [data-tab=money]')?.click(); true`);
+  await A.until(`!!document.querySelector('#tool [data-fin=look]')`, 8000);
+  await A.ev(`document.querySelector('#tool [data-fin=look]').click(); true`);
+  ok(await A.until(`!!document.querySelector('#tool .jbb-sec')`, 8000), 'Money → Brand & look has How jobs are billed');
+  await A.tap(`document.querySelector('#tool .jbb-mode [data-auto=true]')`);
+  await A.type(`document.querySelector('#tool [data-field=jbb-due]')`, '7');
+  await A.tap(`document.querySelector('#tool [data-act=jbb-save]')`);
+  ok(await until(async () => { const w = (await api('GET', '/state')).workspace.jobBilling; return w?.auto === true && w.dueDays === 7; }), 'It sends itself, due in 7 days: saved for the team');
+  await shot('3-billing');
+  await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
+  await jbTab('flows');
 
   // ---- copy onto another board ----
   const roof = await api('POST', '/projects', { template: 'trades', trades: ['roofing'], name: 'Roofing jobs' });

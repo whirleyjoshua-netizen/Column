@@ -6,6 +6,7 @@
 // sent or paid, its tasks, a Done button). A run is never a campaign to anyone: it lives behind the job.
 import crypto from 'node:crypto';
 import { TRADES, FAMILIES, tradeType } from './trades.js';
+import { TEMPLATES } from './projects.js';
 
 export const STEP_KINDS = ['client', 'details', 'book', 'remind', 'omw', 'work', 'signoff', 'quote', 'invoice', 'payment', 'review', 'tasks', 'campaign', 'gearOut', 'gearIn', 'custom'];
 // Steps Kloomie does by itself (PHASE3.md §1): who they're for doesn't matter.
@@ -13,6 +14,9 @@ const AUTO_KINDS = ['remind', 'review'];
 // Money steps: for owners and admins whatever a flow says (docs/jobflows/PHASE2.md §1.2, §4).
 const MONEY_KINDS = ['quote', 'invoice', 'payment'];
 const BILLING = ['hand', 'quote', 'auto'];
+// 'steps' (the builder, 2026-11-29: billing out of the flow, "written way simpler … in money settings"): a flow with a
+// Send the quote step is quote first; otherwise the team's Money setting says whether the invoice goes by itself.
+const BILLING_IN = [...BILLING, 'steps'];
 const MAX_DEFAULT_ITEMS = 50, MAX_ITEMS = 2000;
 // What a customer sees and pays on a set of price lines, and nothing else: each row's description, quantity, unit,
 // price and whether it's taxed, in order, plus the tax rate and discount. Row ids, cost and where a row came from
@@ -34,6 +38,25 @@ const MAX_FLOWS = 50, MAX_STEPS = 30, KEY_MS = 10 * 60 * 1000;
 const MOVE_MAX = (process.env.NODE_ENV !== 'production' && Number(process.env.JOBFLOWS_MOVE_MAX)) || 2000;
 
 export const isJobRun = (c) => c?.kind === 'job';
+// The owner's other board templates as flow boards (2026-11-29: "all the templates from the job trades and creative and
+// etc."): a template's main list, made a job list (POST /projects { template, flowList }).
+const OTHER_FAMILIES = [
+  { key: 'creative', name: 'Creative & agencies', about: 'Client work, content and approvals' },
+  { key: 'ops', name: 'Business operations', about: 'Projects, sales and the work you repeat' },
+  { key: 'tech', name: 'Technology & software', about: 'Building and shipping software' },
+  { key: 'start', name: 'Start blank', about: 'Your own phases from scratch' },
+];
+const OTHER_TPL = [
+  { key: 'creative.projects', family: 'creative', name: 'Agency client work', icon: '🎨' },
+  { key: 'ugc.content', family: 'creative', name: 'UGC content', icon: '🎬' },
+  { key: 'team.projects', family: 'ops', name: 'Team projects', icon: '📋' },
+  { key: 'crm.deals', family: 'ops', name: 'Sales deals', icon: '🤝' },
+  { key: 'bids.bids', family: 'ops', name: 'Bids', icon: '📐' },
+  { key: 'tech.work', family: 'tech', name: 'Software work', icon: '💻' },
+  { key: 'jobs.jobs', family: 'start', name: 'Jobs & installs', icon: '🛠️', start: 'install' },
+  { key: 'board.jobs', family: 'start', name: 'Blank job board', icon: '🗂️', start: 'service' },
+];
+const otherType = (key) => { const [tk, lk] = String(key).split('.'); return TEMPLATES[tk]?.types?.find((x) => x.key === lk) || null; };
 export const isJobList = (t) => !!t && (t.key === 'jobs' || String(t.key || '').startsWith('trade_'));
 
 export function jobFlowsModule(ctx) {
@@ -165,13 +188,27 @@ export function jobFlowsModule(ctx) {
       phases: cleanPhases(t, pick('phases', {})),
     };
     // With automatic billing the (one) Invoice step runs by itself.
-    for (const st of body.steps) if (st.kind === 'invoice') st.how = billing === 'auto' ? 'auto' : HOW.invoice;
+    for (const st of body.steps) if (st.kind === 'invoice') st.how = billingOf(body, ws) === 'auto' ? 'auto' : HOW.invoice;
     return body;
   }
-  const billingOf = (body) => body?.billing || 'hand';
+  // The team's job billing (Money → Brand & look): { auto, dueDays }. Unset, it's automatic if one of its flows was.
+  const jobBillingOf = (ws) => {
+    const x = ws?.settings?.jobBilling;
+    if (x) return { auto: !!x.auto, dueDays: Number.isInteger(x.dueDays) ? x.dueDays : null };
+    return { auto: Object.values(db.jobFlowVersions).some((v) => v.wsId === ws?.id && v.body?.billing === 'auto'), dueDays: null };
+  };
+  // How a flow's jobs are billed: its own setting (older flows, the API), or from its steps and the team's setting.
+  function billingOf(body, ws) {
+    const b = body?.billing || 'hand';
+    if (b !== 'steps') return b;
+    const kinds = (body.steps || []).map((x) => x.kind);
+    if (kinds.includes('quote')) return 'quote';
+    return jobBillingOf(ws).auto && kinds.filter((k) => k === 'invoice').length === 1 ? 'auto' : 'hand';
+  }
   // The checks a draft must pass to be published (PHASE2.md §1.2).
   function checkPublish(ws, body) {
-    const b = body.billing;
+    if (!BILLING_IN.includes(body.billing)) throw bad('Pick how jobs on this flow are billed: by hand, quote first, or automatically.');
+    const b = billingOf(body, ws);
     if (!BILLING.includes(b)) throw bad('Pick how jobs on this flow are billed: by hand, quote first, or automatically.');
     const kinds = body.steps.map((x) => x.kind);
     const quotes = kinds.filter((k) => k === 'quote').length, invoices = kinds.filter((k) => k === 'invoice').length;
@@ -811,11 +848,18 @@ export function jobFlowsModule(ctx) {
     install: { label: 'Measure, then install', steps: [['client'], ['book', 'Book the measure', null, { visitKind: 'Measure' }], ['details', null, null, { fields: ['address'] }], ['book', 'Book the install', 'Scheduled', { visitKind: 'Install' }], ['work', null, 'Done'], ['signoff'], ['invoice', null, 'Invoiced'], ['payment', null, 'Paid']] },
     cleaning: { label: 'Cleaning visit', steps: [['client'], ['details', null, null, { fields: ['address'] }], ['book', null, 'Scheduled'], ['work', 'Clean', 'Done'], ['invoice', null, 'Invoiced'], ['payment', null, 'Paid']] },
   };
+  // One step per phase (any board, the owner's other templates): each phase's work, moving the job to the next.
+  STARTS.phases = { label: 'One step per phase', steps: null };
   const startList = () => Object.entries(STARTS).map(([key, x]) => ({ key, label: x.label }));
   // A start's steps for a list: stages only where the list has them, fields only the list's own.
   function startSteps(key, t, ws = null) {
     const stages = stageLabels(t);
     const keys = new Set((t?.fields || []).map((f) => f.key));
+    if (key === 'phases') {
+      // The phases in a line: side ones (On hold, Lost, Declined…) aren't where the work goes next.
+      const line = stages.filter((l) => !/hold|lost|declin|expired|paus|not a fit|no bid|cancel|retired/i.test(l));
+      return line.slice(0, -1).map((l, i) => ({ kind: 'custom', name: l.slice(0, 80), stage: line[i + 1], who: { type: 'anyone' }, canSkip: false, settings: { text: 'What this phase needs done. Tick it when it’s done.' } }));
+    }
     const out = STARTS[key].steps.map(([kind, name, stage, settings]) => ({
       kind, name: name || KIND_NAME[kind], stage: stage ? stages.find((l) => l.toLowerCase() === stage.toLowerCase()) || null : null,
       who: { type: MONEY_KINDS.includes(kind) ? 'admins' : 'anyone' }, canSkip: false,
@@ -1128,16 +1172,21 @@ export function jobFlowsModule(ctx) {
         // (its phases, the fields a job has, a start's steps on those phases) before anything is made.
         if (m === 'GET' && b === 'templates') {
           if (!admin) return send(res, 403, { error: 'Only owners and admins build job flows.' });
-          if (!c) return send(res, 200, { families: Object.entries(FAMILIES).map(([key, f]) => ({ key, name: f.name, about: f.about, trades: Object.entries(TRADES).filter(([, x]) => x.family === key).map(([k, x]) => ({ key: k, name: x.name, icon: x.icon })) })).filter((f) => f.trades.length) });
-          const tt = Object.hasOwn(TRADES, c) ? tradeType(c) : null;
+          const stagesOf = (x) => (x.fields.find((f) => f.type === 'select' && ['status', 'stage'].includes(f.key))?.choices || []).map((ch) => ch.label);
+          if (!c) return send(res, 200, { families: [
+            ...Object.entries(FAMILIES).map(([key, f]) => ({ key, name: f.name, about: f.about, trades: Object.entries(TRADES).filter(([, x]) => x.family === key).map(([k, x]) => ({ key: k, name: x.name, icon: x.icon, stages: stagesOf(tradeType(k)) })) })).filter((f) => f.trades.length),
+            ...OTHER_FAMILIES.map((fm) => ({ ...fm, trades: OTHER_TPL.filter((x) => x.family === fm.key && otherType(x.key)).map((x) => ({ key: x.key, name: x.name, icon: x.icon, stages: stagesOf(otherType(x.key)) })) })).filter((f) => f.trades.length),
+          ] });
+          const other = OTHER_TPL.find((x) => x.key === c);
+          const tt = Object.hasOwn(TRADES, c) ? tradeType(c) : other ? { ...otherType(c), name: other.name, icon: other.icon } : null;
           if (!tt) return send(res, 404, { error: 'That template is gone.' });
-          const sf = tt.fields.find((f) => f.key === 'status');
+          const sf = tt.fields.find((f) => f.type === 'select' && ['status', 'stage'].includes(f.key));
           const want = new URL(req.url, 'http://x').searchParams.get('start');
-          const start = Object.hasOwn(STARTS, want || '') ? want : suggestedStart(tt);
+          const start = Object.hasOwn(STARTS, want || '') ? want : other ? (other.start || 'phases') : suggestedStart(tt);
           return send(res, 200, {
-            key: c, name: tt.name, icon: tt.icon, singular: tt.singular, family: TRADES[c].family,
+            key: c, name: tt.name, icon: tt.icon, singular: tt.singular, family: other ? other.family : TRADES[c].family, make: other ? { template: other.key.split('.')[0], flowList: other.key.split('.')[1] } : { template: 'trades', trades: [c] },
             stages: sf.choices.map((x) => ({ label: x.label, color: x.color })),
-            fields: tt.fields.filter((f) => f !== sf && !['job', 'checklist', 'signoff', 'before', 'after'].includes(f.key)).map((f) => ({ key: f.key, name: f.name, type: f.type })),
+            fields: tt.fields.filter((f) => f !== sf && f.type !== 'link' && !['job', 'checklist', 'signoff', 'before', 'after'].includes(f.key)).map((f) => ({ key: f.key, name: f.name, type: f.type })),
             starts: startList(), suggested: suggestedStart(tt), start, steps: startSteps(start, tt, ws),
           });
         }
@@ -2015,7 +2064,7 @@ export function jobFlowsModule(ctx) {
     }
     const setAuto = (g, a) => { if (JSON.stringify(g.auto || null) !== JSON.stringify(a)) { g.auto = a; changed = true; } };
     for (const c of Object.values(db.campaigns)) {
-      if (c.wsId !== wsId || !isJobRun(c) || c.status !== 'active' || c.moved?.hold || billingOf(versionOf(c)?.body) !== 'auto') continue;
+      if (c.wsId !== wsId || !isJobRun(c) || c.status !== 'active' || c.moved?.hold || billingOf(versionOf(c)?.body, db.workspaces[c.wsId]) !== 'auto') continue;
       const rec = recOf(c);
       const g = stepGoals(c).find((x) => x.step?.kind === 'invoice');
       if (!rec || !g || g.skipped || currentGoal(c)?.id !== g.id) continue;
@@ -2052,7 +2101,7 @@ export function jobFlowsModule(ctx) {
     for (const g of Object.values(db.goals)) {
       if (g.kind !== 'step' || g.step?.kind !== 'invoice' || g.wsId !== inv.wsId || (g.invoiceId !== inv.id && g.auto?.invoiceId !== inv.id)) continue;
       const c = db.campaigns[g.campaignId];
-      if (!isJobRun(c) || billingOf(versionOf(c)?.body) !== 'auto') continue;
+      if (!isJobRun(c) || billingOf(versionOf(c)?.body, db.workspaces[c.wsId]) !== 'auto') continue;
       if (inv.status === 'void') { g.auto = null; if (g.invoiceId === inv.id) g.invoiceId = null; }
       else if (inv.sentAt && g.auto?.state !== 'sent') g.auto = { state: 'sent', invoiceId: inv.id, at: Date.now() };
       else continue;
@@ -2061,7 +2110,7 @@ export function jobFlowsModule(ctx) {
     }
   }
   // The due days for an invoice made on a job: its going run's flow's, else none (the invoice's own default).
-  const dueDaysFor = (rec) => { const v = versionOf(activeRun(rec.id))?.body; return Number.isInteger(v?.dueDays) ? v.dueDays : null; };
+  const dueDaysFor = (rec) => { const v = versionOf(activeRun(rec.id))?.body; return Number.isInteger(v?.dueDays) ? v.dueDays : jobBillingOf(db.workspaces[rec.wsId]).dueDays; };
   // For the quote link on a job (projects.js): is it on a going run, and does that run have a quote step.
   const jobQuote = (rec) => { const c = rec && activeRun(rec.id); return c ? { onRun: true, quoteStep: stepGoals(c).some((g) => g.step?.kind === 'quote') } : null; };
 
@@ -2079,5 +2128,33 @@ export function jobFlowsModule(ctx) {
     }
   }
 
-  return { moveMissing, phaseText, ensureStack, shownRun, currentWho, reseeRuns, wake, tasksSweep, route, linksSweep, mapJobs, pinInfo, isJobRecord, campaignGone, stepMet, activeRun, isJobRun, isJobList, runsOf, bindInvoice, dropFor, tell, runView, autoBill, autoMessages, invoiceNews, dueDaysFor, jobQuote, priceListItems, itemPrice };
+  // A phase renamed on a board (the flow builder's column titles, or the board's own): flows on that list, their
+  // versions, and the steps of jobs running on them follow the new name, so nothing is lost by a rename (the choice's
+  // id, which jobs keep, doesn't change). renames: [[old label, new label]].
+  function stageRenamed(p, t, renames) {
+    if (!renames.length) return;
+    const to = (l) => { const r = l && renames.find(([a]) => a.toLowerCase() === String(l).toLowerCase()); return r ? r[1] : l; };
+    // A step named for its phase (One step per phase) takes the new name too; any other name is the admin's own.
+    const named = (n) => { const r = renames.find(([a]) => a === n); return r ? r[1] : n; };
+    const fix = (body) => {
+      if (!body || body.list?.projectId !== p.id || body.list?.typeId !== t.id) return false;
+      for (const st of body.steps || []) { if (st.stage) st.stage = to(st.stage); if (st.name) st.name = named(st.name); }
+      if (body.phases) body.phases = Object.fromEntries(Object.entries(body.phases).map(([k, v]) => [to(k), v]));
+      return true;
+    };
+    const flows = new Set();
+    for (const f of Object.values(db.jobFlows)) if (fix(f.draft)) flows.add(f.id);
+    for (const v of Object.values(db.jobFlowVersions)) if (fix(v.body)) flows.add(v.flowId);
+    for (const g of Object.values(db.goals)) {
+      if (g.kind !== 'step') continue;
+      const c = db.campaigns[g.campaignId];
+      const rec = c && isJobRun(c) && db.records[c.recordId];
+      if (!rec || rec.projectId !== p.id || rec.typeId !== t.id) continue;
+      if (g.stage) g.stage = to(g.stage);
+      if (g.step?.stage) g.step.stage = to(g.step.stage);
+      if (g.step?.name) { const n = named(g.step.name); if (n !== g.step.name) { if (g.title === g.step.name) g.title = n; g.step.name = n; } }
+    }
+    save();
+  }
+  return { jobBillingOf, stageRenamed, moveMissing, phaseText, ensureStack, shownRun, currentWho, reseeRuns, wake, tasksSweep, route, linksSweep, mapJobs, pinInfo, isJobRecord, campaignGone, stepMet, activeRun, isJobRun, isJobList, runsOf, bindInvoice, dropFor, tell, runView, autoBill, autoMessages, invoiceNews, dueDaysFor, jobQuote, priceListItems, itemPrice };
 }
