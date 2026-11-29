@@ -79,11 +79,14 @@ try {
     await A.ev(`${card}.click(); true`);
     await A.until(`!!document.querySelector('#projects .pj-board')`, 8000);
   };
-  const flowBtn = `document.querySelector('#projects .pj-flow')?.textContent.replace(/\\s+/g, ' ').trim()`;
+  // The ⚡ ▾ button says which flow in its label (the owner, 2026-11-29: just the icon, left of All boards).
+  const flowBtn = `document.querySelector('#projects .pj-flow')?.getAttribute('aria-label')`;
   const menu = `[...document.querySelectorAll('#menu button')].map((b) => b.textContent.trim())`;
   const pickMenu = (txt) => A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent.includes(${JSON.stringify(txt)})).click(); true`);
   await openBoard('Jobs');
   ok(await A.until(`/Flow: None/.test(${flowBtn} || '')`, 8000), 'a Job board has one Flow button: ' + await A.ev(flowBtn));
+  ok(await A.ev(`(() => { const f = document.querySelector('#projects .pj-flow'), a = document.querySelector('#projects .bt-all'); return f.parentElement.classList.contains('bt-strip') && f.nextElementSibling === a && f.textContent.replace(/\\s+/g, '') === '⚡▾'; })()`), 'it’s just ⚡ ▾, left of All boards in the tab row');
+  ok(await A.ev(`!document.querySelector('#projects .pj-top') && !document.querySelector('#projects .pj-types') && !!document.querySelector('#projects .pj-bar [aria-label="Project options"]') && !!document.querySelector('#projects .pj-bar .pj-close')`), 'no header row: a one-list board shows no list name, and ⋯ and ✕ are in the bar');
   await A.ev(`document.querySelector('#projects .pj-flow').click(); true`);
   ok(await A.until(`(${menu}).some((x) => x.includes('Install')) && !(${menu}).some((x) => x.includes('Gutter clean')) && (${menu}).some((x) => x.includes('Build a flow for this board')) && (${menu}).some((x) => x.includes('Use a flow from another board'))`), 'its menu: the flows on this board (only), + Build a flow for this board, Use a flow from another board: ' + await A.ev(`(${menu}).join(' | ')`));
   await pickMenu('Install');
@@ -117,7 +120,7 @@ try {
   await A.until(`!!document.querySelector('#sheet [data-flow="${gutter.id}"]')`);
   await A.ev(`document.querySelector('#sheet [data-flow="${gutter.id}"]').click(); true`);
   ok(await A.until(`[...document.querySelectorAll('#projects .pj-col .pj-col-h b')].map((b) => b.textContent).join('|') === 'Booked|Cleaned|Paid'`, 10000), 'an empty board takes that flow’s columns: ' + await A.ev(`[...document.querySelectorAll('#projects .pj-col .pj-col-h b')].map((b) => b.textContent).join('|')`));
-  ok(await A.until(`/Flow: .*Gutter clean ▾/.test(${flowBtn} || '') && !/copy/.test(${flowBtn})`), 'and runs it, under the same name (no “copy”): ' + await A.ev(flowBtn));
+  ok(await A.until(`/Flow: Gutter clean$/.test(${flowBtn} || '') && !/copy/.test(${flowBtn})`), 'and runs it, under the same name (no “copy”): ' + await A.ev(flowBtn));
   await A.shot('board-flow');
   // + Build a flow for this board: the builder, on this board's list.
   await A.ev(`document.querySelector('#projects .pj-flow').click(); true`);

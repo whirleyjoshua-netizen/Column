@@ -172,7 +172,7 @@ try {
   await A.ev(`(document.querySelector('#side [data-tab=work]') || document.querySelector('[data-tab=work]')).click(); true`);
   ok(await A.until(`[...document.querySelectorAll('#day .day-modes button:not(.hidden)')].map((b) => b.textContent).join('|') === 'Month|Week|Day|Crew'`), 'with Jobs, Calendar has a Crew view');
   await A.ev(`document.querySelector('#day .day-modes [data-view=crew]').click(); true`);
-  ok(await A.until(`!!document.querySelector('#day .crew-seg [data-sched=day]') && /CREW-JOB/.test(document.querySelector('#day .cal-crew .ts')?.textContent || '')`, 8000), 'Crew at full size: the day hour by hour, Sam’s visit in his lane');
+  ok(await A.until(`!!document.querySelector('#day .crew-seg [data-sched=day]') && /CREW-JOB/.test(document.querySelector('#day .cal-crew .cb')?.textContent || '')`, 8000), 'Crew at full size: the day hour by hour (the dispatch board), Sam’s visit in his lane');
   await A.ev(`document.querySelector('#day .crew-seg [data-sched=week]').click(); true`);
   ok(await A.until(`!!document.querySelector('#day .cal-crew .jw-row[data-person="${samId}"]') && /CREW-JOB/.test(document.querySelector('#day .cal-crew .jw-row[data-person="${samId}"]').textContent)`, 8000), 'Crew: a row for each person, Sam’s visit on today');
   await A.shot('cal-desk-crew');
