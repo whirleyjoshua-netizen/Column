@@ -1825,6 +1825,9 @@
   // This person's own access: the team's member switches, with what their roles turn on or off (the team audit, step 2).
   const memberMay = (k) => amAdmin() || (S.workspace?.myAccess || S.workspace?.memberAccess)?.[k] !== false;
   const amAdmin = () => ['owner', 'admin'].includes(S.workspace?.members?.find((m) => m.id === S.me?.memberId)?.role);
+  // Who can be picked to do something: not people paused by the team (the team audit, 2026-11-28), unless they're
+  // already the one picked, so the picker still shows who it is.
+  const pickable = (keep) => { const k = new Set([].concat(keep ?? []).filter(Boolean)); return (S.workspace?.members || []).filter((m) => !m.paused || k.has(m.id)); };
   const memberName = (id) => (id === S.me?.memberId ? 'You' : S.workspace?.members?.find((m) => m.id === id)?.name || 'Someone');
 
   // ---------- @mentions: plain "@Name" in the text, so edits and copies just work. @here is everyone. ----------
@@ -4424,7 +4427,7 @@
   function usePresetSheet(x) {
     const date = h('input', { type: 'date', value: todayKey(), class: 'sv-date' });
     if (x.kind === 'block') return sheet(x.name, [h('p', {}, x.text, h('small', { class: 'muted' }, ' · ' + presetSub(x))), h('label', {}, x.repeat ? 'Starting' : 'Day', date)], () => usePreset(x, { date: date.value || null }), 'Add to my calendar');
-    const who = h('select', { class: 'sv-who' }, h('option', { value: '' }, x.kind === 'bundle' ? 'As each one is saved' : presetWho(x) ? `As saved (${presetWho(x)})` : 'Nobody in particular'), (S.workspace?.members || []).map((m) => h('option', { value: m.id }, memberName(m.id))));
+    const who = h('select', { class: 'sv-who' }, h('option', { value: '' }, x.kind === 'bundle' ? 'As each one is saved' : presetWho(x) ? `As saved (${presetWho(x)})` : 'Nobody in particular'), pickable().map((m) => h('option', { value: m.id }, memberName(m.id))));
     sheet(x.name, [
       x.kind === 'bundle' ? h('ol', { class: 'sv-steps-ro' }, x.steps.map((st, i) => h('li', {}, presetById(st.presetId)?.text || '(gone)', i ? h('small', {}, ` · ${st.after ? `due ${plural(st.after, 'day')} after the one before` : 'right after the one before'}`) : null))) : h('p', {}, x.text),
       h('div', { class: 'row2' }, h('label', {}, x.kind === 'bundle' ? 'The first one is due' : 'Due', date), h('label', {}, 'For', who)),
@@ -4495,12 +4498,12 @@
     const text = h('textarea', { rows: 2, class: 'sv-text', placeholder: 'Order the materials for {the job}' });
     text.value = v.text;
     const who = h('select', { class: 'sv-who' }, h('option', { value: '' }, 'Nobody in particular'),
-      h('optgroup', { label: 'People' }, (S.workspace?.members || []).map((m) => h('option', { value: m.id, selected: v.assigneeId === m.id }, memberName(m.id)))),
+      h('optgroup', { label: 'People' }, pickable(v.assigneeId).map((m) => h('option', { value: m.id, selected: v.assigneeId === m.id }, memberName(m.id)))),
       (S.workspace?.roles || []).length ? h('optgroup', { label: 'Roles' }, S.workspace.roles.map((r) => h('option', { value: 'role:' + r.id, selected: v.roleId === r.id }, r.name))) : null);
     const dueIn = h('input', { type: 'number', min: '0', max: '365', value: v.dueIn == null ? '' : String(v.dueIn), placeholder: 'no date', class: 'sv-due' });
     const prio = h('select', { class: 'sv-prio' }, ['None', 'Low', 'Medium', 'High'].map((l, i) => h('option', { value: String(i), selected: (v.priority || 0) === i }, l)));
     const rep = h('select', { class: 'sv-repeat' }, [['', 'Doesn’t repeat'], ['daily', 'Every day'], ['weekdays', 'Weekdays'], ['weekly', 'Every week'], ['monthly', 'Every month']].map(([k, l]) => h('option', { value: k, selected: (v.repeat || '') === k }, l)));
-    const sign = h('select', { class: 'sv-sign' }, h('option', { value: '' }, 'No sign-off'), (S.workspace?.members || []).map((m) => h('option', { value: m.id, selected: v.signoffId === m.id }, memberName(m.id))));
+    const sign = h('select', { class: 'sv-sign' }, h('option', { value: '' }, 'No sign-off'), pickable(v.signoffId).map((m) => h('option', { value: m.id, selected: v.signoffId === m.id }, memberName(m.id))));
     sheet(x ? 'Edit saved task' : 'Save a task', [
       h('label', {}, 'The task', text),
       h('label', {}, 'Name on the shelf', name),
@@ -5085,7 +5088,7 @@
         ...castOf(camp).map((r) => ({ label: `${r.name} · ${r.memberIds.length ? r.memberIds.map(memberName).join(', ') : 'nobody yet'}`, on: t.castId === r.id, run: () => patchTask(t, { castId: r.id, assigneeId: null, roleId: null }) })),
         { label: '+ New role in this campaign…', run: () => roleSheet(camp, null, (r) => r && patchTask(taskById(t.id) || t, { castId: r.id, assigneeId: null, roleId: null })) },
         { head: 'A person' }] : []),
-      ...S.workspace.members.map((m) => ({ label: who(m) + ` · ${loadText(m.id)}`, on: t.assigneeId === m.id, run: () => patchTask(t, { assigneeId: m.id, roleId: null, castId: null }) })),
+      ...pickable(t.assigneeId).map((m) => ({ label: who(m) + ` · ${loadText(m.id)}`, on: t.assigneeId === m.id, run: () => patchTask(t, { assigneeId: m.id, roleId: null, castId: null }) })),
       ...(roles.length ? [{ head: 'Or a role' }, ...roles.map((r) => ({ label: `${r.name} · ${people(S.workspace.members.filter((m) => m.roleIds?.includes(r.id)).length)}`, on: t.roleId === r.id, run: () => patchTask(t, { roleId: r.id, assigneeId: null, castId: null }) }))] : []),
     ]);
   }
@@ -5194,7 +5197,7 @@
       { label: 'Nobody: done means done', on: !t.signoff, run: () => patchTask(t, { signoff: null }) },
       ...(castOf(c).length ? [{ head: 'A role in this campaign' }, ...castOf(c).map((r) => ({ label: `${r.name} · ${r.memberIds.length ? r.memberIds.map(memberName).join(', ') : 'nobody yet'}`, on: t.signoff?.castId === r.id, run: () => patchTask(t, { signoff: { castId: r.id } }) }))] : []),
       { head: 'A person' },
-      ...S.workspace.members.map((m) => ({ label: m.id === S.me?.memberId ? `${m.name} (you)` : m.name, on: t.signoff?.memberId === m.id, run: () => patchTask(t, { signoff: { memberId: m.id } }) })),
+      ...pickable(t.signoff?.memberId).map((m) => ({ label: m.id === S.me?.memberId ? `${m.name} (you)` : m.name, on: t.signoff?.memberId === m.id, run: () => patchTask(t, { signoff: { memberId: m.id } }) })),
     ]);
   }
   // Add or change one of a campaign's roles, and who plays it.
@@ -6387,7 +6390,7 @@
     if (!AUTO_CAT.events) autoCatalog().then(() => box.isConnected && draw()).catch(() => {});
     const stages = [...new Set((S.contacts || []).map((c) => c.stage).filter(Boolean))];
     const outcomes = [...new Set(S.campaigns.flatMap((c) => c.outcomes || []))];
-    const people = S.workspace.members;
+    const people = pickable();
     const B = { sel: 'trigger', shown: 'trigger', tab: 'set', panel: null, lit: null, would: null, test: null, run: '', focus: null, reg: null, drag: null };
     // Typing doesn't redraw, so the red marks and the count follow it here.
     const marks = () => {
@@ -7537,7 +7540,7 @@
     } else {
       const roles = pick.filter((t) => !t.assigneeId && (t.roleId || t.castId));
       cols = [{ k: '', label: 'Nobody', set: { assigneeId: null }, list: pick.filter((t) => !t.assigneeId && !t.roleId && !t.castId) },
-        ...S.workspace.members.filter((m) => !m.gone).map((m) => ({ k: m.id, label: m.name, av: m.id, set: { assigneeId: m.id }, list: pick.filter((t) => t.assigneeId === m.id) })),
+        ...pickable(pick.map((t) => t.assigneeId)).filter((m) => !m.gone).map((m) => ({ k: m.id, label: m.name, av: m.id, set: { assigneeId: m.id }, list: pick.filter((t) => t.assigneeId === m.id) })),
         ...(roles.length ? [{ k: 'role', label: 'By role', set: null, list: roles, why: 'Tasks for a role go to whoever has it' }] : [])];
     }
     const board = h('div', { class: 'ccb' }, cols.map((col) => h('div', { class: 'ccb-col' + (col.set ? '' : ' nodrop'), 'data-col': col.k, title: col.why || '' },
@@ -8271,7 +8274,7 @@
     }
   }
   function assigneeSelect(id) {
-    const sel = h('select', {}, h('option', { value: '' }, 'Nobody'), S.workspace.members.map((m) => h('option', { value: m.id }, m.id === S.me?.memberId ? `${m.name} (you)` : m.name)));
+    const sel = h('select', {}, h('option', { value: '' }, 'Nobody'), pickable().map((m) => h('option', { value: m.id }, m.id === S.me?.memberId ? `${m.name} (you)` : m.name)));
     sel.value = id || '';
     return sel;
   }
@@ -10927,7 +10930,7 @@
     openMenu(anchor, [
       { head: 'Responsible' },
       { label: 'Nobody', on: !c.assigneeId, run: () => api('PATCH', '/campaigns/' + c.id, { assigneeId: null }).catch((e) => toast(e.message)) },
-      ...S.workspace.members.map((m) => ({ label: m.id === S.me?.memberId ? `${m.name} (you)` : m.name, on: c.assigneeId === m.id, run: () => api('PATCH', '/campaigns/' + c.id, { assigneeId: m.id }).catch((e) => toast(e.message)) })),
+      ...pickable(c.assigneeId).map((m) => ({ label: m.id === S.me?.memberId ? `${m.name} (you)` : m.name, on: c.assigneeId === m.id, run: () => api('PATCH', '/campaigns/' + c.id, { assigneeId: m.id }).catch((e) => toast(e.message)) })),
     ]);
   }
   function campaignMenu(anchor, c) {
@@ -11150,7 +11153,7 @@
     const drawCast = () => castBox.replaceChildren(...D.cast.map((r, i) => {
       const n = h('input', { value: r.name, maxlength: 40, placeholder: 'Designer, Installer, Approver…', 'aria-label': 'Role' });
       n.addEventListener('input', () => { r.name = n.value; drawSum(); });
-      const people = h('div', { class: 'cb-people' }, S.workspace.members.map((m) => {
+      const people = h('div', { class: 'cb-people' }, pickable(r.memberIds).map((m) => {
         const on = r.memberIds.includes(m.id);
         return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: () => { r.memberIds = on ? r.memberIds.filter((x) => x !== m.id) : [...r.memberIds, m.id]; drawCast(); drawSum(); } }, m.id === S.me?.memberId ? `${m.name} (you)` : m.name);
       }));
@@ -11514,7 +11517,7 @@
       cb.checked = i < 5;
       return h('label', { class: 'pick' }, cb, d);
     });
-    const who = h('select', {}, h('option', { value: '' }, 'Nobody'), h('option', { value: '*' }, 'Take turns'), S.workspace.members.map((m) => h('option', { value: m.id }, m.name)));
+    const who = h('select', {}, h('option', { value: '' }, 'Nobody'), h('option', { value: '*' }, 'Take turns'), pickable().map((m) => h('option', { value: m.id }, m.name)));
     const report = h('input', { type: 'checkbox' });
     report.checked = true;
     const preview = h('div', { class: 'report-stats plan-preview' });
@@ -15200,7 +15203,7 @@
     return h('div', { class: 'inv-move k-' + m.kind }, h('span', {}, h('b', {}, m.by), ' ' + (INV_UVERB[m.kind] || m.kind) + (m.kind === 'here' ? ' ' + m.note : to) + (m.toMember ? ' for ' + invWho(m.toMember) : '') + (m.jobId && m.kind === 'checkout' ? ' · for a job' : '') + (m.note && m.kind !== 'here' && m.kind !== 'reveal' ? ` · “${m.note}”` : '')), h('small', {}, ago(m.at)));
   }
   async function invCheckout(u, presetJob = null) {
-    const who = h('select', { class: 'inv-co-who' }, S.workspace.members.map((m) => h('option', { value: m.id, selected: m.id === S.me?.memberId }, m.name)));
+    const who = h('select', { class: 'inv-co-who' }, pickable().map((m) => h('option', { value: m.id, selected: m.id === S.me?.memberId }, m.name)));
     await prLoadAll().catch(() => {});
     const jobs = [...PR.records.entries()].flatMap(([pid, list]) => { const p = projById(pid); return p && p.template !== 'assets' ? list.map((r) => ({ id: r.id, name: prType(p, r.typeId) ? recName(prType(p, r.typeId), r) : 'Untitled', p: p.name, at: r.updatedAt || r.createdAt || 0 })) : []; }).sort((a, b) => b.at - a.at).slice(0, 300);
     const job = h('select', { class: 'inv-co-job' }, h('option', { value: '' }, 'No job'), jobs.map((j) => h('option', { value: j.id, selected: j.id === presetJob }, `${j.name} · ${j.p}`)));
@@ -15429,7 +15432,7 @@
     const cards = h('div', { class: 'inv-kinds' });
     const drawCards = () => cards.replaceChildren(...Object.entries(INV_KIND).map(([k, [ic, l]]) => h('button', { type: 'button', class: 'inv-kind' + (kind.value === k ? ' on' : ''), 'aria-pressed': String(kind.value === k), 'data-kind': k, onclick: () => { kind.value = k; drawCards(); draw(); } }, h('span', { class: 'inv-kind-ic' }, ic), h('b', {}, l), h('small', {}, KIND_SUB[k] || ''))));
     drawCards();
-    const who = h('select', { class: 'inv-p-who' }, h('option', { value: '' }, 'Nobody in particular'), S.workspace.members.map((m) => h('option', { value: m.id, selected: p?.memberId === m.id }, m.name)));
+    const who = h('select', { class: 'inv-p-who' }, h('option', { value: '' }, 'Nobody in particular'), pickable(p?.memberId).map((m) => h('option', { value: m.id, selected: p?.memberId === m.id }, m.name)));
     const address = h('input', { value: p?.address || '', placeholder: 'Address (optional)', class: 'inv-p-address' });
     const del = p ? h('button', { class: 'btn small danger', 'data-label': '1' }, 'Delete') : null;
     del?.addEventListener('click', () => confirmClick(del, async () => { try { await api('DELETE', '/inventory/places/' + p.id); closeSheet(); await loadInventory(); } catch (e) { toast(e.message); } }));
@@ -16961,7 +16964,7 @@
         v != null ? { label: 'Clear', run: () => set(null) } : null,
       ].filter(Boolean));
     }
-    if (f.type === 'person') return openMenu(anchor, [...(S.workspace?.members || []).map((m) => ({ label: h('span', {}, avatar(m.id), ' ', m.name), on: v === m.id, run: () => set(m.id) })), v ? { label: 'Clear', run: () => set(null) } : null].filter(Boolean));
+    if (f.type === 'person') return openMenu(anchor, [...pickable(v).map((m) => ({ label: h('span', {}, avatar(m.id), ' ', m.name), on: v === m.id, run: () => set(m.id) })), v ? { label: 'Clear', run: () => set(null) } : null].filter(Boolean));
     if (f.type === 'link') {
       const to = prType(p, f.target);
       const cur = v || [];
@@ -17227,7 +17230,7 @@
     const owner = ['owner', 'admin'].includes(S.workspace?.members?.find((m) => m.id === S.me?.memberId)?.role) || p.memberId === S.me?.memberId;
     const settings = owner ? h('div', { class: 'su-set' },
       h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: data.on, onchange: async (e) => { SU.data = await api('PATCH', `/projects/${p.id}/standup`, { on: e.target.checked }).catch((er) => toast(er.message)) || SU.data; drawStandup(); } }), 'Remind everyone each weekday morning'),
-      h('label', {}, 'Blockers go to', h('select', { onchange: async (e) => { SU.data = await api('PATCH', `/projects/${p.id}/standup`, { leadId: e.target.value }).catch((er) => toast(er.message)) || SU.data; } }, (S.workspace?.members || []).map((m) => h('option', { value: m.id, selected: m.id === data.leadId }, m.name))))) : null;
+      h('label', {}, 'Blockers go to', h('select', { onchange: async (e) => { SU.data = await api('PATCH', `/projects/${p.id}/standup`, { leadId: e.target.value }).catch((er) => toast(er.message)) || SU.data; } }, pickable(data.leadId).map((m) => h('option', { value: m.id, selected: m.id === data.leadId }, m.name))))) : null;
     const step = (n) => standupSheet(p, addDaysKey(SU.day, n));
     sheet(`${p.name} · standup`, [
       h('div', { class: 'su-day' }, h('button', { class: 'icon-btn', 'aria-label': 'Day before', html: I.left, onclick: () => step(-1) }), h('b', {}, today ? 'Today' : dayName(SU.day)), h('button', { class: 'icon-btn', 'aria-label': 'Day after', html: I.right, disabled: today, onclick: () => step(1) })),
@@ -18168,7 +18171,7 @@
   function prTaskSheet(p, t, r) {
     const text = h('input', { placeholder: 'Send the warranty info' });
     const due = h('input', { type: 'date' });
-    const who = h('select', {}, (S.workspace?.members || []).map((m) => h('option', { value: m.id, selected: m.id === S.me?.memberId }, m.name)));
+    const who = h('select', {}, pickable().map((m) => h('option', { value: m.id, selected: m.id === S.me?.memberId }, m.name)));
     sheet(`Task for ${recName(t, r)}`, [h('label', {}, 'Task', text), h('div', { class: 'row2' }, h('label', {}, 'Due', due), h('label', {}, 'For', who))], async () => {
       if (!text.value.trim()) throw new Error('Write the task.');
       upsertTask(await api('POST', '/tasks', { text: text.value, due: due.value || null, assigneeId: who.value, recordId: r.id }));
@@ -19285,7 +19288,7 @@
     const start = h('input', { type: 'time', step: 900, value: hm(v?.start ?? pre.start ?? 540) });
     const end = h('input', { type: 'time', step: 900, value: hm(v?.end ?? pre.end ?? ((v?.start ?? pre.start ?? 540) + 60)) });
     const going = new Set(v?.memberIds || pre.memberIds || [S.me.memberId]);
-    const crew = h('div', { class: 'pj-crew' }, (S.workspace?.members || []).map((m) => {
+    const crew = h('div', { class: 'pj-crew' }, pickable([...going]).map((m) => {
       const cb = h('input', { type: 'checkbox', checked: going.has(m.id) });
       cb.addEventListener('change', () => (cb.checked ? going.add(m.id) : going.delete(m.id)));
       return h('label', { class: 'pick' }, cb, avatar(m.id), m.name);

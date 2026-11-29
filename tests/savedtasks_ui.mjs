@@ -110,6 +110,27 @@ try {
   const first = two.find((x) => !x.blockedBy?.length), second = two.find((x) => x.blockedBy?.length);
   ok(two.length === 2 && first?.due === day(20) && first.assigneeId === benId && second?.blockedBy[0] === first.id && second.dueAfter === 3, 'two tasks: the first on the 20th, the second waiting for it, both Ben’s');
 
+  // Someone paused (the team audit, 2026-11-28) isn't offered to give a task to, and is again once turned back on.
+  await api('POST', '/tasks', { text: 'Check the pause' });
+  const assignNames = async () => {
+    await A.tap(`[...document.querySelectorAll('#day .day-modes button')].find((b) => b.textContent === 'List')`);
+    await A.until(`[...document.querySelectorAll('#day .p-text')].some((r) => r.textContent.includes('Check the pause'))`);
+    await A.ev(`(() => { let r = [...document.querySelectorAll('#day .p-text')].find((x) => x.textContent.includes('Check the pause')); while (r && !r.querySelector('.t-btn[aria-label="More"]')) r = r.parentElement; r.querySelector('.t-btn[aria-label="More"]').click(); return true; })()`);
+    await A.until(`[...document.querySelectorAll('#menu button')].some((b) => b.textContent.startsWith('Assign to'))`);
+    await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent.startsWith('Assign to')).click(); true`);
+    await A.until(`[...document.querySelectorAll('#menu button')].some((b) => b.textContent === 'Nobody')`);
+    const names = await A.ev(`[...document.querySelectorAll('#menu button')].map((b) => b.textContent).join('|')`);
+    await A.ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
+    await sleep(200);
+    return names;
+  };
+  await api('PATCH', '/members/' + benId, { paused: true });
+  await sleep(800);
+  ok(!/Ben/.test(await assignNames()), 'a paused teammate isn’t offered in Assign to');
+  await api('PATCH', '/members/' + benId, { paused: false });
+  await sleep(800);
+  ok(/Ben/.test(await assignNames()), 'and is again once turned back on');
+
   // A calendar block: saved, then dropped on a day of the month.
   await A.tap(`document.querySelector('#day .sv-new-block')`);
   ok(await A.until(`!!document.querySelector('#sheet .sv-start')`), 'the calendar block sheet opens');
