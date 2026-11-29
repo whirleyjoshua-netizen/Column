@@ -344,7 +344,7 @@ export const TEMPLATES = {
   },
 };
 
-export function projectsModule({ depositMake = null, depositOf = null, trashRecord = null, mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
+export function projectsModule({ quoteFile = null, depositMake = null, depositOf = null, trashRecord = null, mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
   const bad = (msg) => badRequest(msg);
   db.projects ||= {};
   db.records ||= {};
@@ -1229,7 +1229,9 @@ export function projectsModule({ depositMake = null, depositOf = null, trashReco
           else if (v.deposit.type === 'amount' && Number.isFinite(dn) && dn > 0) out.deposit = { type: 'amount', value: Math.round(dn * (v.deposit.cents ? 1 : 100)) };
         }
         if (disc && Number.isFinite(dv) && dv > 0) out.discount = disc.type === 'percent' ? { type: 'percent', value: Math.min(100, dv) } : { type: 'amount', value: Math.round(dv * (disc.cents ? 1 : 100)) };
-        return rows.length || out.discount || out.taxRate || out.deposit ? out : undefined;
+        // Show the job's photos on the quote (the owner: when it's set to).
+        if (v.photos === true) out.photos = true;
+        return rows.length || out.discount || out.taxRate || out.deposit || out.photos ? out : undefined;
       }
       // A file in Kloomie: plans, specs, photos.
       case 'files': {
@@ -2215,6 +2217,12 @@ export function projectsModule({ depositMake = null, depositOf = null, trashReco
     for (const [k, v] of Object.entries(head)) res.setHeader(k, v);
     if (!q) return quoteHtml(res, 404, null, '<h1>Quote not available</h1><p class="muted">This link has expired or was turned off. Contact whoever sent it.</p>');
     const { rec, p, t, ws } = q;
+    // A photo on the quote: only one of the job's, only while the quote is set to show them, only through its link.
+    if (act === 'photo') {
+      const id = url.pathname.split('/')[4];
+      const it = id && quotePhotos(rec, t).find((x) => x.id === id);
+      return it && quoteFile && req.method === 'GET' ? quoteFile(req, res, it) : quoteHtml(res, 404, null, '<h1>Not found</h1>');
+    }
     const status = quoteStatus(t, rec);
     const valid = fieldOf(t, 'valid_until');
     const look = lookOf(rec);
@@ -2299,6 +2307,13 @@ export function projectsModule({ depositMake = null, depositOf = null, trashReco
     const num = t.fields.find((f) => f.type === 'autonumber');
     return [num && rec.values[num.id], rec.values[t.primary]].filter(Boolean).join(' · ') || t.singular || 'Quote';
   };
+  // The job's pictures for its quote (its file fields' images, up to 12), when its price lines say to show them.
+  function quotePhotos(rec, t) {
+    const items = t.fields.find((f) => f.type === 'items');
+    if (!items || !rec.values[items.id]?.photos) return [];
+    const ids = t.fields.filter((f) => f.type === 'files').flatMap((f) => rec.values[f.id] || []);
+    return [...new Set(ids)].map((id) => db.items[id]).filter((it) => it && it.wsId === rec.wsId && it.type === 'file' && /^image\//.test(it.mime || '')).slice(0, 12);
+  }
   function quoteBody({ rec, p, t, ws }, token, expired, nonce = null) {
     const v = (key) => { const f = fieldOf(t, key); return f ? rec.values[f.id] : undefined; };
     const items = t.fields.find((f) => f.type === 'items');
@@ -2363,7 +2378,7 @@ export function projectsModule({ depositMake = null, depositOf = null, trashReco
       <div class="sums">${prices ? `<div><span>Subtotal</span><span>${money(tot.subtotal)}</span></div>${tot.discount ? `<div><span>Discount${data.discount?.type === 'percent' ? ` (${data.discount.value}%)` : ''}</span><span>−${money(tot.discount)}</span></div>` : ''}${data.taxRate ? `<div><span>Tax (${data.taxRate}%)</span><span>${money(tot.tax)}</span></div>` : ''}` : ''}<div class="total"><span>Total</span><span>${money(tot.total)}</span></div></div>
       ${terms ? `<div class="terms"><small>Terms</small><p>${escHtml(terms).replace(/\n/g, '<br>')}</p></div>` : ''}
       ${sig ? `<div class="sig"><small>Prepared by</small><img src="/brand/${escHtml(sig.id)}" alt=""><div><b>${escHtml(sig.name)}</b>${sig.title ? `, ${escHtml(sig.title)}` : ''}</div></div>` : ''}
-      ${depositLine}${answer}${depositLink}${optScript}${look.footer ? `<p class="foot">${escHtml(look.footer)}</p>` : ''}${proofLine(ws)}`;
+      ${(() => { const ph = quotePhotos(rec, t); return ph.length ? `<div class="photos" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin:16px 0">${ph.map((it) => `<img src="/q/${token}/photo/${escHtml(it.id)}" alt="${escHtml(it.name || 'Photo')}" style="width:100%;border-radius:8px;object-fit:cover;aspect-ratio:4/3">`).join('')}</div>` : ''; })()}${depositLine}${answer}${depositLink}${optScript}${look.footer ? `<p class="foot">${escHtml(look.footer)}</p>` : ''}${proofLine(ws)}`;
   }
   // Our licenses & insurance, when the team shows them on its quotes (the workspace profile, step 3).
   const proofLine = (ws) => { const u = proofUrl(ws); return u ? `<p class="proof" style="text-align:center;margin-top:22px;font-size:14px"><a href="${escHtml(u)}" rel="noopener">🪪 Our licenses &amp; insurance</a></p>` : ''; };

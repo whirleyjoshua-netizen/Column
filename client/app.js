@@ -18839,6 +18839,7 @@
     const write = async () => {
         const body = { rows: v.rows.map((x) => ({ id: x.id, desc: x.desc, qty: x.qty, unit: x.unit, price_cents: x.price || 0, ...(x.cost != null ? { cost_cents: x.cost } : {}), ...(x.taxable === false ? { taxable: false } : {}), ...(x.optional ? { optional: true } : {}), ...(x.from ? { from: x.from } : {}) })),
           taxRate: v.taxRate || 0, discount: v.discount ? { type: v.discount.type, value: v.discount.value, cents: v.discount.type === 'amount' } : null,
+          ...(v.photos ? { photos: true } : {}),
           ...(v.deposit ? { deposit: v.deposit.none ? { none: true } : { type: v.deposit.type, value: v.deposit.value, cents: v.deposit.type === 'amount' } } : {}) };
         // Saved without redrawing, so typing isn't interrupted.
         const y = await prCall('PATCH', '/records/' + r.id, { values: { [f.id]: body } });
@@ -18948,6 +18949,7 @@
       const keep = [disc, discType, tax, depSel, depIn];
       box.replaceChildren(
         h('div', { class: 'pj-it-h' }, h('b', {}, f.name), h('span', { style: 'flex:1' }),
+          t.fields.some((x) => x.type === 'files') ? h('label', { class: 'pick small', title: 'The customer’s quote shows this job’s photos' }, h('input', { type: 'checkbox', class: 'pj-photos-on', checked: !!v.photos, onchange: (e) => { if (e.target.checked) v.photos = true; else delete v.photos; save(); } }), 'Photos on the quote') : null,
           h('label', { class: 'pick small' }, h('input', { type: 'checkbox', checked: showCost, onchange: (e) => { showCost = e.target.checked; draw(); } }), 'Our cost')),
         h('div', { class: 'pj-it-wrap' }, h('table', { class: 'pj-it' },
           h('thead', {}, h('tr', {}, h('th', {}, 'Description'), h('th', {}, 'Qty'), h('th', {}, 'Unit'), h('th', {}, 'Price'), showCost ? h('th', {}, 'Cost') : null, h('th', { class: 'pj-num' }, 'Amount'), h('th', {}))),
