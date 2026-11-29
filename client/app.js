@@ -3425,7 +3425,13 @@
   }
   // Calendar's views (the owner, 2026-11-28: Tasks' Month, Week and Day "broken off and made into its own tab in
   // workspace which is calendar"). The task list is To-do, a sub-tab of Home (D.sub 'tasks'); see homeSubs.
-  const DAY_MODES = [['month', 'Month'], ['week', 'Week'], ['day', 'Day']];
+  const DAY_MODES = [['month', 'Month'], ['week', 'Week'], ['day', 'Day'], ['crew', 'Crew']];
+  // Crew (step 2): everyone's visits, what was Jobs → Schedule, for whoever may use Jobs. A week of people × days at full
+  // size, the team's day on a phone; it shows visits only, so it has no layer switches.
+  const crewOk = () => toolOn('projects') && memberMay('projects');
+  const crewOn = () => D.view === 'crew' && D.sub === 'schedule' && crewOk();
+  const crewWide = () => crewOn() && document.body.classList.contains('wide');
+  const crewWeek = () => crewWide() && JB.sched !== 'day';
   const todoOn = () => S.tab === 'day' && D.sub === 'tasks';
   // Home's two sub-tabs: Today (the cards) and To-do (the list, drawn in #day).
   const homeSubs = (cur) => h('div', { class: 'seg home-subs', role: 'tablist', 'aria-label': 'Home' }, [['today', 'Today'], ['todo', 'To-do']].map(([k, l]) =>
@@ -3443,7 +3449,7 @@
     return CAL_LAYERS.map(([k, l]) => h('button', { type: 'button', class: 'cal-layer l-' + k + (calOn(k) ? ' on' : ''), 'data-layer': k, 'aria-pressed': String(calOn(k)),
       onclick: () => { const v = { ...CAL_DEF, ...(store.get('calLayers', null) || {}) }; v[k] = !calOn(k); store.set('calLayers', v); renderDay(); } }, h('i', { 'aria-hidden': 'true' }), l));
   }
-  const dayMode = () => (D.sub === 'tasks' ? 'list' : monthOn() ? 'month' : weekOn() ? 'week' : 'day');
+  const dayMode = () => (D.sub === 'tasks' ? 'list' : crewOn() ? 'crew' : monthOn() ? 'month' : weekOn() ? 'week' : 'day');
   function setDayMode(v) {
     if (v === 'list') return showTasks();
     if (v === 'team') return setSub('team');
@@ -4202,13 +4208,13 @@
     renderShelf();
     // Team has its own page now (2026-11-20), from the workspace menu: a Tasks left on Team opens it there, once.
     if (D.sub === 'team') { D.sub = 'schedule'; store.set('daySub', 'schedule'); if (canTeam()) setTimeout(() => openTeam(), 0); }
-    for (const b of D.seg.children) b.classList.toggle('on', b.dataset.view === dayMode());
+    for (const b of D.seg.children) { b.classList.toggle('on', b.dataset.view === dayMode()); if (b.dataset.view === 'crew') b.classList.toggle('hidden', !crewOk()); }
     // To-do (Home's sub-tab) has Home's Today | To-do where Calendar has its views, and no dates or layers.
     D.top.replaceChildren(D.sub === 'tasks' ? homeSubs('todo') : D.seg, D.svBtn);
     $('#day').classList.toggle('is-todo', D.sub === 'tasks');
     D.head.classList.toggle('hidden', D.sub === 'tasks');
-    D.layers.classList.toggle('hidden', D.sub === 'tasks');
-    if (D.sub !== 'tasks') D.layers.replaceChildren(...calLayersBar());
+    D.layers.classList.toggle('hidden', D.sub === 'tasks' || crewOn());
+    if (D.sub !== 'tasks' && !crewOn()) D.layers.replaceChildren(...calLayersBar());
     D.input.placeholder = D.sub === 'tasks' ? 'Add a to-do…' : 'Add to your day… “Call Sam at 3pm”';
     if (D.sub === 'tasks') return renderTasks();
     const k = D.date;
@@ -4218,9 +4224,10 @@
     D.pick.value = k;
     D.todayBtn.classList.toggle('hidden', isToday);
     const week = weekOn();
-    const unit = monthOn() ? 'month' : week ? 'week' : 'day';
+    const unit = monthOn() ? 'month' : week || crewWeek() ? 'week' : 'day';
     D.prevBtn.ariaLabel = 'Previous ' + unit;
     D.nextBtn.ariaLabel = 'Next ' + unit;
+    if (crewOn()) return renderCrew(k);
     if (monthOn()) return renderMonth(k);
     if (week) return renderWeek(k);
 
@@ -4325,11 +4332,47 @@
     } else D.scroll.scrollTop = keep;
   }
 
+  // ----- Crew: everyone's visits (the people × days week from Jobs, or the team's day on a phone) -----
+  function renderCrew(k) {
+    const host = h('div', { class: 'cal-crew' });
+    const redraw = () => { if (S.tab === 'day' && crewOn() && D.scroll) renderDay(); };
+    if (crewWeek()) D.title.replaceChildren(h('b', {}, 'Week of'), ' ', h('span', {}, dayName(jbSunday(k))));
+    if (!crewWide()) crewDay(k, host, redraw);
+    else if (crewWeek()) { JB.day = k; jbWeek(host, redraw); }
+    else teamVisits(k, host, redraw);
+    // At full size: the week (people × days) or the day hour by hour, as Jobs → Schedule had (this device remembers).
+    const seg = crewWide() ? h('div', { class: 'seg jb-sched-seg crew-seg', role: 'tablist' }, [['week', 'Week'], ['day', 'Day']].map(([v, l]) =>
+      h('button', { 'data-sched': v, class: (crewWeek() ? 'week' : 'day') === v ? 'on' : null, onclick: () => { JB.sched = v; store.set('jbSched', v); renderDay(); } }, l))) : null;
+    D.scroll.replaceChildren(...[seg, host].filter(Boolean));
+  }
+  // A phone: each person's visits that day, one person under another (an hour grid doesn't fit), then who's free and
+  // the jobs still to schedule. Tapping a visit or a job opens the job.
+  function crewDay(k, host, redraw) {
+    if (!TS.data || TS.date !== k || TS.data.date !== k) {
+      TS.date = k;
+      if (!TS.loading) TS.loading = api('GET', '/schedule?date=' + k).then((x) => { TS.data = x; }).catch((e) => toast(e.message)).finally(() => { TS.loading = null; redraw(); });
+      return host.replaceChildren(h('p', { class: 'day-hint' }, 'Loading the team’s day…'));
+    }
+    const { visits = [], waiting = [], members = [] } = TS.data;
+    const when = (v) => (v.start != null ? fmtTime(v.start) + (v.end != null ? ' – ' + fmtTime(v.end) : '') : 'Anytime');
+    const busy = members.filter((m) => visits.some((v) => v.memberIds.includes(m.id)));
+    const free = members.filter((m) => !busy.includes(m));
+    host.replaceChildren(...[
+      ...busy.map((m) => { const mine = visits.filter((v) => v.memberIds.includes(m.id)).sort((a, b) => (a.start ?? -1) - (b.start ?? -1));
+        return h('section', { class: 'anytime crew-person' }, h('div', { class: 'any-h crew-h' }, avatar(m.id), h('b', {}, m.name), h('small', {}, plural(mine.length, 'visit'))),
+          mine.map((v) => h('button', { type: 'button', class: 'crew-visit' + (v.done ? ' done' : ''), onclick: () => openJob(v.projectId, v.recordId, v.id) },
+            h('span', { class: 'crew-t' }, when(v)), h('span', { class: 'crew-l' }, h('b', {}, v.label), h('small', {}, v.kind))))); }),
+      busy.length ? null : h('p', { class: 'day-hint' }, 'No visits booked for anyone this day.'),
+      free.length ? h('p', { class: 'day-hint crew-free' }, 'Free: ' + free.map((m) => m.name).join(', ')) : null,
+      h('section', { class: 'anytime tasks ts-waiting' }, h('div', { class: 'any-h' }, `Jobs to schedule · ${waiting.length}`),
+        waiting.length ? waiting.map((w) => h('button', { type: 'button', class: 'crew-visit', onclick: () => openJob(w.projectId, w.recordId) }, h('span', { class: 'crew-t' }, w.icon || '🧰'), h('span', { class: 'crew-l' }, h('b', {}, w.label), w.stage ? h('small', {}, w.stage) : null)))
+          : h('p', { class: 'day-hint' }, 'Every open job has a visit booked.'))].filter(Boolean));
+  }
   // ----- the month: whole weeks, Sunday first, each day with what's on it -----
   const monthOn = () => D.view === 'month' && D.sub === 'schedule';
   // The arrows: a day, a week or a month (the same day of the month, or its last day).
   function dayStep(dir) {
-    if (weekOn()) return addDays(D.date, 7 * dir);
+    if (weekOn() || crewWeek()) return addDays(D.date, 7 * dir);
     if (!monthOn()) return addDays(D.date, dir);
     const d = keyDate(D.date);
     const to = new Date(d.getFullYear(), d.getMonth() + dir, 1);
@@ -19746,8 +19789,8 @@
     const admin = amAdmin();
     if (JB.edit && admin) return jbBuilder();
     const list = jbTabs();
-    const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
-    const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
+    const tab = JB.tab !== 'schedule' && list.some(([k]) => k === JB.tab) ? JB.tab : 'overview';
+    const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { if (k === 'schedule') return jbToCrew(); JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
     // Quotes and Invoices are Finance's lists, here too (PHASE2.md §5); Items is the business's price list.
     const body = tab === 'overview' ? jbOverview() : tab === 'clients' ? jbClientsTab() : tab === 'schedule' ? jbScheduleTab() : tab === 'flows' ? jbFlowsList() : tab === 'quotes' ? finQuotesTab() : tab === 'invoices' ? finInvoicesTab() : tab === 'items' ? jbItemsTab() : jbJobsList();
     return [tabs, ...body].filter(Boolean);
@@ -19840,15 +19883,17 @@
     if (JB.sched === 'week') jbWeek(host); else teamVisits(JB.day, host, () => { if (toolOpen === 'jobs' && JB.tab === 'schedule') renderTool(); });
     return [nav, host];
   }
+  // Jobs → Schedule is Calendar's Crew now (the owner, 2026-11-28: the schedule part of Jobs "should merge into the calendar tab").
+  function jbToCrew() { D.view = 'crew'; store.set('dayView', 'crew'); D.scrolledFor = null; openBarItem('day'); }
   const jbSunday = (k) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d.toISOString().slice(0, 10); };
-  function jbWeek(host) {
+  function jbWeek(host, redraw = jbRender) {
     const week = jbSunday(JB.day);
     if (!JB.wk || JB.wk.week !== week) {
-      if (!JB.wkBusy) { JB.wkBusy = true; api('GET', '/schedule?week=' + week).then((y) => { JB.wk = y; }).catch((e) => toast(e.message)).finally(() => { JB.wkBusy = false; jbRender(); }); }
+      if (!JB.wkBusy) { JB.wkBusy = true; api('GET', '/schedule?week=' + week).then((y) => { JB.wk = y; }).catch((e) => toast(e.message)).finally(() => { JB.wkBusy = false; redraw(); }); }
       return host.replaceChildren(h('p', { class: 'day-hint' }, 'Loading the week…'));
     }
     // Jobs waiting for a visit, to drag onto a person and day (the same list as the day view).
-    if (!TS.data || TS.date !== todayKey()) { TS.date = todayKey(); TS.data = null; api('GET', '/schedule?date=' + todayKey()).then((x) => { TS.data = x; jbRender(); }).catch(() => {}); }
+    if (!TS.data || TS.date !== todayKey()) { TS.date = todayKey(); TS.data = null; api('GET', '/schedule?date=' + todayKey()).then((x) => { TS.data = x; redraw(); }).catch(() => {}); }
     const book = (memberId, day, item) => {
       const p = projById(item.projectId);
       if (!p) return;

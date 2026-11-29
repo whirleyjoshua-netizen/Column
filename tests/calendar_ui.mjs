@@ -81,7 +81,7 @@ try {
   // Calendar.
   await A.ev(`(document.querySelector('#side [data-tab=work]') || document.querySelector('[data-tab=work]')).click(); true`);
   ok(await A.until(`!document.querySelector('#day').classList.contains('hidden') && document.querySelector('#workTabs [data-tab=day]')?.textContent.trim() === 'Calendar'`), 'Workspace opens on Calendar (its first tab)');
-  ok(await A.ev(`[...document.querySelectorAll('#day .day-modes button')].map((b) => b.textContent).join('|') === 'Month|Week|Day'`), 'Calendar’s views are Month, Week and Day (the list is in Home)');
+  ok(await A.ev(`[...document.querySelectorAll('#day .day-modes button:not(.hidden)')].map((b) => b.textContent).join('|') === 'Month|Week|Day'`), 'Calendar’s views are Month, Week and Day (the list is in Home)');
   ok(await A.ev(`!document.querySelector('#day .home-subs')`), 'Calendar has no Home sub-tabs');
   const layers = `[...document.querySelectorAll('#day .cal-layers [data-layer]')].map((b) => b.dataset.layer + (b.getAttribute('aria-pressed') === 'true' ? '+' : '-')).join(' ')`;
   ok(await A.until(`(${layers}) === 'plans+ visits+ linked+ todo+ work+ money-'`), 'Show: plans, visits, linked calendars, to-dos and steps on; money off: ' + await A.ev(layers));
@@ -131,6 +131,57 @@ try {
   await A.ev(`document.querySelector('#menuPage [data-go="go:todo"]').click(); true`);
   ok(await A.until(`!document.querySelector('#day').classList.contains('hidden') && !!document.querySelector('#day .home-subs [data-sub=todo].on')`), 'More → To-do opens the list');
   await tapGo(A, 'tab:day'); await sleep(800); await A.shot('cal-phone-cal');
+  ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
+
+  // ----- step 2: Crew, everyone's visits (what was Jobs → Schedule) -----
+  const t2 = Date.now();
+  const b = await api()('POST', '/auth', { mode: 'create', workspace: 'Crewline ' + t2, name: 'Ada Crew', email: `ada${t2}@t.test`, password: 'longenough1', device: 'Mac', deviceId: 'd3' });
+  const ada = api(b.token);
+  let st2 = await ada('GET', '/state');
+  await ada('PATCH', '/workspace', { tools: { ...st2.workspace.tools, projects: true } });
+  await api()('POST', '/auth', { mode: 'join', workspace: st2.workspace.name, code: st2.workspace.inviteCode, name: 'Sam Field', email: `sam${t2}@t.test`, password: 'longenough2', device: 'iPhone', deviceId: 'd4' });
+  st2 = await ada('GET', '/state');
+  const samId = st2.workspace.members.find((m) => m.name === 'Sam Field').id;
+  const pj = await ada('POST', '/projects', { template: 'trades', trades: ['cleaning'] });
+  const job = await ada('POST', `/projects/${pj.id}/records`, { typeId: pj.types[0].id, values: { job: 'CREW-JOB Burns Home' } });
+  await ada('POST', `/records/${job.id}/visits`, { kind: 'Clean', date: dayK, start: 600, end: 660, memberIds: [samId] });
+  A = await tab(APP);
+  await A.cmd('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await A.until(`location.origin === new URL(${JSON.stringify(APP)}).origin`, 20000);
+  await A.ev(`localStorage.clear(); localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(b.token)})); location.reload(); true`).catch(() => {});
+  await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('[data-tab=work]')`, 15000);
+  await A.ev(`(document.querySelector('#side [data-tab=work]') || document.querySelector('[data-tab=work]')).click(); true`);
+  ok(await A.until(`[...document.querySelectorAll('#day .day-modes button:not(.hidden)')].map((b) => b.textContent).join('|') === 'Month|Week|Day|Crew'`), 'with Jobs, Calendar has a Crew view');
+  await A.ev(`document.querySelector('#day .day-modes [data-view=crew]').click(); true`);
+  ok(await A.until(`!!document.querySelector('#day .crew-seg [data-sched=day]') && /CREW-JOB/.test(document.querySelector('#day .cal-crew .ts')?.textContent || '')`, 8000), 'Crew at full size: the day hour by hour, Sam’s visit in his lane');
+  await A.ev(`document.querySelector('#day .crew-seg [data-sched=week]').click(); true`);
+  ok(await A.until(`!!document.querySelector('#day .cal-crew .jw-row[data-person="${samId}"]') && /CREW-JOB/.test(document.querySelector('#day .cal-crew .jw-row[data-person="${samId}"]').textContent)`, 8000), 'Crew: a row for each person, Sam’s visit on today');
+  await A.shot('cal-desk-crew');
+  ok(await A.ev(`document.querySelector('#day .cal-layers').classList.contains('hidden')`), 'Crew has no layer switches (it’s everyone’s visits)');
+  ok(await A.ev(`/Jobs to schedule/.test(document.querySelector('#day .cal-crew').textContent)`), 'with the jobs still to schedule beside it');
+  await A.ev(`document.querySelector('#day [aria-label="Next week"]').click(); true`);
+  ok(await A.until(`!!document.querySelector('#day .cal-crew .jw-row[data-person="${samId}"]') && !/CREW-JOB/.test(document.querySelector('#day .cal-crew .jw-row[data-person="${samId}"]').textContent)`, 8000), 'the arrow moves a week');
+  await A.ev(`document.querySelector('#day [aria-label="Previous week"]').click(); true`);
+  await A.ev(`document.querySelector('#day .day-modes [data-view=day]').click(); true`);
+  // Jobs → Schedule opens it.
+  await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
+  await A.until(`!!document.querySelector('#tool [data-jb=schedule]')`, 8000);
+  await A.ev(`document.querySelector('#tool [data-jb=schedule]').click(); true`);
+  ok(await A.until(`!document.querySelector('#day').classList.contains('hidden') && document.querySelector('#tool').classList.contains('hidden') && document.querySelector('#day .day-modes [data-view=crew]')?.classList.contains('on')`, 8000), 'Jobs → Schedule opens Calendar on Crew');
+  ok(await A.ev(`document.querySelector('#workTabs [data-tab=day]').classList.contains('on')`), 'with Calendar lit');
+  ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
+  // A phone: the team's day.
+  A = await tab(APP);
+  await signIn(A, b.token, 'phone');
+  await A.ev(`localStorage.setItem('column.dayView', JSON.stringify('crew')); true`);
+  await tapGo(A, 'go:more');
+  await A.until(`!!document.querySelector('#menuPage [data-go="tab:day"]')`);
+  await A.ev(`document.querySelector('#menuPage [data-go="tab:day"]').click(); true`);
+  await A.until(`!!document.querySelector('#day .day-modes [data-view=crew]')`);
+  await A.ev(`document.querySelector('#day .day-modes [data-view=crew]').click(); true`);
+  ok(await A.until(`/CREW-JOB/.test(document.querySelector('#day .cal-crew')?.textContent || '') && /Sam Field/.test(document.querySelector('#day .cal-crew').textContent) && !document.querySelector('#day .cal-crew .jw')`, 8000), 'on a phone Crew is the team’s day, one person under another');
+  await sleep(500); await A.shot('cal-phone-crew');
+  ok(await A.ev(`document.querySelector('#day .cal-crew').scrollWidth <= document.querySelector('#day .cal-crew').clientWidth + 1`), 'nothing runs off the side');
   ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
 } catch (e) { console.log('FAIL threw', e.stack || e); fails++; }
 finally { srv.kill(); chrome.kill(); }
