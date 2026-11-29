@@ -62,7 +62,7 @@ try {
   const ricoId = st.workspace.members.find((m) => m.name === 'Rico Vega').id;
   const today0 = new Date(); const dayK = `${today0.getFullYear()}-${String(today0.getMonth() + 1).padStart(2, '0')}-${String(today0.getDate()).padStart(2, '0')}`;
   await rico('POST', `/records/${job.id}/visits`, { kind: 'Clean', date: dayK, start: 1430, end: 1439, memberIds: [ricoId] });
-  for (const text of ['Order blinds for Smith', 'Call Lopez back', 'Restock van']) await rico('POST', '/tasks', { text, due: new Date().toISOString().slice(0, 10) });
+  for (const text of ['Order blinds for Smith', 'Call Lopez back', 'Restock van']) await rico('POST', '/tasks', { text, due: dayK });
   // Step 4: Sam joins and says something in #general, so Rico has an unread chat.
   const samTok = (await api()('POST', '/auth', { mode: 'join', workspace: 'Sunline ' + t, code: st.workspace.inviteCode, name: 'Sam Reed', email: `sam${t}@t.test`, password: 'longenough3', device: 'Mac', deviceId: 'd3' })).token;
   // A team that doesn't run jobs.
