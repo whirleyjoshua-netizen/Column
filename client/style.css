@@ -5815,7 +5815,7 @@ body.wide #projects .pj-board .pj-col { min-height: calc(100vh - 330px); }
 .fb-col { flex: 0 0 250px; min-width: 0; border-radius: 14px; background: var(--soft, rgba(127,127,127,.08)); padding: 10px; display: grid; gap: 8px; align-content: start; }
 /* A board template's board, read only, in the New flow sheet (FLOW-TEMPLATES.md). */
 .fb-tpl { min-width: 0; max-width: 100%; margin: 4px 0 8px; }
-.fb-board.is-tpl .fb-col { flex-basis: 200px; }
+.fb-tpl .fb-board.is-tpl .fb-col { flex-basis: 200px; }
 .fb-board.is-tpl .fb-step { cursor: default; }
 .fb-colh { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
 .fb-steps { display: grid; gap: 6px; }
@@ -6042,6 +6042,103 @@ body.wide #projects .pj-board .pj-col { min-height: calc(100vh - 330px); }
 .svc-newitem { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 6%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent); }
 .svc-newitem-row { display: flex; gap: 8px; align-items: center; }
 .svc-newitem-row input[name="niname"] { flex: 2; } .svc-newitem-row input[name="niprice"] { flex: 1; min-width: 90px; } .svc-newitem-row input[name="niunit"] { flex: 1; min-width: 90px; }
+
+/* ---------- Jobs → Job Flows: the trade, the flows as a table, the column (the owner, 2026-11-29) ---------- */
+#tool .jf-trade { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 14px; padding: 14px 18px; margin-bottom: 16px; border-radius: 18px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, var(--card)) 0%, var(--card) 70%); box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 50%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, var(--line)), 0 10px 24px -16px rgba(15, 23, 42, .35); }
+#tool .jf-trade-ic { width: 44px; height: 44px; font-size: 21px; }
+#tool .jf-trade-t { display: flex; flex-direction: column; line-height: 1.2; }
+#tool .jf-trade-t small { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+#tool .jf-trade-t b { font-size: 19px; letter-spacing: -0.01em; }
+#tool .jf-trade-about { margin: 0; font-size: 13px; color: var(--muted); max-width: 640px; justify-self: end; }
+#tool .jf-th { display: block; padding: 10px 12px; }
+#tool .jf-table tr.off td { opacity: .6; }
+#tool .jf-side .jf-new { width: 100%; justify-content: center; padding: 10px 14px; font-size: 14px; }
+#tool .jf-sec { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+#tool .jf-tpls { display: flex; flex-direction: column; gap: 6px; }
+#tool .jf-tpl, #tool .jf-draft { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; cursor: pointer;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--card) 94%, #fff 6%), var(--card)); box-shadow: inset 0 0 0 1px var(--line), 0 4px 10px -8px rgba(15, 23, 42, .3); transition: transform .14s ease, box-shadow .14s ease; }
+#tool .jf-tpl:hover, #tool .jf-draft:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, var(--line)), 0 8px 16px -10px rgba(15, 23, 42, .35); }
+#tool .jf-tpl:focus-visible, #tool .jf-draft:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#tool .jf-tpl-i { font-size: 18px; }
+#tool .jf-tpl-t { display: flex; flex-direction: column; min-width: 0; }
+#tool .jf-tpl-t b { font-size: 13.5px; font-weight: 650; }
+#tool .jf-tpl-t small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tool .jf-all { align-self: flex-start; }
+#tool .jf-empty { display: flex; align-items: center; gap: 14px; padding: 22px; }
+#tool .jf-empty p { margin: 4px 0 0; }
+@media (max-width: 900px) { #tool .jf-trade { grid-template-columns: auto 1fr; } #tool .jf-trade-about { grid-column: 1 / -1; justify-self: start; } }
+/* The flow builder, simpler (the owner, 2026-11-29): a small title row, then Phases & steps; templates in a gallery. */
+#tool .jb-titlebar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px; margin-bottom: 10px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--card, #fff) 92%, #fff 8%), var(--card, #fff));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 60%, transparent), 0 1px 2px rgba(15, 23, 42, .05), 0 10px 22px -16px rgba(80, 50, 200, .35); }
+#tool .jb-titlebar .jb-back { width: 32px; height: 32px; border-radius: 10px; font-size: 16px; }
+#tool .jb-icon-btn { width: 38px; height: 38px; border-radius: 12px; border: 0; cursor: pointer; font-size: 20px; line-height: 1; display: grid; place-items: center;
+  background: radial-gradient(circle at 30% 25%, #fff 0 10%, color-mix(in srgb, var(--accent) 22%, #fff) 45%, color-mix(in srgb, var(--accent) 38%, #fff) 100%);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -3px 6px color-mix(in srgb, var(--accent) 22%, transparent), 0 6px 14px -6px color-mix(in srgb, var(--accent) 60%, transparent);
+  transition: transform .14s ease, box-shadow .14s ease; }
+#tool .jb-icon-btn:hover { transform: translateY(-1px) scale(1.04); }
+#tool .jb-icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#tool .jb-titlebar .jb-name { flex: 1 1 220px; min-width: 160px; max-width: 420px; border: 1px solid transparent; background: transparent; font-size: 17px; font-weight: 700; padding: 6px 8px; border-radius: 10px; }
+#tool .jb-titlebar .jb-name:hover { border-color: var(--line); }
+#tool .jb-titlebar .jb-name:focus { border-color: var(--accent); background: var(--bg); outline: none; }
+#tool .jb-board-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--card, #fff)); font: inherit; font-size: 12.5px; font-weight: 600; color: var(--text); cursor: pointer; }
+#tool .jb-board-chip:hover { background: color-mix(in srgb, var(--accent) 12%, var(--card, #fff)); }
+#tool .jb-board-chip.off { cursor: default; color: var(--muted); }
+#tool .jb-state { margin-left: auto; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--muted); background: color-mix(in srgb, var(--text) 6%, transparent); }
+#tool .jb-state.live { color: #138a55; background: color-mix(in srgb, #2fbf7a 16%, transparent); }
+#tool .tg-title { margin: 0 6px; font-size: 17px; }
+#tool .tg-start { max-width: 220px; }
+/* Phase titles you can rename right on the column */
+#tool .fb-colname { font: inherit; font-weight: 700; font-size: 14px; border: 1px solid transparent; background: transparent; border-radius: 8px; padding: 3px 6px; margin-left: -6px; min-width: 0; width: 100%; color: var(--text); }
+#tool .fb-colname:hover { border-color: color-mix(in srgb, var(--line) 90%, transparent); background: color-mix(in srgb, var(--card, #fff) 70%, transparent); }
+#tool .fb-colname:focus { border-color: var(--accent); background: var(--bg); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+#tool .fb-col { box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent), 0 8px 20px -16px rgba(80, 50, 200, .45); }
+#tool .jb-save { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+#tool .jb-who-start { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+#tool .jb-who-start select { width: auto; }
+#tool .jb-foot { display: block; margin-top: 6px; }
+/* The template gallery */
+#tool .tg-q { flex: 0 1 300px; }
+#tool .tg-have { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; margin-bottom: 18px; cursor: pointer; font: inherit; color: var(--text); --orb: #7c8aa0; }
+#tool .tg-have > span:nth-child(2) { display: grid; gap: 2px; flex: 1; }
+#tool .tg-fam { margin-bottom: 18px; }
+#tool .tg-fam-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+#tool .tg-fam-h h4 { margin: 0; font-size: 14px; letter-spacing: .01em; }
+#tool .tg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+#tool .tg-card { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 6px 10px; align-items: center; text-align: left; padding: 12px; cursor: pointer; font: inherit; color: var(--text); --orb: var(--accent); }
+#tool .tg-card:nth-child(6n+2) { --orb: #4ea1ff; } #tool .tg-card:nth-child(6n+3) { --orb: #2fbf7a; } #tool .tg-card:nth-child(6n+4) { --orb: #f5a524; } #tool .tg-card:nth-child(6n+5) { --orb: #ff5d7d; } #tool .tg-card:nth-child(6n) { --orb: #22b8b0; }
+#tool .tg-orb { width: 36px; height: 36px; font-size: 17px; }
+#tool .tg-name { font-size: 14px; }
+#tool .tg-phases { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+#tool .tg-phases i { font-style: normal; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; color: color-mix(in srgb, var(--orb) 75%, var(--text)); background: color-mix(in srgb, var(--orb) 12%, transparent); }
+#tool .tg-phases i.more { color: var(--muted); background: color-mix(in srgb, var(--text) 6%, transparent); }
+#tool .tg-card:focus-visible, #tool .tg-have:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The icon library */
+.icon-lib { display: grid; gap: 12px; max-height: 52vh; overflow: auto; margin: 10px 0; padding-right: 4px; }
+.icon-cat-h { display: block; font-weight: 700; color: var(--muted); margin-bottom: 6px; letter-spacing: .02em; }
+.icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+.icon-tile { height: 44px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); font-size: 22px; line-height: 1; cursor: pointer;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--card, #fff) 90%, #fff 10%), var(--card, #fff)); box-shadow: inset 0 1px 0 #fff, 0 4px 10px -8px rgba(80, 50, 200, .5); transition: transform .12s ease, box-shadow .12s ease; }
+.icon-tile:hover { transform: translateY(-2px) scale(1.06); box-shadow: inset 0 1px 0 #fff, 0 10px 18px -10px rgba(80, 50, 200, .6); }
+.icon-tile.on { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+.icon-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.icon-own-row { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.icon-own { width: 70px; text-align: center; font-size: 20px; }
+/* Money → Brand & look: How jobs are billed */
+.jbb-sec { display: grid; gap: 8px; }
+.jbb-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.jbb-l { min-width: 84px; font-weight: 600; font-size: 13px; }
+.jbb-due { width: 76px; }
+/* Inline titles look like text until touched (the app's input box is for forms). */
+#tool .fb-col .fb-colh { display: flex; align-items: center; gap: 6px; }
+#tool .fb-col .fb-colh small { white-space: nowrap; flex: none; }
+#tool .fb-col .fb-colh input.fb-colname, #tool .jb-titlebar input.jb-name { height: auto; min-height: 0; box-shadow: none; border-color: transparent; background: transparent; width: auto; }
+#tool .fb-col .fb-colh input.fb-colname { flex: 1 1 auto; width: 100%; min-width: 0; }
+#tool .fb-col .fb-colh input.fb-colname:hover, #tool .jb-titlebar input.jb-name:hover { border-color: color-mix(in srgb, var(--line) 90%, transparent); }
+#tool .fb-col .fb-colh input.fb-colname:focus, #tool .jb-titlebar input.jb-name:focus { border-color: var(--accent); background: var(--bg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+#tool .jb-titlebar input.jb-name { flex: 1 1 220px; }
+#tool .jb-titlebar .tg-title { text-transform: none; letter-spacing: 0; }
 /* No title across the top of a page at full size (the owner, 2026-11-29): the name stays for screen readers, ✕ floats
    in the corner. */
 body.wide #tool > h2 { justify-content: flex-end; min-height: 28px; margin: -6px 0 4px; } /* just the ✕, on its own slim row (floating, it covered buttons) */
@@ -6104,6 +6201,18 @@ body:not(.wide) .ld-src-row > :nth-child(n+4) { display: none; }
 
 .ld-gen-lede { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 body:not(.wide) #tool > h2 { justify-content: flex-end; margin-bottom: 6px; }
+/* Leads' column, attached (the owner, 2026-11-29: "thinner and … attached to page not floating", the content over more
+   of the page): edge to edge down the left of the page, the people beside it using the rest. */
+body.wide #tool:has(.ld-layout) { padding: 0; }
+body.wide #tool:has(.ld-layout) > h2 { position: absolute; top: 10px; right: 14px; z-index: 6; margin: 0; min-height: 0; }
+.ct-layout.ld-layout { grid-template-columns: 148px minmax(0, 1fr); gap: 0; align-items: stretch; min-height: 100%; }
+body.wide #tool .ld-layout > .ct-main { padding: 18px 26px 40px 22px; min-width: 0; }
+.ld-layout > .ld-rail { position: sticky; top: 0; align-self: start; min-height: calc(100vh - var(--work-y, 140px)); padding: 14px 8px; border-radius: 0; border: 0; border-right: 1px solid rgba(124, 92, 240, .16); box-shadow: inset -10px 0 18px -16px rgba(80, 50, 200, .35);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 160px), linear-gradient(180deg, rgba(124, 92, 240, .1), rgba(124, 92, 240, .05)); }
+.ld-layout > .ld-rail .ld-item { padding: 6px 8px; gap: 8px; font-size: 13px; }
+.ld-layout > .ld-rail .ld-ic { width: 18px; font-size: 14px; }
+.ld-layout > .ld-rail .ld-sec { margin-left: 8px; }
+.ld-gen { max-width: none; }
 
 /* ---------- Calendar → Crew → Day: the dispatch board (column-e1, 2026-11-29) ----------
    A lane a person on a timeline, the jobs to schedule beside it, the map below. Tiles are solid, rounded and glossy
