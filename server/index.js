@@ -2074,7 +2074,7 @@ async function runNotionImport(ws, auth, j, zipItem, opts) {
     // Where it all goes: a new folder, the person's own unless they chose the team's.
     const stamp = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     const d = { id: rid(8), name: cleanText(opts.name, 60) || `From Notion · ${stamp}`, parentId: null, private: !!opts.private, ownerId: auth.memberId, createdAt: Date.now(), importing: j.id };
-    if (ws.dirs.length >= 2000) throw badRequest('That’s a lot of folders. Delete some first.');
+    if (ownDirs(ws) >= DIR_MAX) throw badRequest('That’s a lot of folders. Delete some first.');
     ws.dirs.push(d);
     made.dir = d;
     j.dirId = d.id;
@@ -2803,13 +2803,41 @@ function dirRoot(ws, dirId) {
   for (let i = 0; d?.parentId && i < DIR_DEPTH + 2; i++) d = ws.dirs.find((x) => x.id === d.parentId) || d;
   return d || null;
 }
+// A job's folder (each job gets one in Folders & Docs, under Jobs; the owner, 2026-11-29): the job it's for, if any
+// folder from here up is one. Its folder, and what's in it, is for whoever sees the job; a job that's gone leaves it to
+// owners and admins.
+function jobOfDir(ws, dirId) {
+  let d = ws?.dirs.find((x) => x.id === dirId);
+  for (let i = 0; d && i < DIR_DEPTH + 2; i++) { if (d.recordId) return d.recordId; d = d.parentId && ws.dirs.find((x) => x.id === d.parentId); }
+  return null;
+}
 function seesDir(ws, dirId, memberId) {
   const r = dirRoot(ws, dirId);
-  return !!r && (!r.private || r.ownerId === memberId);
+  if (!r || (r.private && r.ownerId !== memberId)) return false;
+  const job = jobOfDir(ws, dirId);
+  if (!job) return true;
+  const rec = db.records[job];
+  return rec && rec.wsId === ws.id ? PJ.seesRec(rec, memberId) : isAdminId(ws.id, memberId);
+}
+const DIR_MAX = 2000; // a team's own folders; jobs' folders don't count
+const ownDirs = (ws) => ws.dirs.filter((d) => !d.recordId && !d.jobsRoot).length;
+// The job's folder, made the first time it's wanted (a job made, or its Files opened): "Jobs" at the top of Folders &
+// Docs (the team's, made once), and the job's own inside it, named for the job.
+function jobDirEnsure(ws, rec) {
+  let d = ws.dirs.find((x) => x.recordId === rec.id);
+  if (d) return d;
+  let root = ws.dirs.find((x) => x.jobsRoot);
+  if (!root) { root = { id: rid(8), name: 'Jobs', parentId: null, private: false, ownerId: null, createdAt: Date.now(), jobsRoot: true }; ws.dirs.push(root); }
+  const p = db.projects[rec.projectId];
+  d = { id: rid(8), name: (PJ.recName(p, rec) || 'Job').slice(0, 60), parentId: root.id, private: false, ownerId: null, createdAt: Date.now(), recordId: rec.id };
+  ws.dirs.push(d);
+  save();
+  broadcast(ws.id, { type: 'workspace' });
+  return d;
 }
 const validDir = (ws, dirId, memberId) => (dirId && seesDir(ws, dirId, memberId) ? dirId : null);
 // Who can see what's in a folder: the whole team, or one person (a private top folder). Null means not in a folder.
-const dirAudience = (ws, dirId) => { if (!dirId) return 'team'; const r = dirRoot(ws, dirId); return r?.private ? 'only:' + r.ownerId : 'team'; };
+const dirAudience = (ws, dirId) => { if (!dirId) return 'team'; const job = jobOfDir(ws, dirId); if (job) return 'job:' + job; const r = dirRoot(ws, dirId); return r?.private ? 'only:' + r.ownerId : 'team'; };
 // Moving something where different people can see it is for whoever it belongs to (or an owner or admin), and into
 // someone's private folder only if everything moved is theirs: nobody can hide the team's things, or delete them by
 // leaving, by moving them into a private folder of their own.
@@ -3233,7 +3261,8 @@ function seesOwn(kind, x, memberId) {
   if (kind === 'task') { const cid = campaignOf('task', x); return (!!cid && !isJobRun(db.campaigns[cid])) || myTask(x, memberId); }
   if (kind === 'item') {
     const top = topItem(x);
-    return !!campaignOf('item', x) || !!jobStackOfItem(x) || !!top.channelId || top.type === 'message' || top.memberId === memberId;
+    // A job's folder is the job's, like its stack: whoever sees the job sees what's in it (seesItemDir checks the job).
+    return !!campaignOf('item', x) || !!jobStackOfItem(x) || (!!top.dirId && !!jobOfDir(db.workspaces[x.wsId], top.dirId)) || !!top.channelId || top.type === 'message' || top.memberId === memberId;
   }
   if (kind === 'template') return x.ownerId === memberId;
   return true;
@@ -6750,6 +6779,7 @@ function jobChatEnsure(ws, rec) {
 function jobMade(rec) {
   const ws = db.workspaces[rec?.wsId];
   if (ws && jobChatsOn(ws) && JF.isJobRecord(rec)) jobChatEnsure(ws, rec);
+  if (ws && JF.isJobRecord(rec)) jobDirEnsure(ws, rec); // every job gets its folder (Folders & Docs → Jobs)
 }
 // The job's chat and what's in it (its feed's items and its stack's), for someone who sees the job.
 function jobChatGet(ws, auth, rec) {
@@ -12367,7 +12397,7 @@ async function api(req, res, url) {
       const parentId = body.parentId || null;
       if (!parentOk(parentId)) return send(res, 404, { error: 'That folder is gone' });
       if (parentId && dirDepth(ws, parentId) >= DIR_DEPTH) return send(res, 400, { error: `Folders go ${DIR_DEPTH} deep at most.` });
-      if (ws.dirs.length >= 2000) return send(res, 400, { error: 'That’s a lot of folders. Delete some first.' });
+      if (ownDirs(ws) >= DIR_MAX) return send(res, 400, { error: 'That’s a lot of folders. Delete some first.' });
       const d = { id: rid(8), name, parentId, private: !parentId && !!body.private, ownerId: auth.memberId, createdAt: Date.now() };
       ws.dirs.push(d);
       save();
@@ -13732,7 +13762,7 @@ const STOCK = inventoryModule({ db, save, broadcast, rid, cleanText, readJson, s
   labelQr: (tag) => 'data:image/svg+xml;base64,' + Buffer.from(qrSvg(`${PUBLIC_URL}/a/${tag}`, { scale: 8 })).toString('base64'),
   projectFor: (pid, wsId, memberId) => { const p = db.projects[pid]; return p && p.wsId === wsId && PJ.sees(p, memberId) ? { p, records: Object.values(db.records).filter((r) => r.projectId === p.id) } : null; } });
 const SV = servicesModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, activeFlow: (f) => (f?.activeVersionId ? db.jobFlowVersions[f.activeVersionId] : null) });
-const JF = jobFlowsModule({ services: { jobParts: (ws, ids) => SV.jobParts(ws, ids) }, mayItems: (ws, auth) => mayDo(ws.id, auth.memberId, 'quotes') || mayDo(ws.id, auth.memberId, 'invoices'), jobChat: { ensure: (ws, rec) => jobChatEnsure(ws, rec), get: (ws, auth, rec) => jobChatGet(ws, auth, rec), made: (rec) => jobMade(rec) }, memberMay: (ws, auth, k) => memberMay(ws, auth, k), sendGate: (...a) => sendGate(...a), custPreview: (...a) => custPreview(...a), custDigest: (...a) => custDigest(...a), notify: (...a) => notify(...a), notifyAdmins: (...a) => notifyAdmins(...a), db, save, broadcast, rid, cleanText, readJson, send, isAdmin, PJ, toolsOf, goalsInOrder, tasksInOrder, applyTask, publicTask: (t) => publicTask(t), canSeeTask: (auth, t) => canSee(auth, 'task', t), stepsSoon: (w) => stepsSoon(w), sweepNow: (w, by, byId) => jobSteps(w, by, byId), visitsOf: (id) => visitsOf(id), needsMet: (g) => needsMet(g), noteWork: (t, was) => noteWork(t, was), makeInvoice: (...a) => INV.makeFor(...a), sendInvoice: (...a) => INV.sendIt(...a), invoiceTotals: (inv) => INV.totals(inv), invoiceUrl: (inv) => INV.publicInvoice(inv).url, flowTell: (...a) => flowTell(...a), flowReach: (c) => flowReach(c), flowMsg, customerOf: (rec) => jobCustomer(rec), teamClock: (ws) => ({ today: dayIn(tzOf(ws)), tomorrow: dayIn(tzOf(ws), Date.now() + 864e5), min: localNow(tzOf(ws), Date.now()).min }), teamReviewUrl: (ws) => custMsgsOf(ws).reviewUrl || '', saveNow: () => writeNow(), sendable: (ws) => !offline(ws.id) && !billingOf(ws).readOnly, shareRecord: (...a) => PJ.shareRecord(...a), quoteUrlOf: (rec) => (rec.share?.token ? `${PUBLIC_URL}/q/${rec.share.token}` : null), itemsTotals: (v) => PJ.itemsTotals(v), priceChanged: (ws, auth, x) => priceChanged(ws, auth, x), publicUrl: PUBLIC_URL, stock: STOCK,
+const JF = jobFlowsModule({ services: { jobParts: (ws, ids) => SV.jobParts(ws, ids) }, mayItems: (ws, auth) => mayDo(ws.id, auth.memberId, 'quotes') || mayDo(ws.id, auth.memberId, 'invoices'), jobChat: { ensure: (ws, rec) => jobChatEnsure(ws, rec), get: (ws, auth, rec) => jobChatGet(ws, auth, rec), made: (rec) => jobMade(rec) }, jobDir: { ensure: (ws, rec) => jobDirEnsure(ws, rec), of: (ws, rec) => ws.dirs.find((x) => x.recordId === rec.id) || null }, memberMay: (ws, auth, k) => memberMay(ws, auth, k), sendGate: (...a) => sendGate(...a), custPreview: (...a) => custPreview(...a), custDigest: (...a) => custDigest(...a), notify: (...a) => notify(...a), notifyAdmins: (...a) => notifyAdmins(...a), db, save, broadcast, rid, cleanText, readJson, send, isAdmin, PJ, toolsOf, goalsInOrder, tasksInOrder, applyTask, publicTask: (t) => publicTask(t), canSeeTask: (auth, t) => canSee(auth, 'task', t), stepsSoon: (w) => stepsSoon(w), sweepNow: (w, by, byId) => jobSteps(w, by, byId), visitsOf: (id) => visitsOf(id), needsMet: (g) => needsMet(g), noteWork: (t, was) => noteWork(t, was), makeInvoice: (...a) => INV.makeFor(...a), sendInvoice: (...a) => INV.sendIt(...a), invoiceTotals: (inv) => INV.totals(inv), invoiceUrl: (inv) => INV.publicInvoice(inv).url, flowTell: (...a) => flowTell(...a), flowReach: (c) => flowReach(c), flowMsg, customerOf: (rec) => jobCustomer(rec), teamClock: (ws) => ({ today: dayIn(tzOf(ws)), tomorrow: dayIn(tzOf(ws), Date.now() + 864e5), min: localNow(tzOf(ws), Date.now()).min }), teamReviewUrl: (ws) => custMsgsOf(ws).reviewUrl || '', saveNow: () => writeNow(), sendable: (ws) => !offline(ws.id) && !billingOf(ws).readOnly, shareRecord: (...a) => PJ.shareRecord(...a), quoteUrlOf: (rec) => (rec.share?.token ? `${PUBLIC_URL}/q/${rec.share.token}` : null), itemsTotals: (v) => PJ.itemsTotals(v), priceChanged: (ws, auth, x) => priceChanged(ws, auth, x), publicUrl: PUBLIC_URL, stock: STOCK,
   geocode: (addr) => (routesOn() ? geocodeOnce(addr, 5000) : Promise.resolve(undefined)), mapsOn: () => routesOn(),
   presetsOf: (wsId) => presetsOf(wsId), templateFor: (ws, auth, id) => { const t = db.templates[id]; return t && t.wsId === ws.id && seesTemplate(t, auth.memberId) ? t : null; },
   campaignFromSnapshot: (...a) => campaignFromSnapshot(...a), stockMove: (...a) => STOCK.move(...a) });

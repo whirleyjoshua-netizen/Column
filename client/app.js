@@ -20738,22 +20738,146 @@
   function jbJobsPage() {
     return [h('div', { class: 'jb-split' }, h('div', { class: 'jb-split-main' }, ...jbJobsList()), h('aside', { class: 'jb-side', 'aria-label': 'Your pipeline' }, ...jbOverview()))];
   }
+  // Jobs as a list, like a spreadsheet (the owner, 2026-11-29: "more professional with a list and the categories like
+  // phases and service type … each one can adjust the view or what's on top"), or as the tiles. Each person picks the
+  // columns and their order, sorts by any of them, and can group by phase; this device remembers. Every row keeps its
+  // quick links: the job's chat, its folder (Folders & Docs → Jobs), and getting hold of the client.
+  const JB_COLS = {
+    client: { label: 'Client', val: (j) => j.client?.name || '' },
+    phase: { label: 'Phase', val: (j) => j.stage || '', sortVal: (j) => jbPhaseRank(j) },
+    service: { label: 'Service', val: (j) => jbServiceOf(j) },
+    flow: { label: 'Flow · next step', val: (j) => (j.run ? `${j.run.flowName} ${j.run.current?.name || ''}` : ''), sortVal: (j) => (j.run ? j.run.done / Math.max(1, j.run.total) : -1) },
+    date: { label: 'Date', val: (j) => (j.scheduled ? String(j.scheduled).slice(0, 10) : '') },
+    crew: { label: 'Assigned', val: (j) => (j.crew || []).join(', ') },
+    value: { label: 'Value', val: (j) => j.total ?? null, admin: true },
+    list: { label: 'Board', val: (j) => `${projById(j.projectId)?.name || ''} · ${j.list || ''}` },
+    updated: { label: 'Updated', val: (j) => j.updatedAt || 0 },
+  };
+  const JB_COLS_DEF = ['client', 'phase', 'service', 'flow', 'date', 'crew', 'value'];
+  const jbCols = () => (store.get('jbCols', null) || JB_COLS_DEF).filter((k) => JB_COLS[k] && (!JB_COLS[k].admin || amAdmin()));
+  // Services (column-fe's, when a job has them), else the kind of job, else the job's list (the trade).
+  const jbServiceOf = (j) => (j.services?.length ? j.services.map((x) => `${x.icon ? x.icon + ' ' : ''}${x.name}`).join(', ') : j.kind || j.list || '');
+  function jbPhaseRank(j) {
+    const t = projById(j.projectId)?.types?.find((x) => x.id === j.typeId);
+    const f = t && jbStageField(t);
+    const i = f ? f.choices.findIndex((c) => c.label === j.stage) : -1;
+    return i < 0 ? 999 : i;
+  }
   function jbJobsList() {
-    const can = jbStartable();
     const q = h('input', { type: 'search', class: 'jb-q', placeholder: 'Find a job or a client', value: JB.q, 'aria-label': 'Find a job' });
     const flowSel = h('select', { class: 'jb-flow-f', 'aria-label': 'Which flow' }, h('option', { value: '' }, 'Every flow'), ...JB.flows.map((f) => h('option', { value: f.id, selected: JB.flow === f.id }, `${f.icon || ''} ${f.name}`.trim())), h('option', { value: 'none', selected: JB.flow === 'none' }, 'Not on a flow'));
-    const box = h('div', { class: 'jb-rows jb-cards' });
+    const view = store.get('jbJobsView', pjWide() ? 'list' : 'tiles');
+    const box = h('div', { class: view === 'list' ? 'jb-list' : 'jb-rows jb-cards', 'data-view': view });
     const draw = () => {
       const s = JB.q.trim().toLowerCase();
       const pipe = JB.pipe && new Set(JB.ov?.lists?.[JB.pipe.key] || []);
-      const xs = JB.jobs.filter((j) => (!pipe || pipe.has(j.id)) && (!s || (j.name || '').toLowerCase().includes(s) || (j.client?.name || '').toLowerCase().includes(s)) && (!JB.flow || (JB.flow === 'none' ? !j.run : j.run?.flowId === JB.flow)));
-      box.replaceChildren(...(xs.length ? xs.slice(0, 300).map(jbRow) : [h('p', { class: 'day-hint' }, JB.jobs.length ? 'No job matches.' : can.length ? 'No jobs yet. Start one with + New job.' : amAdmin() ? 'No jobs yet. Build a flow in Job Flows, then start jobs from it.' : 'No jobs yet. Your owners and admins add the flows jobs start from.')]));
+      const xs = JB.jobs.filter((j) => (!pipe || pipe.has(j.id)) && (!s || (j.name || '').toLowerCase().includes(s) || (j.client?.name || '').toLowerCase().includes(s) || jbServiceOf(j).toLowerCase().includes(s)) && (!JB.flow || (JB.flow === 'none' ? !j.run : j.run?.flowId === JB.flow)));
+      if (!xs.length) return box.replaceChildren(h('p', { class: 'day-hint' }, JB.jobs.length ? 'No job matches.' : jbLists().length ? 'No jobs yet. Start one with + New job.' : amAdmin() ? 'No jobs yet. Build a flow in Job Flows, then start jobs from it.' : 'No jobs yet. Your owners and admins add the flows jobs start from.'));
+      box.replaceChildren(...(view === 'list' ? [jbTable(xs.slice(0, 500), draw)] : xs.slice(0, 300).map(jbRow)));
     };
     q.addEventListener('input', () => { JB.q = q.value; draw(); });
     flowSel.addEventListener('change', () => { JB.flow = flowSel.value; draw(); });
     draw();
     const chip = JB.pipe ? h('button', { type: 'button', class: 'chip jb-pipe-chip', 'data-act': 'clear-pipe', title: 'Show every job', onclick: () => { JB.pipe = null; renderTool(true); } }, `${JB.pipe.label} ✕`) : null;
-    return [h('div', { class: 'jb-bar' }, q, flowSel, chip, jbLists().length ? h('button', { class: 'btn primary-btn', 'data-act': 'new-job', onclick: () => jbNewJob() }, '+ New job') : null), box];
+    const seg = h('div', { class: 'seg jb-view', role: 'group', 'aria-label': 'Show jobs as' }, [['list', 'List'], ['tiles', 'Tiles']].map(([k, l]) => h('button', { type: 'button', 'data-view': k, class: view === k ? 'on' : null, 'aria-pressed': String(view === k), onclick: () => { store.set('jbJobsView', k); renderTool(true); } }, l)));
+    const colsBtn = view === 'list' ? h('button', { type: 'button', class: 'btn jb-cols-btn', 'data-act': 'jb-cols', 'aria-haspopup': 'dialog', onclick: (e) => jbColsMenu(e.currentTarget) }, '☰ Columns') : null;
+    return [h('div', { class: 'jb-bar' }, q, flowSel, chip, h('span', { class: 'jb-bar-gap' }), seg, colsBtn, jbLists().length ? h('button', { class: 'btn primary-btn', 'data-act': 'new-job', onclick: () => jbNewJob() }, '+ New job') : null), box];
+  }
+  // The list: a header to sort by (click again to flip), a row per job, grouped by phase when chosen.
+  function jbTable(xs, redraw) {
+    const cols = jbCols();
+    const sort = store.get('jbSort', { key: 'updated', dir: -1 });
+    const group = store.get('jbGroup', 'none');
+    const sv = (j, k) => (k === 'job' ? (j.name || '').toLowerCase() : (JB_COLS[k]?.sortVal || JB_COLS[k]?.val || (() => ''))(j));
+    const cmp = (a, b) => { const x = sv(a, sort.key), y = sv(b, sort.key); const e = (v) => v === '' || v == null; if (e(x) !== e(y)) return e(x) ? 1 : -1; return (x < y ? -1 : x > y ? 1 : 0) * sort.dir; };
+    const rows = [...xs].sort(cmp);
+    const head = (k, label) => h('th', { scope: 'col', 'data-col': k, class: sort.key === k ? 'on' : null, 'aria-sort': sort.key === k ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none' },
+      h('button', { type: 'button', class: 'jb-th', onclick: () => { store.set('jbSort', { key: k, dir: sort.key === k ? -sort.dir : k === 'updated' || k === 'value' ? -1 : 1 }); redraw(); } }, label, sort.key === k ? h('span', { class: 'jb-sort', 'aria-hidden': 'true' }, sort.dir > 0 ? '▲' : '▼') : null));
+    const body = [];
+    if (group === 'phase') {
+      const by = new Map();
+      for (const j of [...rows].sort((a, b) => jbPhaseRank(a) - jbPhaseRank(b))) { const k = j.stage || 'No phase'; if (!by.has(k)) by.set(k, []); by.get(k).push(j); }
+      for (const [k, js] of by) {
+        body.push(h('tr', { class: 'jb-grp', 'data-phase': k }, h('td', { colspan: cols.length + 2 }, h('span', { class: 'jb-dot-c', style: `--orb:${jbStageColor(js[0])}` }), h('b', {}, k), h('small', { class: 'muted' }, ` ${js.length}`))));
+        body.push(...js.sort(cmp).map((j) => jbTr(j, cols)));
+      }
+    } else body.push(...rows.map((j) => jbTr(j, cols)));
+    return h('div', { class: 'jb-table-wrap' }, h('table', { class: 'jb-table' },
+      h('thead', {}, h('tr', {}, head('job', 'Job'), ...cols.map((k) => head(k, JB_COLS[k].label)), h('th', { scope: 'col', class: 'jb-th-links', 'aria-label': 'Quick links' }))),
+      h('tbody', {}, body)));
+  }
+  function jbTr(j, cols) {
+    const r = j.run;
+    const t = projById(j.projectId)?.types?.find((x) => x.id === j.typeId);
+    const cell = {
+      client: () => j.client?.name || h('span', { class: 'muted' }, '—'),
+      phase: () => (j.stage ? h('span', { class: 'jb-phase', style: `--orb:${jbStageColor(j)}` }, j.stage) : h('span', { class: 'muted' }, '—')),
+      service: () => jbServiceOf(j) || h('span', { class: 'muted' }, '—'),
+      flow: () => (r ? h('span', { class: 'jb-flowc' },
+        h('span', { class: 'jb-flowl' }, h('span', { class: 'lead-bar', style: '--c:var(--accent)' }, h('i', { style: `width:${Math.round((r.done / Math.max(1, r.total)) * 100)}%` })), h('small', { class: 'muted' }, `${r.flowName} · ${r.done}/${r.total}`)),
+        r.current && jbMayNext({ ...r.current, state: 'current' }) ? h('button', { type: 'button', class: 'btn small jb-next', 'data-next': j.id, title: `${r.flowName}: open the job at this step`, onclick: () => jbGo(j.projectId, j.id) }, `${JB_KIND[r.current.kind]?.[0] || ''} ${r.current.name}`)
+          : r.current ? h('small', { class: 'muted jb-at', 'data-at': j.id }, `Next: ${r.current.name}`) : r.status === 'done' ? h('span', { class: 'jb-done' }, '✓ Done') : null)
+        : h('small', { class: 'muted' }, j.legacy ? 'On campaign steps' : 'Not on a flow')),
+      date: () => (j.scheduled ? dueLabel(String(j.scheduled).slice(0, 10)) : h('span', { class: 'muted' }, '—')),
+      crew: () => ((j.crew || []).length ? j.crew.join(', ') : h('span', { class: 'muted' }, '—')),
+      value: () => (j.total ? money2(j.total) : h('span', { class: 'muted' }, '—')),
+      list: () => JB_COLS.list.val(j),
+      updated: () => (j.updatedAt ? new Date(j.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''),
+    };
+    return h('tr', { class: 'jb-row jb-tr', 'data-job': j.id },
+      h('td', { class: 'jb-td-job' }, h('button', { type: 'button', class: 'jb-main', onclick: () => openJob(j.projectId, j.id) }, h('span', { class: 'jb-ic', 'aria-hidden': 'true' }, t?.icon || '🛠️'), h('b', {}, j.name || 'Job'))),
+      ...cols.map((k) => h('td', { 'data-col': k, class: k === 'value' ? 'num' : null }, cell[k]())),
+      h('td', { class: 'jb-links' }, jbLinks(j)));
+  }
+  // A job's quick links: its chat, its folder, getting hold of its client.
+  const jbLinks = (j) => h('span', { class: 'jb-linkset' }, jbChatBtn(j), jbFolderBtn(j), jbClientBtn(j));
+  function jbFolderBtn(j) {
+    if (!toolOn('docs') && !toolOn('folders')) return null;
+    if (!memberMay('docs')) return null;
+    return h('button', { type: 'button', class: 'btn small jb-folder', 'data-job': j.id, title: 'The job’s folder: its files and docs', 'aria-label': 'Open the job’s folder', onclick: (e) => { e.stopPropagation(); jbOpenFolder(j); } }, '📁');
+  }
+  async function jbOpenFolder(j) {
+    try {
+      const y = await api('POST', `/jobs/${j.id}/folder`);
+      j.dirId = y.dirId;
+      if (!dirById(y.dirId)) (S.workspace.dirs ||= []).push({ id: y.dirId, name: y.name, parentId: (S.workspace.dirs.find((d) => d.jobsRoot) || {}).id || null, recordId: j.id });
+      openFolder(y.dirId);
+    } catch (e) { toast(e.message); }
+  }
+  function jbClientBtn(j) {
+    const c = j.client;
+    if (!c) return h('button', { type: 'button', class: 'btn small jb-contact', disabled: true, title: 'No client on this job', 'aria-label': 'No client on this job' }, '📞');
+    return h('button', { type: 'button', class: 'btn small jb-contact', 'data-job': j.id, title: `Contact ${c.name}`, 'aria-label': `Contact ${c.name}`, 'aria-haspopup': 'menu', onclick: async (e) => {
+      e.stopPropagation();
+      const at = e.currentTarget;
+      // Members' list has the name only: the phone and email come for this one job (as its card shows them).
+      let x = c;
+      if (c.phone === undefined && c.email === undefined) { try { x = (await api('GET', `/jobs/${j.id}/client`)).client || c; } catch (er) { return toast(er.message); } }
+      const tel = (x.phone || '').replace(/[^\d+]/g, '');
+      openMenu(at, [
+        tel ? { label: `📞 Call ${x.phone}`, run: () => { location.href = 'tel:' + tel; } } : null,
+        tel ? { label: '💬 Text', run: () => { location.href = 'sms:' + tel; } } : null,
+        x.email ? { label: `✉️ Email ${x.email}`, run: () => { location.href = 'mailto:' + x.email; } } : null,
+        !tel && !x.email ? { label: `No phone or email for ${x.name}`, run: () => {} } : null,
+        x.id && memberMay('contacts') ? { label: '👤 Open their contact', run: () => openContactById(x.id) } : null,
+      ].filter(Boolean));
+    } }, '📞');
+  }
+  // Columns: which show and in what order (↑ moves one to the left), and grouping by phase.
+  function jbColsMenu(anchor) {
+    const keys = Object.keys(JB_COLS).filter((k) => !JB_COLS[k].admin || amAdmin());
+    const on = new Set(jbCols());
+    let order = [...jbCols(), ...keys.filter((k) => !on.has(k))];
+    const list = h('div', { class: 'jb-cols-list' });
+    const save = () => { store.set('jbCols', order.filter((k) => on.has(k))); renderTool(true); };
+    const draw = () => list.replaceChildren(...order.map((k, i) => h('div', { class: 'jb-col-row', 'data-col': k },
+      h('label', { class: 'pick' }, (() => { const b = h('input', { type: 'checkbox', checked: on.has(k) }); b.addEventListener('change', () => { b.checked ? on.add(k) : on.delete(k); order = [...order.filter((x) => on.has(x)), ...order.filter((x) => !on.has(x))]; draw(); save(); }); return b; })(), JB_COLS[k].label),
+      h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Move ${JB_COLS[k].label} earlier`, disabled: i === 0, onclick: () => { order.splice(i - 1, 0, order.splice(i, 1)[0]); draw(); save(); } }, '↑'))));
+    draw();
+    const group = store.get('jbGroup', 'none');
+    sheet('Columns', [h('p', { class: 'day-hint' }, 'Pick what the list shows and in what order. Click a column’s name in the list to sort by it.'), list,
+      h('label', { class: 'pick jb-group' }, (() => { const b = h('input', { type: 'checkbox', checked: group === 'phase', 'data-act': 'jb-group' }); b.addEventListener('change', () => { store.set('jbGroup', b.checked ? 'phase' : 'none'); renderTool(true); }); return b; })(), 'Group by phase'),
+      h('button', { type: 'button', class: 'btn small jb-cols-reset', onclick: () => { store.set('jbCols', null); store.set('jbSort', null); store.set('jbGroup', 'none'); closeSheet(); renderTool(true); } }, 'Back to the usual columns')], async () => {}, 'Done');
   }
   // A job as a card (the owner, 2026-11-29: "make them look cooler, more 3D and crisper text, and colour, keep the size of
   // the tile proportional"): its kind's orb, in its stage's colour, the name and client, the stage and day, the flow's
@@ -20780,7 +20904,7 @@
       r?.current && jbMayNext({ ...r.current, state: 'current' }) ? h('button', { type: 'button', class: 'btn small jb-next', 'data-next': j.id, title: 'Open the job at this step', onclick: () => jbGo(j.projectId, j.id) }, `${JB_KIND[r.current.kind]?.[0] || ''} ${r.current.name}`)
         : r?.current ? h('small', { class: 'muted jb-at', 'data-at': j.id }, `Next: ${r.current.name}`)
           : r?.status === 'done' ? h('span', { class: 'jb-done' }, '✓ Done') : null,
-      jbChatBtn(j));
+      jbLinks(j));
   }
   // ---------- a job's chat (docs/jobflows/JOBCHAT.md §4) ----------
   // 💬 on a job's row, page and card, with the chat's unread count (@ when someone mentioned you). It opens the job's

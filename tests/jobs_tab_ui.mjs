@@ -70,7 +70,8 @@ try {
   // The owner's Jobs tab.
   const A = await tab(APP);
   await A.until(`location.href.startsWith(${JSON.stringify(APP)}) && document.readyState === 'complete'`, 15000);
-  await A.ev(`localStorage.setItem('column.token', ${JSON.stringify(JSON.stringify(a.token))}); location.reload(); true`);
+  // The tiles (Jobs → Tiles; the list is jobs_list_ui's).
+  await A.ev(`localStorage.setItem('column.jbJobsView', '"tiles"'); localStorage.setItem('column.token', ${JSON.stringify(JSON.stringify(a.token))}); location.reload(); true`);
   await A.until(`!!document.querySelector('#workTabs [data-tab=jobs]')`, 15000);
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
   // One page (the owner, 2026-11-29): the jobs as cards, the pipeline in a column beside them.
