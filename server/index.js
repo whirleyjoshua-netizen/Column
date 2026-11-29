@@ -2819,14 +2819,17 @@ function channelName(ws, raw, selfId) {
 const TRIAL_DAYS = 14;
 const SEAT_PRICE = Number(process.env.SEAT_PRICE_CENTS) || 1500;
 const LIVE_SUB = ['active', 'trialing', 'past_due'];
+// Who's paid for: everyone on the team except people paused (a seasonal tech, someone on leave; the owner,
+// 2026-11-28), and always at least one.
+const paidSeats = (ws) => Math.max(1, ws.members.filter((x) => !x.paused).length);
 function billingOf(ws) {
   const b = ws.billing || { comp: true };
   if (!stripe.configured() || b.comp) return { state: 'free', readOnly: false };
-  if (b.sub && LIVE_SUB.includes(b.status)) return { state: b.status === 'past_due' ? 'past_due' : 'active', readOnly: false, seats: b.seats || ws.members.length, periodEnd: b.periodEnd || null, cancelAt: b.cancelAt || null };
+  if (b.sub && LIVE_SUB.includes(b.status)) return { state: b.status === 'past_due' ? 'past_due' : 'active', readOnly: false, seats: b.seats || paidSeats(ws), periodEnd: b.periodEnd || null, cancelAt: b.cancelAt || null };
   if ((b.trialEnds || 0) > Date.now()) return { state: 'trial', readOnly: false, trialEnds: b.trialEnds, daysLeft: Math.ceil((b.trialEnds - Date.now()) / 86_400_000) };
   return { state: b.sub ? 'ended' : 'trial_over', readOnly: true, trialEnds: b.trialEnds || null };
 }
-const publicBilling = (ws) => ({ ...billingOf(ws), price: SEAT_PRICE, members: ws.members.length, hasCustomer: !!ws.billing?.customer });
+const publicBilling = (ws) => ({ ...billingOf(ws), price: SEAT_PRICE, members: ws.members.length, paid: paidSeats(ws), hasCustomer: !!ws.billing?.customer });
 // What a read-only team may still do: sign in and out, its own account, export, leave or delete, and pay.
 const READ_ONLY_OK = new Set(['billing', 'exports', 'account', 'auth', 'logout', 'workspace', 'members', 'signature', 'ai']);
 function readOnlyBlock(ws, a, m, b, c) {
@@ -2840,7 +2843,7 @@ function seatsSoon(ws) {
   if (!ws?.billing?.sub || !ws.billing.item || !stripe.configured() || seatTimers.has(ws.id)) return;
   seatTimers.set(ws.id, setTimeout(async () => {
     seatTimers.delete(ws.id);
-    const n = Math.max(1, ws.members.length);
+    const n = paidSeats(ws);
     if (!db.workspaces[ws.id] || ws.billing.seats === n || !LIVE_SUB.includes(ws.billing.status)) return;
     try {
       await stripe.call('POST', `/subscription_items/${ws.billing.item}`, { quantity: n, proration_behavior: 'create_prorations' });
@@ -2942,7 +2945,7 @@ async function onboardTick() {
     const end = ws.billing?.trialEnds;
     if (!end || !stripe.configured() || ws.billing.comp || ws.billing.sub) continue;
     const left = end - now;
-    const info = { team: ws.name, url: PUBLIC_URL + '/?billing=open', seats: Math.max(1, ws.members.length), price: SEAT_PRICE, ends: end, tz: tzOf(ws) };
+    const info = { team: ws.name, url: PUBLIC_URL + '/?billing=open', seats: paidSeats(ws), price: SEAT_PRICE, ends: end, tz: tzOf(ws) };
     if (b.state === 'trial' && left <= 86_400_000 && !sent.t1) await go('t1', (to) => mailer.trialEmail(to, { ...info, days: 1 }));
     else if (b.state === 'trial' && left <= 3 * 86_400_000 && left > 86_400_000 && !sent.t3) await go('t3', (to) => mailer.trialEmail(to, { ...info, days: 3 }));
     else if (b.state === 'trial_over' && -left < 3 * 86_400_000 && !sent.t0) await go('t0', (to) => mailer.trialEmail(to, { ...info, days: 0 }));
@@ -9010,7 +9013,7 @@ async function api(req, res, url) {
       }
       const session = await stripe.call('POST', '/checkout/sessions', {
         mode: 'subscription', customer: ws.billing.customer, client_reference_id: ws.id,
-        line_items: [{ price: process.env.STRIPE_PRICE, quantity: Math.max(1, ws.members.length) }],
+        line_items: [{ price: process.env.STRIPE_PRICE, quantity: paidSeats(ws) }],
         subscription_data: { metadata: { wsId: ws.id } }, allow_promotion_codes: 'true',
         success_url: `${PUBLIC_URL}/?billing=done`, cancel_url: `${PUBLIC_URL}/?billing=cancel`,
       });
@@ -11786,6 +11789,7 @@ async function api(req, res, url) {
           if (typeof body.paused !== 'boolean') return send(res, 400, { error: 'paused is true or false.' });
           if (body.paused && target.role === 'owner' && !ws.members.some((x) => x.role === 'owner' && x.id !== target.id && !x.paused)) return send(res, 400, { error: 'A team needs an owner who isn’t paused.' });
           if (body.paused) { target.paused = { at: Date.now(), by: auth.member }; signOutMember(ws, target.id); } else delete target.paused;
+          seatsSoon(ws); // a paused person isn't paid for
           save();
           broadcast(ws.id, { type: 'workspace' });
           return send(res, 200, publicWorkspace(ws, auth.memberId));

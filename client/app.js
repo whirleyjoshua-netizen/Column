@@ -1358,14 +1358,15 @@
     const sec = h('section', { class: 'billing-sec' }, h('h3', {}, 'Billing'));
     if (b.state === 'free') return null;
     const n = S.workspace.members.length;
+    const paid = b.paid ?? n; // people paused aren't paid for
     const each = money0(b.price);
     const line = { trial: `Free trial · ${b.daysLeft} day${b.daysLeft === 1 ? '' : 's'} left`, trial_over: 'The free trial has ended', ended: 'The subscription has ended', active: `Subscribed · ${b.seats} ${b.seats === 1 ? 'person' : 'people'}`, past_due: 'Subscribed · the last payment didn’t go through' }[b.state] || '';
     const when = b.cancelAt ? `Ends ${new Date(b.cancelAt).toLocaleDateString()}` : b.periodEnd ? `Renews ${new Date(b.periodEnd).toLocaleDateString()}` : '';
-    sec.append(h('div', { class: 'srow' }, h('span', {}, line, h('small', {}, [`${each} per person a month · ${n} on the team now`, when].filter(Boolean).join(' · ')))));
+    sec.append(h('div', { class: 'srow' }, h('span', {}, line, h('small', {}, [`${each} per person a month · ${n} on the team now`, paid < n && `${n - paid} paused, not charged`, when].filter(Boolean).join(' · ')))));
     if (!amOwner()) sec.append(h('p', { class: 'day-hint' }, 'Team owners manage billing.'));
     else if (b.state === 'active' || b.state === 'past_due') sec.append(h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => billingGo('portal') }, 'Manage billing')),
-      h('p', { class: 'day-hint' }, 'Change the card, see invoices, or cancel, on Stripe. People who join or leave change the seats; you’re charged or credited for the difference.'));
-    else sec.append(h('div', { class: 'btns' }, h('button', { class: 'btn primary-btn', onclick: () => billingGo('checkout') }, `Subscribe · ${money0(b.price * Math.max(1, n))} a month`)),
+      h('p', { class: 'day-hint' }, 'Change the card, see invoices, or cancel, on Stripe. People who join, leave, are paused or come back change the seats; you’re charged or credited for the difference.'));
+    else sec.append(h('div', { class: 'btns' }, h('button', { class: 'btn primary-btn', onclick: () => billingGo('checkout') }, `Subscribe · ${money0(b.price * Math.max(1, paid))} a month`)),
       h('p', { class: 'day-hint' }, 'You pay on Stripe’s secure page; Kloomie never sees your card. Cancel any time.'));
     return sec;
   }
@@ -27896,7 +27897,7 @@
       const pauseSheet = (mb) => sheet(`Pause ${mb.name}?`, [
         h('p', {}, `${mb.name} is signed out and can’t sign in or use the team’s API keys they made until you turn them back on.`),
         h('p', {}, `They stay on the team as themselves: their roles, jobs, visits and history stay as they are. Give their upcoming visits to someone else if they won’t be there.`),
-        h('p', { class: 'day-hint' }, 'They still count as a seat on the team’s plan while paused.'),
+        h('p', { class: 'day-hint' }, 'You’re not charged for them while they’re paused; their seat comes back when you turn them back on.'),
       ], async () => {
         S.workspace = await api('PATCH', '/members/' + mb.id, { paused: true });
         renderSettings();

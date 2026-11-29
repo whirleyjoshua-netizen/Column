@@ -98,6 +98,18 @@ try {
   await join('Lee', 3);
   ok(await until(() => seen.some((x) => x.path === '/v1/subscription_items/si_1' && x.f.quantity === '3' && x.f.proration_behavior === 'create_prorations')), 'someone joining adds a seat, prorated');
   ok(await until(async () => (await J('GET', '/api/billing')).body.seats === 3), 'and the team shows 3 seats');
+  // Someone paused (a seasonal tech, someone on leave) isn't paid for while they're paused (the owner, 2026-11-28).
+  const leeId = (await J('GET', '/api/state')).body.workspace.members.find((m) => m.name === 'Lee').id;
+  const q = (n) => seen.filter((x) => x.path === '/v1/subscription_items/si_1' && x.f.quantity === n).length;
+  const twos = q('2');
+  ok((await J('PATCH', '/api/members/' + leeId, { paused: true })).status === 200, '(setup) Jo pauses Lee');
+  ok(await until(() => q('2') > twos), 'pausing someone takes their seat off the subscription, prorated');
+  r = (await until(async () => (await J('GET', '/api/billing')).body.seats === 2)) && (await J('GET', '/api/billing')).body;
+  ok(r && r.seats === 2 && r.paid === 2 && r.members === 3, 'and billing says 2 paid seats, 3 on the team');
+  const threes = q('3');
+  await J('PATCH', '/api/members/' + leeId, { paused: false });
+  ok(await until(() => q('3') > threes), 'turning them back on adds the seat again');
+  ok(await until(async () => (await J('GET', '/api/billing')).body.seats === 3), 'and shows 3 seats');
 
   // it ends
   // Stripe's own copy changes first (Kloomie reads it back, rather than trusting the event's copy).
