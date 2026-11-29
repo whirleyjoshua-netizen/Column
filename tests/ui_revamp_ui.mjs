@@ -85,6 +85,10 @@ try {
   ok(await A.until(`!!document.querySelector('#home .home-card.next') && /Burns Home/.test(document.querySelector('#home .home-card.next').textContent)`, 6000), 'Home starts with the next job: Burns Home');
   ok(await A.ev(`document.querySelector('#home .home-grid > .home-card')?.classList.contains('next')`), 'first of all');
   ok(await A.ev(`!!document.querySelector('#home .home-card.next [data-act="next-open"]') && !!document.querySelector('#home .home-card.next [data-act="next-chat"]')`), 'with Open job and Chat');
+  // The owner's numbers (the team audit, step 6): Today's business comes right after Next job.
+  ok(await A.until(`document.querySelectorAll('#home .home-grid > .home-card')[1]?.classList.contains('biz')`, 6000), 'then Today’s business (an owner): ' + await A.ev(`[...document.querySelectorAll('#home .home-grid > .home-card')].slice(0, 3).map((c) => c.className).join(' | ')`));
+  ok(await A.ev(`/1/.test(document.querySelector('#home .biz-tile[data-biz=visits] b').textContent) && /crew visit today/.test(document.querySelector('#home .biz-tile[data-biz=visits]').textContent) && !!document.querySelector('#home .biz-tile[data-biz=owed]') && !!document.querySelector('#home .biz-tile[data-biz=quotes]')`), 'with the crew’s visits today, what’s owed and quotes waiting');
+  ok(await A.ev(`[...document.querySelectorAll('#home .biz-tile, #home .biz-visit')].every((b) => b.getBoundingClientRect().height >= 44)`), 'its buttons are big enough to tap');
   ok(await A.ev(`(() => { const cs = [...document.querySelectorAll('#home .home-grid > .home-card')].map((c) => c.getBoundingClientRect()); return cs.length >= 3 && cs.every((r, i) => !i || (Math.abs(r.left - cs[0].left) < 2 && r.top >= cs[i - 1].bottom - 1)); })()`), 'the widgets run down the screen, one under another, not side by side');
   ok(!(await A.ev(vis('#home .home-dots'))) && await A.ev(`getComputedStyle(document.querySelector('#home .home-grid')).overflowX !== 'auto'`), 'no carousel, no dots');
   const sc = await A.ev(rect('#home .home-card.start'));

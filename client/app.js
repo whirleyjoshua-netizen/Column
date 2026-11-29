@@ -6942,7 +6942,7 @@
   // ---------- Home: what needs you, what's on today, how the work is going, and what came in ----------
   // Everything here is already in the app; Home gathers it in one place, and stays live. "Brief me" asks Sidekick
   // for a few sentences on it, from what this person can see.
-  const HM = { brief: null, busy: false, code: null, codeAt: 0 };
+  const HM = { brief: null, busy: false, code: null, codeAt: 0, biz: null, bizAt: 0, bizBusy: false };
   // Code activity from the team's GitHub connection, for Home and Sidekick's brief: since yesterday morning, fetched at
   // most every two minutes (a delivery says so right away), only for people the owners let see it.
   let codeBusy = false;
@@ -7266,7 +7266,7 @@
       renderHome();
     });
   }
-  const WIDGET_NAMES = { next: 'Next job', start: 'Get started', notes: 'For you', needs: 'Needs you', today: 'Today', steps: 'Your steps', camps: 'Your campaigns', came: 'What came in', code: 'Code', news: 'News', bills: 'Bills this week' };
+  const WIDGET_NAMES = { next: 'Next job', biz: 'Today’s business', start: 'Get started', notes: 'For you', needs: 'Needs you', today: 'Today', steps: 'Your steps', camps: 'Your campaigns', came: 'What came in', code: 'Code', news: 'News', bills: 'Bills this week' };
   function homeData() {
     const me = S.me?.memberId;
     const today = todayKey();
@@ -7325,6 +7325,31 @@
     HM.busy = false;
     renderHome();
   }
+  // Today's business (the team audit, step 6): an owner's or admin's Home has the crew's visits today, what's owed and
+  // quotes waiting (it said "Today: nothing on your schedule" while three crews were out). Fetched at most once a
+  // minute, outside the drawing; Home is drawn again when it comes.
+  function homeBiz() {
+    if (!HM.bizBusy && Date.now() - HM.bizAt > 60_000) {
+      HM.bizBusy = true;
+      api('GET', '/home/business').then((y) => { HM.biz = y; }).catch(() => {}).finally(() => { HM.bizAt = Date.now(); HM.bizBusy = false; homeSoon(); });
+    }
+    return HM.biz;
+  }
+  const jobsAt = (tab) => { JB.tab = tab; store.set('jbTab', tab); if (toolOpen !== 'jobs') { clearCovers(); openBarItem('jobs'); } else renderTool(true); };
+  function bizCard(card) {
+    if (!amAdmin() || !hasJobLists() || !itemOk('jobs')) return null;
+    const b = homeBiz();
+    if (!b) return null;
+    const tile = (k, n, label, sub, run) => h('button', { type: 'button', class: 'biz-tile', 'data-biz': k, onclick: run }, h('b', {}, n), h('span', {}, label), sub ? h('small', {}, sub) : null);
+    const v = b.visits;
+    return card('biz wide', 'Today’s business', null, ['Open Jobs', () => jobsAt('overview')],
+      h('div', { class: 'biz-tiles' },
+        tile('visits', String(v.count), v.count === 1 ? 'crew visit today' : 'crew visits today', v.left && v.left < v.count ? `${v.left} still to go` : '', () => jobsAt('schedule')),
+        tile('owed', money(b.owed.total), 'owed to you', b.owed.overdue ? `${money(b.owed.overdue)} overdue` : plural(b.owed.count, 'invoice'), () => jobsAt('invoices')),
+        tile('quotes', money(b.quotes.total), 'in quotes waiting', plural(b.quotes.count, 'quote'), () => jobsAt('quotes'))),
+      v.next.length ? h('div', { class: 'biz-next' }, v.next.map((x) => h('button', { type: 'button', class: 'biz-visit', onclick: () => openJob(x.projectId, x.recordId, x.id) },
+        h('span', { class: 'biz-when' }, x.start != null ? fmtTime(x.start) : 'Today'), h('span', {}, x.job), h('small', {}, x.who.join(', '))))) : null);
+  }
   // Next job (the redesign, step 3): your next visit today, first on Home, with the job and its chat a tap away.
   function nextJobCard(card, d) {
     const v = d.next.find((e) => e.visitId && e.recordId && e.projectId);
@@ -7368,6 +7393,7 @@
       HM.brief ? h('div', { class: 'home-brief' }, h('p', {}, HM.brief.text), h('small', {}, `Sidekick · ${ago(HM.brief.at)}`)) : null,
       h('div', { class: 'home-grid' },
         nextJobCard(card, d),
+        bizCard(card),
         startCard(card),
         notes.length ? card('notes wide', 'For you', notes.length, ['Clear all', () => clearNote(null)],
           h('div', {}, notes.slice(0, 8).map((n) => h('div', { class: 'note-row' },

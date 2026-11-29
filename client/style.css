@@ -5401,6 +5401,17 @@ body:not(.wide).not-home #confirmBar { display: none; }
 .nj-name { font-size: 17px; }
 .next-job .btns { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .home-card.next { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.biz-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.biz-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.biz-tile b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.biz-tile span { font-size: 13px; }
+.biz-tile small { color: var(--muted); font-size: 12px; }
+.biz-next { display: flex; flex-direction: column; margin-top: 8px; }
+.biz-visit { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 44px; padding: 0 4px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.biz-visit span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.biz-visit small { color: var(--muted); }
+.biz-when { color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 420px) { .biz-tiles { grid-template-columns: 1fr; } }
 .home-card.start-mini { padding: 0 !important; }
 .start-mini-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 16px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; min-height: 52px; }
 .start-mini-row .start-bar { flex: 1; height: 6px; margin: 0; }

@@ -11123,6 +11123,37 @@ async function api(req, res, url) {
     broadcast(ws.id, { type: 'workspace' });
     return send(res, 200, { setup: st, start: startList(ws, auth) });
   }
+  // The business today, for owners and admins (the team audit, step 6): the crew's visits today across the team, what's
+  // owed on sent invoices, and quotes waiting for the customer. Home's Today's business card.
+  if (a === 'home' && b === 'business' && m === 'GET') {
+    if (!isAdmin(auth)) return send(res, 403, { error: 'This is for team owners and admins.' });
+    const day = teamDay(ws.id);
+    const groups = new Map();
+    for (const e of Object.values(db.entries)) {
+      if (e.wsId !== ws.id || !e.visitId || e.date !== day || !db.records[e.recordId]) continue;
+      (groups.get(e.visitId) || groups.set(e.visitId, []).get(e.visitId)).push(e);
+    }
+    const name = (id) => ws.members.find((x) => x.id === id)?.name || '';
+    const visits = [...groups.values()].map((list) => { const v = publicVisit(list); return { id: v.id, recordId: v.recordId, projectId: db.records[v.recordId].projectId, kind: v.kind, start: v.start, end: v.end, done: v.done, job: jobLabel(db.records[v.recordId]), who: v.memberIds.map(name).filter(Boolean) }; })
+      .sort((x, y) => (x.start ?? -1) - (y.start ?? -1));
+    let owed = 0, owedN = 0, overdue = 0, overdueN = 0;
+    for (const inv of Object.values(db.invoices || {})) {
+      if (inv.wsId !== ws.id || !['sent', 'viewed', 'partial'].includes(inv.status)) continue;
+      const bal = INV.totals(inv).balance || 0;
+      if (!bal) continue;
+      owed += bal; owedN++;
+      if (inv.due && inv.due < day) { overdue += bal; overdueN++; }
+    }
+    let qN = 0, qTotal = 0;
+    for (const rec of Object.values(db.records)) {
+      if (rec.wsId !== ws.id || !rec.share || rec.answer) continue;
+      const q = PJ.quoteOf(rec);
+      if (q?.status !== 'pending') continue;
+      qN++;
+      qTotal += PJ.itemsTotals(q.lines).total || 0;
+    }
+    return send(res, 200, { day, visits: { count: visits.length, left: visits.filter((v) => !v.done).length, next: visits.filter((v) => !v.done).slice(0, 4) }, owed: { total: owed, count: owedN, overdue, overdueCount: overdueN }, quotes: { count: qN, total: qTotal } });
+  }
   if (a === 'home' && b === 'start') {
     if (m === 'GET') return send(res, 200, { start: startList(ws, auth) });
     if (m === 'DELETE') {
