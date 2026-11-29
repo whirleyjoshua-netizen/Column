@@ -102,7 +102,7 @@ body.platform-darwin:not(.wide) .bar { padding-left: 76px; }
    900px and wider: a sidebar (folds to icons). Narrower (a docked column, a phone): a drawer from the left. */
 body { --side-w: 0px; }
 body.wide { --side-w: 233px; }
-body.wide.side-folded { --side-w: 61px; }
+body.wide.side-folded { --side-w: 79px; }
 #side { display: flex; flex-direction: column; flex: none; width: 232px; height: 100%; background: var(--panel); border-right: 1px solid var(--line); z-index: 58; /* over full-screen views (45), under menus and pop-ups (60) */ padding-bottom: env(safe-area-inset-bottom); }
 #side .side-top { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: env(safe-area-inset-top) 8px 0 16px; flex: none; }
 #side .side-brand { flex: 1; font-weight: 700; font-size: 14.5px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; }
@@ -141,11 +141,22 @@ body:not(.wide) #topTabs.has-pins { display: flex; }
 #topTabs .tabs-edit .tab-ic { display: grid; place-items: center; }
 #topTabs .tabs-edit .tab-l { display: none; }
 body:not(.wide) #sideFold { display: none; }
-body.wide.side-folded #side { width: 60px; }
-body.wide.side-folded #side .tab-l, body.wide.side-folded #side .side-brand, body.wide.side-folded #side .tabs-sep, body.wide.side-folded #side .tab-pin-name { display: none; }
+body.wide.side-folded #side { width: 78px; }
+body.wide.side-folded #side .tab-l, body.wide.side-folded #side .tabs-sep, body.wide.side-folded #side .tab-pin-name { display: none; }
+/* The strip (2026-11-29): the mark at the top, each place an icon with its short name under it. */
+body.wide.side-folded #side .side-top { flex-direction: column; gap: 4px; padding: 10px 0 4px; min-height: 0; }
+body.wide.side-folded #side .side-brand { flex: none; font-size: 0; line-height: 0; }
+body.wide.side-folded #side .side-logo { width: 28px; height: 28px; margin: 0; }
+body.wide.side-folded #side .tabs { padding: 6px 5px; gap: 2px; }
+body.wide.side-folded #side .tabs button[data-tab], body.wide.side-folded #side .side-foot button { flex-direction: column; justify-content: center; gap: 3px; min-height: 52px; padding: 6px 2px; border-radius: 10px; }
+body.wide.side-folded #side .tabs button[data-tab] .tab-ic, body.wide.side-folded #side .side-foot .tab-ic { width: 22px; height: 22px; }
+body.wide.side-folded #side .tabs button[data-tab] .tab-ic svg, body.wide.side-folded #side .side-foot .tab-ic svg { width: 21px; height: 21px; }
+/* The short name is drawn by CSS (data-s), so it isn't in the button's text: screen readers and the page read the full name. */
+body.wide.side-folded #side .tabs button[data-tab]::before, body.wide.side-folded #side .side-foot button[data-s]::before { content: attr(data-s); order: 1; display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; line-height: 1.2; font-weight: 600; letter-spacing: -.015em; }
+body.wide.side-folded #side .tabs button.dot::after { top: 6px; right: 12px; }
 body.wide.side-folded #side .tabs button, body.wide.side-folded #side .side-foot button { justify-content: center; padding: 7px 0; }
 body.wide.side-folded #side .tabs button.dot::after { position: absolute; top: 6px; right: 9px; }
-body.wide.side-folded #side .side-top { justify-content: center; padding-left: 0; padding-right: 0; }
+body.wide.side-folded #side .side-top { justify-content: center; align-items: center; padding-left: 0; padding-right: 0; }
 /* Workspace: its tabs run across the top of the page at full size; in the drawer they sit under Workspace. */
 #side .tabs button.tab-sub { padding-left: 38px; font-size: 13px; }
 #side .tabs button.tab-sub .tab-ic { display: none; }
@@ -5739,3 +5750,16 @@ body:not(.wide) .contacts-bar { flex-wrap: wrap; } body:not(.wide) .contacts-bar
 .pf-want.req .pj-flabel::after { content: ' *'; color: var(--bad, #c92a2a); }
 .pf-want.need .pj-cell { outline: 1px dashed var(--bad, #c92a2a); border-radius: 6px; }
 .pf-more > summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 8px 0 4px; }
+
+/* Money at full size: its pages in a sidebar beside the page (the owner, 2026-11-29). */
+.mn-layout { display: flex; gap: 22px; align-items: flex-start; }
+.mn-side { flex: 0 0 196px; position: sticky; top: 0; display: flex; flex-direction: column; gap: 14px; padding: 6px; border-right: 1px solid var(--line); min-height: 60vh; }
+.mn-side .mn-main, .mn-side .mn-tools { display: flex; flex-direction: column; gap: 2px; }
+.mn-side .mn-h { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 4px 10px; }
+.mn-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 9px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.mn-item:hover { background: var(--card-hover); }
+.mn-item.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.mn-ic { width: 20px; text-align: center; }
+.mn-page { flex: 1; min-width: 0; }
+.mn-look { display: flex; flex-direction: column; gap: 18px; max-width: 820px; }
+.fin-reports { margin-top: 22px; }
