@@ -3437,17 +3437,63 @@
   const homeSubs = (cur) => h('div', { class: 'seg home-subs', role: 'tablist', 'aria-label': 'Home' }, [['today', 'Today'], ['todo', 'To-do']].map(([k, l]) =>
     h('button', { 'data-sub': k, role: 'tab', 'aria-selected': String(k === cur), class: k === cur ? 'on' : null, onclick: () => (k === cur ? null : k === 'todo' ? showTasks() : goHome()) }, l)));
   // What's on the calendar: switches this device remembers. Each entry, task and bill belongs to one layer.
-  const CAL_LAYERS = [['plans', 'My plans'], ['visits', 'Job visits'], ['linked', 'Google & Apple'], ['todo', 'To-dos'], ['work', 'Campaign & job steps'], ['money', 'Money']];
-  const CAL_DEF = { plans: true, visits: true, linked: true, todo: true, work: true, money: false };
-  const calOn = (k) => { const v = store.get('calLayers', null); return v && typeof v[k] === 'boolean' ? v[k] : CAL_DEF[k]; };
+  const CAL_LAYERS = [['plans', 'My plans'], ['visits', 'Job visits'], ['linked', 'Google & Apple'], ['todo', 'To-dos'], ['work', 'Campaign & job steps'], ['camps', 'Campaigns'], ['money', 'Money']];
+  const CAL_DEF = { plans: true, visits: true, linked: true, todo: true, work: true, camps: false, money: false };
+  const calOn = (k) => { const v = store.get('calLayers', null); return v && typeof v[k] === 'boolean' ? v[k] : k in CAL_DEF ? CAL_DEF[k] : true; };
+  // Your own layers (Time off, Truck service…), on your account: 'u:<id>' beside the built-in ones.
+  const myLayers = () => (Array.isArray(S.me?.calLayers) ? S.me.calLayers : []);
+  const rid8 = () => Math.random().toString(36).slice(2, 10);
   const taskLayer = (t) => (t.goalId || t.recordId ? 'work' : 'todo');
-  const entryLayer = (e) => (e.cal?.imported ? 'linked' : e.visitId ? 'visits' : e.taskId && taskById(e.taskId) ? taskLayer(taskById(e.taskId)) : 'plans');
+  const entryLayer = (e) => (e.layer && myLayers().some((l) => l.id === e.layer) ? 'u:' + e.layer : e.cal?.imported ? 'linked' : e.visitId ? 'visits' : e.taskId && taskById(e.taskId) ? taskLayer(taskById(e.taskId)) : 'plans');
   const calEntriesOn = (k) => entriesOn(k).filter((e) => calOn(entryLayer(e)));
   const calTask = (t) => calOn(taskLayer(t));
   const calBills = (k) => (calOn('money') ? billsDueOn(k) : []);
+  // Step 3: what else has a date. Campaigns: the days they start and end. Money, for owners and admins (who see
+  // prices): invoices sent and not paid, on the day they're due, and quotes waiting, on their last day.
+  const CALX = { at: 0, busy: false, inv: [], quotes: [] };
+  function calMoneyLoad() {
+    if (!amAdmin() || !calOn('money') || CALX.busy || Date.now() - CALX.at < 60_000) return;
+    CALX.busy = true;
+    Promise.all([api('GET', '/invoices').catch(() => []), api('GET', '/quotes').then((y) => y.quotes || []).catch(() => [])])
+      .then(([inv, quotes]) => { CALX.inv = Array.isArray(inv) ? inv : []; CALX.quotes = quotes; CALX.at = Date.now(); })
+      .finally(() => { CALX.busy = false; if (S.tab === 'day' && D.sub === 'schedule' && D.scroll) renderDay(); });
+  }
+  function calExtras(k) {
+    const out = [];
+    if (calOn('camps')) for (const c of S.campaigns || []) {
+      if (c.archived) continue;
+      const open = () => { closeTool(); setTab('camps'); openCampaign(c.id); };
+      if (c.start === k) out.push({ text: `🎯 ${c.name} starts`, open });
+      if (c.end === k && c.end !== c.start) out.push({ text: `🏁 ${c.name} ends`, open });
+    }
+    if (calOn('money') && amAdmin()) {
+      for (const x of CALX.inv) if (x.status !== 'draft' && x.status !== 'void' && x.balance > 0 && x.due === k) out.push({ text: `🧾 ${x.number} due · ${x.title} · ${money(x.balance)}`, open: () => finOpenJob(x.recordId) });
+      for (const q of CALX.quotes) if (q.status === 'pending' && q.validUntil === k) out.push({ text: `📝 Quote ${q.number || ''} expires · ${q.title}`.replace('  ', ' '), open: () => finOpenJob(q.recordId) });
+    }
+    return out;
+  }
   function calLayersBar() {
-    return CAL_LAYERS.map(([k, l]) => h('button', { type: 'button', class: 'cal-layer l-' + k + (calOn(k) ? ' on' : ''), 'data-layer': k, 'aria-pressed': String(calOn(k)),
-      onclick: () => { const v = { ...CAL_DEF, ...(store.get('calLayers', null) || {}) }; v[k] = !calOn(k); store.set('calLayers', v); renderDay(); } }, h('i', { 'aria-hidden': 'true' }), l));
+    const chip = (k, l, cls) => h('button', { type: 'button', class: 'cal-layer ' + cls + (calOn(k) ? ' on' : ''), 'data-layer': k, 'aria-pressed': String(calOn(k)),
+      onclick: () => { const v = { ...CAL_DEF, ...(store.get('calLayers', null) || {}) }; v[k] = !calOn(k); store.set('calLayers', v); renderDay(); } }, h('i', { 'aria-hidden': 'true' }), l);
+    return [...CAL_LAYERS.map(([k, l]) => chip(k, l, 'l-' + k)), ...myLayers().map((x) => chip('u:' + x.id, x.name, 'l-u c-' + x.color)),
+      h('button', { type: 'button', class: 'cal-layer cal-layer-add', title: 'Add or change your own layers', onclick: calLayersSheet }, myLayers().length ? '✎ Layers' : '+ Layer')];
+  }
+  // Your own layers: a name and a colour each, up to 12. One taken away leaves what was on it on My plans.
+  function calLayersSheet() {
+    const rows = myLayers().map((x) => ({ ...x }));
+    const list = h('div', { class: 'cl-rows' });
+    const draw = () => list.replaceChildren(...rows.map((x, i) => h('div', { class: 'cl-row' },
+      h('input', { name: 'layername', value: x.name, maxlength: 30, placeholder: 'Time off', 'aria-label': 'Layer name', oninput: (e) => (x.name = e.target.value) }),
+      h('div', { class: 'swatches' }, COLORS.map((c) => h('button', { type: 'button', class: `sw c-${c}${c === x.color ? ' on' : ''}`, 'aria-label': c, title: c, onclick: () => { x.color = c; draw(); } }))),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remove ' + (x.name || 'layer'), html: I.close, onclick: () => { rows.splice(i, 1); draw(); } }))),
+      rows.length < 12 ? h('button', { type: 'button', class: 'btn small cl-add', onclick: () => { rows.push({ id: rid8(), name: '', color: COLORS[rows.length % COLORS.length] }); draw(); setTimeout(() => list.querySelector('.cl-row:last-of-type input')?.focus(), 30); } }, '+ Add a layer') : null);
+    draw();
+    sheet('Your layers', [h('p', { class: 'hint' }, 'Your own things on the calendar, like Time off or Truck service. Put an entry on one when you make it; each has a switch to show or hide it.'), list], async () => {
+      const layers = rows.map((x) => ({ ...x, name: x.name.trim() })).filter((x) => x.name);
+      const y = await api('PUT', '/account/cal-layers', { layers });
+      S.me.calLayers = y.layers;
+      renderDay();
+    });
   }
   const dayMode = () => (D.sub === 'tasks' ? 'list' : crewOn() ? 'crew' : monthOn() ? 'month' : weekOn() ? 'week' : 'day');
   function setDayMode(v) {
@@ -4049,7 +4095,7 @@
   function newTaskSheet() {
     const text = h('input', { name: 'tasktext', placeholder: 'Call Sam at 3pm', maxlength: 500 });
     const due = h('input', { type: 'date', name: 'taskdue', value: todayKey() });
-    sheet('New task', [h('label', {}, 'What', text), h('label', {}, 'Due', due)], async () => {
+    sheet('New to-do', [h('label', {}, 'What', text), h('label', {}, 'Due', due)], async () => {
       if (!text.value.trim()) throw new Error('Say what the task is.');
       const t = parseTask(text.value.trim());
       upsertTask(await api('POST', '/tasks', { ...t, ...(due.value && !t.due ? { due: due.value } : {}) }));
@@ -4228,6 +4274,7 @@
     D.prevBtn.ariaLabel = 'Previous ' + unit;
     D.nextBtn.ariaLabel = 'Next ' + unit;
     if (crewOn()) return renderCrew(k);
+    calMoneyLoad();
     if (monthOn()) return renderMonth(k);
     if (week) return renderWeek(k);
 
@@ -4246,10 +4293,12 @@
     const due = S.tasks.filter((t) => !t.done && forMe(t) && calTask(t) && !onDay.has(t.id) && (t.due === k || (isToday && isOverdue(t)))).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : byPrio(a, b)));
     const bills = calBills(k);
     const tight = isToday && calOn('money') ? budgetAlerts() : [];
+    const extras = calExtras(k);
     if (due.length || bills.length || tight.length) {
       const late = due.filter(isOverdue);
       parts.push(h('div', { class: 'anytime tasks' }, h('div', { class: 'any-h' }, 'Due', late.length ? moveToToday(late) : null), due.map(taskRow), bills.map(billDayRow), tight.map(budgetDayRow)));
     }
+    if (extras.length) parts.push(h('div', { class: 'anytime cal-extras' }, h('div', { class: 'any-h' }, 'Also on this day'), extras.map((x) => h('button', { type: 'button', class: 'any-row cal-x', onclick: x.open }, h('span', { class: 'p-text' }, x.text)))));
 
     if (anytime.length || (!entries.length && !due.length)) {
       const sec = h('div', { class: 'anytime' }, h('div', { class: 'any-h' }, 'Anytime'));
@@ -4416,6 +4465,7 @@
         ...entries.map((e) => ({ text: e.text, start: e.start, done: e.done, color: e.start != null && e.end != null ? e.color || 'violet' : null, open: () => openSheet(e), move: !e.repeat && !e.visitId ? { entry: e, from: d } : null })),
         ...due.map((t) => ({ text: t.text, task: true, open: () => openSheet({ text: t.text, taskId: t.id, date: d }), move: { task: t, from: d } })),
         ...calBills(d).map((b) => ({ text: '💵 ' + b.name, open: () => openTool('bills') })),
+        ...calExtras(d),
       ];
       const kd = keyDate(d);
       const cell = h('div', { class: 'mo-cell' + (d === today ? ' today' : '') + (d < first || d > last ? ' out' : '') + (kd.getDay() === 0 || kd.getDay() === 6 ? ' wkend' : ''), 'data-date': d },
@@ -4630,7 +4680,7 @@
     const head = h('div', { class: 'wk-head' }, h('div', { class: 'wk-gut' }), per.map((p) => {
       const due = S.tasks.filter((t) => !t.done && forMe(t) && calTask(t) && (t.due === p.d || (p.d === today && isOverdue(t))) && !p.entries.some((e) => e.taskId === t.id));
       const bills = calBills(p.d);
-      const extra = [...p.any.map((e) => ({ text: e.text, done: e.done, open: () => openSheet(e) })), ...due.map((t) => ({ text: t.text, task: true, open: () => openSheet({ text: t.text, taskId: t.id, date: p.d }) })), ...bills.map((b) => ({ text: '💵 ' + b.name, open: () => openTool('bills') }))];
+      const extra = [...p.any.map((e) => ({ text: e.text, done: e.done, open: () => openSheet(e) })), ...due.map((t) => ({ text: t.text, task: true, open: () => openSheet({ text: t.text, taskId: t.id, date: p.d }) })), ...bills.map((b) => ({ text: '💵 ' + b.name, open: () => openTool('bills') })), ...calExtras(p.d)];
       return h('div', { class: 'wk-day' },
         h('button', { class: 'wk-dh' + (p.d === today ? ' today' : ''), 'data-date': p.d, title: 'Open ' + dayName(p.d), onclick: () => { D.view = 'day'; store.set('dayView', 'day'); goDay(p.d); } },
           h('small', {}, fmt(p.d, { weekday: 'short' })), h('b', {}, fmt(p.d, { day: 'numeric' }))),
@@ -5658,10 +5708,13 @@
       });
     }
     const clearTime = h('button', { type: 'button', class: 'link', onclick: () => { start.value = ''; end.value = ''; } }, 'Clear time');
+    // Which of your own layers it's on (none: My plans). Visits and calendar events keep theirs.
+    const layerSel = myLayers().length && !entry.visitId && !entry.cal ? h('select', { name: 'layer' }, h('option', { value: '' }, 'My plans'), myLayers().map((x) => h('option', { value: x.id }, x.name))) : null;
+    if (layerSel) layerSel.value = myLayers().some((x) => x.id === entry.layer) ? entry.layer : '';
 
     const save = async () => {
       err.textContent = '';
-      const body = { text: text.value.trim(), date: date.value, start: fromHM(start.value), end: start.value ? fromHM(end.value) : null, color, taskId: taskSel ? taskSel.value || null : entry.taskId || null, repeat: repeat.value || null };
+      const body = { text: text.value.trim(), date: date.value, start: fromHM(start.value), end: start.value ? fromHM(end.value) : null, color, taskId: taskSel ? taskSel.value || null : entry.taskId || null, repeat: repeat.value || null, ...(layerSel ? { layer: layerSel.value || null } : {}) };
       if (!body.text) return void (err.textContent = 'Write something first.');
       if (!body.date) return void (err.textContent = 'Pick a day.');
       if (body.end != null && body.end <= body.start) return void (err.textContent = 'End time must be after the start.');
@@ -5716,6 +5769,7 @@
       h('div', { class: 'row2' }, h('label', {}, entry.repeat ? 'Starts' : 'Day', date), h('label', {}, 'Repeat', repeat)),
       h('div', { class: 'row2' }, h('label', {}, 'Time', start), h('label', {}, 'Until (optional)', end)),
       h('div', { class: 'sheet-tip' }, h('span', {}, 'No time = anytime note. Add an end time to block out time.'), clearTime),
+      layerSel ? h('label', {}, 'Layer', layerSel) : null,
       h('label', {}, 'Color', sw),
       err,
       btns

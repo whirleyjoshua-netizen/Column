@@ -84,7 +84,7 @@ try {
   ok(await A.ev(`[...document.querySelectorAll('#day .day-modes button:not(.hidden)')].map((b) => b.textContent).join('|') === 'Month|Week|Day'`), 'Calendar’s views are Month, Week and Day (the list is in Home)');
   ok(await A.ev(`!document.querySelector('#day .home-subs')`), 'Calendar has no Home sub-tabs');
   const layers = `[...document.querySelectorAll('#day .cal-layers [data-layer]')].map((b) => b.dataset.layer + (b.getAttribute('aria-pressed') === 'true' ? '+' : '-')).join(' ')`;
-  ok(await A.until(`(${layers}) === 'plans+ visits+ linked+ todo+ work+ money-'`), 'Show: plans, visits, linked calendars, to-dos and steps on; money off: ' + await A.ev(layers));
+  ok(await A.until(`(${layers}) === 'plans+ visits+ linked+ todo+ work+ camps- money-'`), 'Show: plans, visits, linked calendars, to-dos and steps on; campaigns and money off: ' + await A.ev(layers));
   await A.ev(`document.querySelector('#day .day-modes [data-view=day]').click(); true`);
   const txt = `document.querySelector('#day .day-scroll').textContent`;
   ok(await A.until(`/CAL-PLAN gym/.test(${txt}) && /CAL-TODO buy tape/.test(${txt}) && /CAL-STEP post flyers/.test(${txt})`), 'today’s plan, to-do and campaign step are on the day');
@@ -104,7 +104,7 @@ try {
   await A.ev(`location.reload(); true`).catch(() => {});
   await A.until(`!document.querySelector('#app').classList.contains('hidden')`, 15000);
   await A.ev(`(document.querySelector('#side [data-tab=work]') || document.querySelector('[data-tab=work]')).click(); true`);
-  ok(await A.until(`(${layers}) === 'plans- visits+ linked+ todo- work+ money+'`), 'this device remembers the switches: ' + await A.ev(layers).catch(() => ''));
+  ok(await A.until(`(${layers}) === 'plans- visits+ linked+ todo- work+ camps- money+'`), 'this device remembers the switches: ' + await A.ev(layers).catch(() => ''));
   // Back to the defaults for the phone.
   await A.ev(`localStorage.removeItem('column.calLayers'); true`);
   ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
@@ -170,6 +170,46 @@ try {
   ok(await A.until(`!document.querySelector('#day').classList.contains('hidden') && document.querySelector('#tool').classList.contains('hidden') && document.querySelector('#day .day-modes [data-view=crew]')?.classList.contains('on')`, 8000), 'Jobs → Schedule opens Calendar on Crew');
   ok(await A.ev(`document.querySelector('#workTabs [data-tab=day]').classList.contains('on')`), 'with Calendar lit');
   ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
+  // ----- step 3: campaigns and money on the calendar (invoices due and quotes expiring for owners and admins) -----
+  const cust = await ada('POST', '/contacts', { name: 'Ann Olsen', email: `ann${t2}@t.test` });
+  const cid = cust.id ?? cust.contact?.id;
+  const priced = async (name, price) => ada('POST', `/projects/${pj.id}/records`, { typeId: pj.types[0].id, values: { job: name, customer: cid, price: { rows: [{ desc: 'Work', qty: 1, price }] } } });
+  const ij = await priced('CAL-INV job', 450);
+  const inv0 = await ada('POST', `/records/${ij.id}/invoices`, {});
+  const invId = inv0.id ?? inv0.invoice?.id;
+  await ada('POST', `/invoices/${invId}/send`, {});
+  const inv = (await ada('GET', '/invoices')).find((x) => x.id === invId);
+  const qj = await priced('CAL-QUOTE job', 900);
+  await ada('POST', `/records/${qj.id}/share`, { hours: 0 });
+  const quote = ((await ada('GET', '/quotes')).quotes || []).find((x) => x.recordId === qj.id);
+  const end10 = (() => { const d = new Date(d0); d.setDate(d.getDate() + 10); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  await ada('POST', '/campaigns', { name: 'CAL-CAMP fall push', start: dayK, end: end10 });
+  ok(!!inv?.due && !!quote, 'an invoice sent (due ' + inv?.due + ') and a quote out (good until ' + quote?.validUntil + ')');
+  await A.ev(`location.reload(); true`).catch(() => {});
+  await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('[data-tab=work]')`, 15000);
+  await A.ev(`(document.querySelector('#side [data-tab=work]') || document.querySelector('[data-tab=work]')).click(); true`);
+  await A.until(`!!document.querySelector('#day .day-modes [data-view=day]')`);
+  await A.ev(`document.querySelector('#day .day-modes [data-view=day]').click(); true`);
+  const goDate = (k) => A.ev(`(() => { const p = document.querySelector('#day .date-pick'); p.value = ${JSON.stringify(k)}; p.dispatchEvent(new Event('change')); return true; })()`);
+  await goDate(dayK);
+  ok(await A.until(`!!document.querySelector('#day .timeline')`) && !(await A.ev(`/CAL-CAMP/.test(${txt})`)), 'campaigns are off at first');
+  await A.ev(`document.querySelector('#day .cal-layers [data-layer=camps]').click(); true`);
+  ok(await A.until(`/CAL-CAMP fall push starts/.test(${txt})`), 'Campaigns on: the day it starts says so');
+  await goDate(end10);
+  ok(await A.until(`/CAL-CAMP fall push ends/.test(${txt})`), 'and the day it ends');
+  await goDate(inv.due);
+  ok(await A.until(`!!document.querySelector('#day .timeline')`) && !(await A.ev(`/CAL-INV/.test(${txt})`)), 'money off: no invoice');
+  await A.ev(`document.querySelector('#day .cal-layers [data-layer=money]').click(); true`);
+  ok(await A.until(`/${inv.number} due/.test(${txt}) && /CAL-INV job/.test(${txt})`, 8000), 'Money on: the invoice on the day it’s due: ' + inv.number);
+  // A quote has a last day once it's sent from a job flow (quoteLook.validUntil); a board's quote link doesn't expire.
+  if (quote.validUntil) {
+    await goDate(quote.validUntil);
+    ok(await A.until(`/Quote.*expires/.test(${txt}) && /CAL-QUOTE job/.test(${txt})`, 8000), 'and the quote on its last day');
+  } else ok(!(await A.ev(`/CAL-QUOTE/.test(${txt})`)), 'a quote with no last day isn’t on the calendar');
+  await goDate(inv.due);
+  await A.ev(`[...document.querySelectorAll('#day .cal-x')].find((b) => /CAL-INV/.test(b.textContent)).click(); true`);
+  ok(await A.until(`!document.querySelector('#projects').classList.contains('hidden') || /CAL-INV/.test(document.querySelector('.pj-panel')?.textContent || '')`, 8000), 'tapping the invoice opens its job');
+  ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
   // A phone: the team's day.
   A = await tab(APP);
   await signIn(A, b.token, 'phone');
@@ -182,6 +222,34 @@ try {
   ok(await A.until(`/CREW-JOB/.test(document.querySelector('#day .cal-crew')?.textContent || '') && /Sam Field/.test(document.querySelector('#day .cal-crew').textContent) && !document.querySelector('#day .cal-crew .jw')`, 8000), 'on a phone Crew is the team’s day, one person under another');
   await sleep(500); await A.shot('cal-phone-crew');
   ok(await A.ev(`document.querySelector('#day .cal-crew').scrollWidth <= document.querySelector('#day .cal-crew').clientWidth + 1`), 'nothing runs off the side');
+  ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
+
+  // ----- step 3: your own layers -----
+  A = await tab(APP);
+  await A.cmd('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await A.until(`location.origin === new URL(${JSON.stringify(APP)}).origin`, 20000);
+  await A.ev(`localStorage.clear(); localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(b.token)})); localStorage.setItem('column.dayView', JSON.stringify('day')); location.reload(); true`).catch(() => {});
+  await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('[data-tab=work]')`, 15000);
+  await A.ev(`(document.querySelector('#side [data-tab=work]') || document.querySelector('[data-tab=work]')).click(); true`);
+  ok(await A.until(`!!document.querySelector('#day .cal-layer-add') && document.querySelector('#day .cal-layer-add').textContent === '+ Layer'`), 'Calendar offers + Layer');
+  await A.ev(`document.querySelector('#day .cal-layer-add').click(); true`);
+  await A.until(`!!document.querySelector('#sheet .cl-add')`);
+  await A.ev(`document.querySelector('#sheet .cl-add').click(); true`);
+  await A.until(`!!document.querySelector('#sheet input[name=layername]')`);
+  await A.ev(`(() => { const i = document.querySelector('#sheet input[name=layername]'); i.value = 'Time off'; i.dispatchEvent(new Event('input')); document.querySelector('#sheet .btns .primary-btn').click(); return true; })()`);
+  ok(await A.until(`[...document.querySelectorAll('#day .cal-layers [data-layer^="u:"]')].some((b) => b.textContent === 'Time off' && b.getAttribute('aria-pressed') === 'true')`), 'a Time off layer: its own switch, on');
+  const layer = ((await ada('GET', '/state')).me.calLayers || [])[0];
+  ok(layer?.name === 'Time off', 'kept on Ada’s account');
+  await ada('POST', '/entries', { text: 'CAL-OFF dentist', date: dayK, start: 8 * 60, end: 9 * 60, layer: layer.id });
+  await A.ev(`location.reload(); true`).catch(() => {});
+  await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('[data-tab=work]')`, 15000);
+  await A.ev(`(document.querySelector('#side [data-tab=work]') || document.querySelector('[data-tab=work]')).click(); true`);
+  ok(await A.until(`/CAL-OFF dentist/.test(${txt})`), 'an entry on it shows');
+  await A.ev(`document.querySelector('#day .cal-layers [data-layer="u:${layer.id}"]').click(); true`);
+  ok(await A.until(`!/CAL-OFF/.test(${txt})`), 'Time off switched off: it’s hidden');
+  ok(await A.ev(`!document.querySelector('#day .cal-layers [data-layer="plans"]') || document.querySelector('#day .cal-layers [data-layer="plans"]').getAttribute('aria-pressed') === 'true'`), '(My plans is still on)');
+  await A.ev(`document.querySelector('#day .timeline').dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 700, clientY: 500 })); true`);
+  ok(await A.until(`[...document.querySelectorAll('#sheet select[name=layer] option')].map((o) => o.textContent).join('|') === 'My plans|Time off'`), 'a new entry can go on a layer: My plans or Time off');
   ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
 } catch (e) { console.log('FAIL threw', e.stack || e); fails++; }
 finally { srv.kill(); chrome.kill(); }

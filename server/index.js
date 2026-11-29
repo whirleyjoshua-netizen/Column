@@ -574,7 +574,7 @@ const needsConfirm = (auth) => mailer.mode !== 'off' && !userOf(auth.ws.members.
 const meAccount = (ws, memberId) => {
   const mem = ws.members.find((x) => x.id === memberId);
   const u = userOf(mem);
-  return { email: u?.email || null, emailVerified: !!u?.emailVerified, pendingEmail: u?.pendingEmail || null, mail: mailer.mode !== 'off', bar: mem?.bar || null, pins: mem?.pins || [], stars: mem?.docStars || [], feedTop: !!mem?.feedTop, twoStep: TS.on(u) };
+  return { email: u?.email || null, emailVerified: !!u?.emailVerified, pendingEmail: u?.pendingEmail || null, mail: mailer.mode !== 'off', bar: mem?.bar || null, calLayers: mem?.calLayers || [], pins: mem?.pins || [], stars: mem?.docStars || [], feedTop: !!mem?.feedTop, twoStep: TS.on(u) };
 };
 // What each person keeps on their tab bar after Home and Day (theirs alone, in their order). Null: the usual three.
 const PIN_RE = /^(rec|proj|camp|chan|stack|doc|card):[A-Za-z0-9_-]{1,64}$/;
@@ -1158,6 +1158,21 @@ function visitWhere(recId) {
   return f && typeof rec.values[f.id] === 'string' ? rec.values[f.id].slice(0, 200) : '';
 }
 
+// Each person's own calendar layers (Time off, Truck service…): up to 12, each an id, a name and a colour.
+const calLayersOf = (wsId, memberId) => db.workspaces[wsId]?.members.find((x) => x.id === memberId)?.calLayers || [];
+function cleanCalLayers(list) {
+  if (!Array.isArray(list)) throw badRequest('That isn’t a list of layers.');
+  if (list.length > 12) throw badRequest('12 layers at most.');
+  const out = [];
+  for (const l of list) {
+    const id = typeof l?.id === 'string' ? l.id : '', name = String(l?.name ?? '').trim();
+    if (!/^[A-Za-z0-9_-]{1,16}$/.test(id) || out.some((x) => x.id === id)) throw badRequest('Each layer needs its own short id.');
+    if (!name || name.length > 30) throw badRequest('Give each layer a name of 30 letters or fewer.');
+    out.push({ id, name, color: COLORS.includes(l.color) ? l.color : 'violet' });
+  }
+  return out;
+}
+
 function applyEntry(e, body) {
   const minutes = (v, max) => {
     if (v === null || v === '' || v === undefined) return null;
@@ -1183,6 +1198,8 @@ function applyEntry(e, body) {
   if (body.skip !== undefined) e.skip = dayList(body.skip);
   if (body.doneOn !== undefined) e.doneOn = dayList(body.doneOn);
   if (body.taskId !== undefined) e.taskId = body.taskId && db.tasks[body.taskId]?.wsId === e.wsId ? body.taskId : null;
+  // One of the person's own calendar layers (Calendar step 3), or none (My plans).
+  if (body.layer !== undefined) e.layer = typeof body.layer === 'string' && calLayersOf(e.wsId, e.memberId).some((l) => l.id === body.layer) ? body.layer : null;
   if (e.start == null) e.end = null;
   if (e.end != null && e.end <= e.start) throw badRequest('End time must be after the start.');
   if (!e.text) throw badRequest('Write something first.');
@@ -11827,6 +11844,19 @@ async function api(req, res, url) {
     if (b === 'two-step') {
       const keys = ['ip:' + clientIp(req), 'twostep:' + me.id];
       return TS.route(req, res, userOf(me), c, { passOk: (p) => passOk(credOf(me), p), blocked: () => loginBlocked(keys), failed: () => loginFailed(keys), needsConfirm: () => mailer.mode !== 'off' && !userOf(me)?.emailVerified });
+    }
+    // Your own calendar layers. A layer taken away leaves its entries on My plans.
+    if (b === 'cal-layers' && !c && m === 'PUT') {
+      const layers = cleanCalLayers((await readJson(req)).layers);
+      const keep = new Set(layers.map((l) => l.id));
+      if (layers.length) me.calLayers = layers; else delete me.calLayers;
+      for (const e of Object.values(db.entries)) {
+        if (e.wsId !== ws.id || e.memberId !== me.id || !e.layer || keep.has(e.layer)) continue;
+        e.layer = null;
+        broadcast(ws.id, { type: 'entry', entry: publicEntry(e) });
+      }
+      save();
+      return send(res, 200, { layers });
     }
     if (b === 'bar' && !c && m === 'PUT') {
       const { bar } = await readJson(req);
