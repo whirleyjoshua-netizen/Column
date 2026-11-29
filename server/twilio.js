@@ -27,7 +27,7 @@ export function twilioSignature(token, url, params) {
   return crypto.createHmac('sha1', token).update(data).digest('base64');
 }
 
-export function twilioModule({ db, save, broadcast, seal, unseal, readJson, send, isAdmin, rid, cleanText, publicUrl, contactsOf, phoneKey, noContact, newContact, contactNews, notifyAdmins, hook, alarm, offline, teamDay, sendGate = null }) {
+export function twilioModule({ touched = null, db, save, broadcast, seal, unseal, readJson, send, isAdmin, rid, cleanText, publicUrl, contactsOf, phoneKey, noContact, newContact, contactNews, notifyAdmins, hook, alarm, offline, teamDay, sendGate = null }) {
   db.twilio ||= {};
   db.texts ||= {};
   const api = () => env('TWILIO_API') || 'https://api.twilio.com';
@@ -76,6 +76,8 @@ export function twilioModule({ db, save, broadcast, seal, unseal, readJson, send
     }
     save();
     news(t);
+    // Speed to lead: a text the team sends (not the instant reply) is a first reply.
+    if (contact && extra.what !== 'auto') touched?.(contact, 'text', by);
     return t;
   }
   const news = (t) => broadcast(t.wsId, { type: 'text', text: publicText(t), forAdmins: true });

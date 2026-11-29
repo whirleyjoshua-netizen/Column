@@ -14109,7 +14109,17 @@ Drag to move · pull the right edge to change how long` },
     const c = CTC.map?.get(x.id);
     const info = c?.jobs ? h('small', { class: 'ct-client-info' }, [plural(c.jobs, 'job') + (c.open ? ` · ${c.open} open` : ''), c.quotes ? plural(c.quotes, 'open quote') : null, c.invoices ? `${money2(c.balance)} owed` : null].filter(Boolean).join(' · ')) : null;
     const make = ctIsLead(x) ? h('button', { type: 'button', class: 'btn small ct-make-client', title: 'They’re a client now', onclick: () => ctMakeClient(x) }, 'Make client') : null;
-    return [info, make].filter(Boolean);
+    // Speed to lead (2026-11-29): a lead nobody has answered yet says how long they've waited, with ✓ Reached.
+    const waiting = ctIsLead(x) && !x.firstTouch;
+    const wait = waiting ? h('span', { class: 'ld-wait ' + ldAge(x.createdAt), title: 'Since they came in, nobody on the team has answered yet' }, `⏱ waiting ${ldDur(Date.now() - (x.createdAt || Date.now()))}`) : null;
+    const reached = waiting ? h('button', { type: 'button', class: 'btn small ld-reached', title: 'Mark them reached (after a call)', onclick: (e) => { e.stopPropagation(); ldReached(x); } }, '✓ Reached') : null;
+    const auto = x.autoReply && waiting ? h('small', { class: 'ld-auto', title: 'Your instant reply went to them' }, '⚡ instant reply sent') : null;
+    return [info, wait, auto, h('span', { class: 'ld-acts' }, ...[reached, make].filter(Boolean))].filter(Boolean);
+  }
+  const ldDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 1 ? 'under a minute' : m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
+  const ldAge = (at) => { const ms = Date.now() - (at || Date.now()); return ms < 5 * 60e3 ? 'w-ok' : ms < 3600e3 ? 'w-mid' : 'w-late'; };
+  async function ldReached(x) {
+    try { const y = await api('POST', `/contacts/${x.id}/reached`, {}); S.contacts = (S.contacts || []).map((z) => (z.id === x.id ? { ...z, ...y } : z)); toast(`${contactName(x)}: reached`); renderTool(); } catch (e) { toast(e.message); }
   }
   const ctIsLead = (x) => !ctIsClient(x) && !!x.stage && !/^(lost|dead|closed|junk|spam)/i.test(x.stage);
   const CT_KINDS = [['all', 'All'], ['clients', 'Clients'], ['leads', 'Leads']];
@@ -14183,7 +14193,7 @@ Drag to move · pull the right edge to change how long` },
       bar.classList.toggle('hidden', !n);
       // (replaceChildren would print a null as the word "null", so the empty ones are dropped.)
       bar.replaceChildren(...[h('span', {}, `${n} selected`), h('button', { class: 'link', onclick: () => { CT.picked.clear(); show(); } }, 'Clear'),
-        amAdmin() ? h('button', { class: 'btn small ct-to-group', onclick: (e) => ctGroupMenu(e.currentTarget, [...CT.picked]) }, 'Add to group…') : null,
+        h('button', { class: 'btn small ct-to-group', onclick: (e) => ctGroupMenu(e.currentTarget, [...CT.picked]) }, 'Add to list…'),
         amAdmin() && CT.group && CT.group !== 'none' && cgroupById(CT.group) ? h('button', { class: 'btn small ct-out-group', onclick: async () => { try { const ids = [...CT.picked]; await api('POST', `/contact-groups/${CT.group}/remove`, { ids }); S.contacts = S.contacts.map((y) => (ids.includes(y.id) ? { ...y, groups: (y.groups || []).filter((g) => g !== CT.group) } : y)); CT.picked.clear(); toast(`Taken out of ${cgroupById(CT.group).name}`); renderTool(); } catch (er) { toast(er.message); } } }, `Remove from ${cgroupById(CT.group).name}`) : null,
         (() => {
           // Only people with an email who haven't asked not to be contacted are emailed; the rest are just selected.
@@ -14259,10 +14269,10 @@ Drag to move · pull the right edge to change how long` },
     const item = (v, ic, label, n, cls = '') => h('button', { type: 'button', class: 'ld-item' + cls + (view === v ? ' on' : ''), ...(v.startsWith('g:') ? { 'data-group': v.slice(2) } : { 'data-view': v }), 'aria-pressed': String(view === v), title: label, onclick: () => ldPick(v) },
       h('span', { class: 'ld-ic', 'aria-hidden': 'true' }, ic), h('span', { class: 'ld-l' }, label), n != null ? h('small', { class: 'ld-c' }, String(n)) : null);
     const lists = cgroups().map((g) => h('div', { class: 'ld-row' }, item('g:' + g.id, g.icon || '•', g.name, cnt((x) => (x.groups || []).includes(g.id)), ' ld-list'),
-      amAdmin() && !chips ? h('button', { type: 'button', class: 'ld-more', 'aria-label': `${g.name}: options`, onclick: (e) => ctGroupOptions(e.currentTarget, g) }, '⋯') : null));
+      (amAdmin() || g.byId === S.me?.memberId) && !chips ? h('button', { type: 'button', class: 'ld-more', 'aria-label': `${g.name}: options`, onclick: (e) => ctGroupOptions(e.currentTarget, g) }, '⋯') : null));
     return h('nav', { class: 'ld-rail' + (chips ? ' ld-chips' : ''), 'aria-label': 'Leads' },
       item('leads', '🎯', 'Leads', cnt(ctIsLead)), item('clients', '⭐', 'Clients', cnt(ctIsClient)), item('all', '👥', 'Everyone', all.length),
-      h('div', { class: 'ld-sec' }, h('span', {}, 'Lists'), amAdmin() ? h('button', { type: 'button', class: 'ld-add', 'aria-label': 'New list', title: 'New list', onclick: () => ctNewGroupSheet() }, '+') : null),
+      h('div', { class: 'ld-sec' }, h('span', {}, 'Lists'), h('button', { type: 'button', class: 'ld-add', 'aria-label': 'New list', title: 'New list', onclick: () => ctNewGroupSheet() }, '+')),
       ...lists,
       amAdmin() ? h('div', { class: 'ld-foot' }, item('leadgen', '⚡', 'Lead gen', null, ' ld-gen-btn')) : null);
   }
@@ -14280,6 +14290,8 @@ Drag to move · pull the right edge to change how long` },
     return h('div', { class: 'ld-gen' },
       h('p', { class: 'ld-gen-lede' }, 'Where your leads come from, how many become clients, and every way to bring more in.'),
       h('div', { class: 'ld-stats' }, stat(all.filter((x) => (x.createdAt || 0) >= d30).length, 'new in 30 days'), stat(all.filter(ctIsLead).length, 'leads open'), stat(won, 'became clients'), stat(sourced.length ? Math.round((won / sourced.length) * 100) + '%' : '—', 'win rate', 'ld-rate')),
+      ldSpeedCard(all),
+      ldReplyCard(),
       h('section', { class: 'ld-card' }, h('div', { class: 'ld-card-h' }, 'Where leads come from'),
         rows.length ? h('div', { class: 'ld-src' }, h('div', { class: 'ld-src-row ld-src-h' }, h('span', {}, 'Source'), h('span', {}, 'People'), h('span', {}, 'Clients'), h('span', {}, 'Win rate'), h('span', {}, 'Last 30 days')),
           rows.map(([k, r]) => h('button', { type: 'button', class: 'ld-src-row', 'data-src': k, onclick: () => { CT.lg = false; CT.kind = 'all'; CT.group = ''; CT.source = k === 'Added by hand' ? '' : k; renderTool(); } },
@@ -14291,6 +14303,56 @@ Drag to move · pull the right edge to change how long` },
           way('🪪', 'Your business card', 'A link and QR code; whoever saves your card can leave their details.', false, 'Open', () => openTool('cards')),
           way('📅', 'Bookings', 'Calendly or Cal.com: whoever books is a lead, with their booking.', false, 'Set up', () => openApps('calendly')),
           way('📱', 'Your phone and spreadsheets', 'Bring in the people you already know.', false, 'Import', () => ctImportSheet()))));
+  }
+  // Speed to lead: how fast new leads hear back from the team (the first email, text, stage move or Reached), and who's
+  // still waiting, oldest first.
+  function ldSpeedCard(all) {
+    const since = Date.now() - 30 * 864e5;
+    const leads = all.filter((x) => x.source && (x.createdAt || 0) >= since);
+    const durs = leads.filter((x) => x.firstTouch).map((x) => Math.max(0, x.firstTouch.at - (x.createdAt || x.firstTouch.at))).sort((a, b) => a - b);
+    const med = durs.length ? durs[Math.floor((durs.length - 1) / 2)] : null;
+    const pct = (lim) => (leads.length ? Math.round((durs.filter((d) => d <= lim).length / leads.length) * 100) + '%' : '—');
+    const waiting = all.filter((x) => ctIsLead(x) && !x.firstTouch).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    return h('section', { class: 'ld-card ld-speed' }, h('div', { class: 'ld-card-h' }, 'Speed to lead'),
+      h('div', { class: 'ld-speed-stats' },
+        h('div', { class: 'ld-stat ld-big' }, h('b', {}, med == null ? '—' : ldDur(med)), h('small', {}, 'typical time to first reply (30 days)')),
+        h('div', { class: 'ld-stat' }, h('b', {}, pct(5 * 60e3)), h('small', {}, 'answered within 5 minutes')),
+        h('div', { class: 'ld-stat' }, h('b', {}, pct(3600e3)), h('small', {}, 'within an hour')),
+        h('div', { class: 'ld-stat' + (waiting.length ? ' ld-hot' : '') }, h('b', {}, String(waiting.length)), h('small', {}, 'waiting now'))),
+      waiting.length ? h('div', { class: 'ld-waits' }, waiting.slice(0, 8).map((x) => h('div', { class: 'ld-wait-row' },
+        h('span', { class: 'ld-wait ' + ldAge(x.createdAt) }, ldDur(Date.now() - (x.createdAt || Date.now()))),
+        h('button', { type: 'button', class: 'linkish ld-wait-name', onclick: () => contactSheet(x) }, contactName(x)),
+        h('small', {}, [x.source, x.phone, x.autoReply ? '⚡ instant reply sent' : ''].filter(Boolean).join(' · ')),
+        x.phone ? h('a', { class: 'btn small', href: 'tel:' + x.phone.replace(/[^\d+]/g, '') }, 'Call') : null,
+        h('button', { type: 'button', class: 'btn small primary-btn ld-reached', onclick: () => ldReached(x) }, '✓ Reached'))))
+        : h('p', { class: 'day-hint' }, 'Nobody waiting: every lead has heard back. 👏'));
+  }
+  // The instant reply: your words, sent at once to every new lead from your website, card or bookings.
+  const LR = { data: null, busy: false, draft: null };
+  function ldReplyCard() {
+    if (!LR.data && !LR.busy) { LR.busy = true; api('GET', '/lead-reply').then((y) => { LR.data = y; }).catch(() => {}).finally(() => { LR.busy = false; if (toolOpen === 'contacts') renderTool(); }); }
+    if (!LR.data) return h('section', { class: 'ld-card ld-reply' }, h('div', { class: 'ld-card-h' }, 'Instant reply'), h('p', { class: 'day-hint' }, 'Loading…'));
+    const d = (LR.draft ||= { ...LR.data });
+    const on = h('input', { type: 'checkbox', name: 'lr-on', checked: !!d.on, onchange: () => { d.on = on.checked; } });
+    const subj = h('input', { name: 'lr-subject', value: d.subject || '', maxlength: 200, oninput: () => (d.subject = subj.value) });
+    const body = h('textarea', { name: 'lr-body', rows: 4, maxlength: 3000, oninput: () => (d.body = body.value) });
+    body.value = d.body || '';
+    const twOn = !!S.texting?.connected;
+    const sms = h('input', { type: 'checkbox', name: 'lr-sms', checked: !!d.sms, disabled: !twOn, onchange: () => { d.sms = sms.checked; } });
+    const text = h('input', { name: 'lr-text', value: d.text || '', maxlength: 600, disabled: !twOn, oninput: () => (d.text = text.value) });
+    const save = h('button', { type: 'button', class: 'btn primary-btn ld-reply-save', onclick: async () => {
+      save.disabled = true;
+      try { LR.data = await api('PATCH', '/lead-reply', { on: d.on, subject: d.subject, body: d.body, sms: d.sms, text: d.text }); LR.draft = null; toast(LR.data.on ? 'Instant reply is on' : 'Instant reply is off'); renderTool(true); }
+      catch (e) { toast(e.message); save.disabled = false; }
+    } }, 'Save');
+    return h('section', { class: 'ld-card ld-reply' + (LR.data.on ? ' is-on' : '') },
+      h('div', { class: 'ld-reply-top' }, h('div', {}, h('div', { class: 'ld-card-h' }, 'Instant reply'), h('p', { class: 'day-hint' }, 'Every new lead from your website, business card or bookings hears back the moment they reach out, by email, and by text if texting is connected. Never someone you add by hand.')),
+        h('label', { class: 'ld-switch' }, on, h('span', { class: 'ld-switch-ui', 'aria-hidden': 'true' }), h('b', {}, LR.data.on ? 'On' : 'Off'))),
+      h('div', { class: 'ld-reply-form' },
+        h('div', { class: 'ld-reply-col' }, h('div', { class: 'ld-reply-h' }, '✉️ Email'), h('label', {}, 'Subject', subj), h('label', {}, 'Message', body)),
+        h('div', { class: 'ld-reply-col' + (twOn ? '' : ' is-off') }, h('div', { class: 'ld-reply-h' }, '💬 Text'), h('label', { class: 'pick' }, sms, ' Also text them'), h('label', {}, 'Message', text),
+          twOn ? null : h('small', { class: 'muted' }, 'Connect texting in Apps & Integrations to text them too.')),
+        h('div', { class: 'ld-reply-foot' }, h('small', { class: 'hint' }, '{first_name}, {name} and {business} are filled in for each lead.'), save)));
   }
   // ----- contact groups: vendors, inspectors, a lawyer, partners, mentors… (2026-11-19) -----
   const CG_START = [['🧾', 'Customers'], ['🚚', 'Vendors & suppliers'], ['🛠️', 'Subcontractors'], ['🔍', 'Inspectors'], ['🤝', 'Partners'], ['🧭', 'Mentors & advisors'], ['⚖️', 'Legal & accounting'], ['🏠', 'Personal']];

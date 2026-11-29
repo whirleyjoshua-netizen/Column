@@ -4602,6 +4602,7 @@ function rememberEvent(wsId, kind, ctx) {
 }
 function automate(wsId, kind, ctx = {}) {
   kind = FL.LEGACY[kind] || kind;
+  if (kind === 'contact.created' && ctx.contact && LEAD_WHO.has(String(ctx.who)) && !offline(wsId)) leadArrived(wsId, ctx.contact, String(ctx.who));
   if (FLOWING.getStore() || offline(wsId) || !FL.EVENT[kind]) return;
   const priv = !!(ctx.private || ctx.campaign?.private || (ctx.campaign?.parentId && db.campaigns[ctx.campaign.parentId]?.private) || ctx.project?.private);
   if (!priv && !ctx.ownersOnly) rememberEvent(wsId, kind, ctx);
@@ -5972,7 +5973,7 @@ const contactsOf = (wsId) => Object.values(db.contacts).filter((x) => x.wsId ===
 // several; deleting a group never deletes anyone (2026-11-19).
 const GROUP_MAX = 100;
 const groupsOf = (wsId) => Object.values(db.contactGroups ||= {}).filter((g) => g.wsId === wsId).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-const publicGroup = (g) => ({ id: g.id, name: g.name, icon: g.icon || '', by: g.by, createdAt: g.createdAt });
+const publicGroup = (g) => ({ id: g.id, name: g.name, icon: g.icon || '', by: g.by, byId: g.byId || null, createdAt: g.createdAt });
 function groupNamed(wsId, name, by, make = false) {
   const nm = cleanText(name, 40).replace(/\s+/g, ' ');
   if (!nm) return null;
@@ -6015,7 +6016,35 @@ const publicContact = (x) => ({
   id: x.id, name: x.name, company: x.company, email: x.email, phone: x.phone, address: x.address, city: x.city, source: x.source, stage: x.stage,
   note: x.note, tags: x.tags, groups: (x.groups || []).filter((id) => db.contactGroups?.[id]), dne: noContact(x), ownDne: !!x.dne, extDne: !!x.extDne, ext: x.ext, via: x.via, owns: ownsOf(x.via), pss: x.ext?.pss || null,
   assignedTo: x.assignedTo || '', lostReason: x.lostReason || '', unsub: x.unsub || null, by: x.by, createdAt: x.createdAt, updatedAt: x.updatedAt,
+  firstTouch: x.firstTouch || null, autoReply: x.autoReply || null,
 });
+// Speed to lead (2026-11-29): when a contact first heard back from the team (an email or text sent to them, their stage
+// moved on, or Reached marked after a call). The instant reply isn't the team, so it doesn't count.
+function touchContact(x, how, by) {
+  if (!x || x.firstTouch) return;
+  x.firstTouch = { at: Date.now(), how, by: by || '' };
+  save();
+  contactNews(x.wsId, x);
+}
+// The instant reply (owners and admins, Leads → Lead gen): a new lead from the website's forms, the lead webhook, the
+// business card or a booking hears back at once, by email (and by text when texting is connected), never anyone
+// added by hand.
+const LEAD_REPLY = { on: false, subject: 'Thanks, {first_name}! We got your message', body: 'Hi {first_name},\n\nThanks for reaching out to {business}. We got your message and will get back to you very soon.\n\n{business}', text: 'Hi {first_name}, thanks for reaching out to {business}! We got your message and will call you shortly.', sms: false };
+const LEAD_WHO = new Set(['Lead form', 'Website', 'Lead webhook', 'Business card', 'Calendly', 'Cal.com']);
+const leadReplyOf = (ws) => ({ ...LEAD_REPLY, ...(ws.leadReply || {}) });
+function leadArrived(wsId, x, via) {
+  const ws = db.workspaces[wsId];
+  const lr = ws && leadReplyOf(ws);
+  if (!lr?.on || !x || x.autoReply || noContact(x)) return;
+  const fill = (t) => String(t || '').replace(/\{first_name\}/g, String(x.name || '').trim().split(/\s+/)[0] || 'there').replace(/\{name\}/g, x.name || 'there').replace(/\{business\}/g, ws.name);
+  setImmediate(async () => {
+    const sent = { at: Date.now(), via, email: false, text: false };
+    const owner = ws.members.find((mb) => mb.role === 'owner') || ws.members[0];
+    if (EMAIL_RE.test(x.email || '')) { try { await agentEmail(ws, owner?.id, { name: x.name || '', email: x.email, subject: fill(lr.subject), text: fill(lr.body) }); sent.email = true; } catch (e) { console.error('instant reply email:', e.message); } }
+    if (lr.sms && x.phone && TW.on(ws.id)) { try { await TW.sendText(ws.id, x, fill(lr.text), 'Instant reply', { what: 'auto' }); sent.text = true; } catch (e) { console.error('instant reply text:', e.message); } }
+    if (sent.email || sent.text) { x.autoReply = sent; save(); contactNews(wsId, x); }
+  });
+}
 const contactNews = (wsId, x) => broadcast(wsId, { type: 'contact', contact: publicContact(x), ...contactsFor(wsId) });
 // Many changed at once (an import, a merge, a sync): owners load them again.
 const contactsNews = (wsId) => broadcast(wsId, { type: 'contacts', ...contactsFor(wsId) });
@@ -9241,7 +9270,8 @@ async function api(req, res, url) {
     for (const [k, list] of Object.entries(MEMBER_ROUTES)) if (list.includes(a) && !memberMay(ws, auth, k)) return send(res, 403, { error: memberOff(k) });
     // Contacts, when members have it: they see, pick and add people. Changing, removing, merging, importing, emailing
     // and groups stay with owners and admins.
-    if ((a === 'contacts' || a === 'contact-groups') && m !== 'GET' && !(a === 'contacts' && m === 'POST' && !b)) return send(res, 403, { error: 'Only team owners and admins can change or remove contacts.' });
+    // Lists (contact-groups) are anyone's to make and fill (2026-11-29); Reached after a call is anyone's too.
+    if (a === 'contacts' && m !== 'GET' && !(m === 'POST' && !b) && !(m === 'POST' && parts[2] === 'reached')) return send(res, 403, { error: 'Only team owners and admins can change or remove contacts.' });
     // Chat and Stacks share the items routes: no new messages or feeds without Chat, nothing into a stack without Stacks.
     if (m === 'POST' && (a === 'channels' || a === 'chat-folders') && !memberMay(ws, auth, 'chat')) return send(res, 403, { error: memberOff('chat') });
     if (m === 'POST' && a === 'campaigns' && !b && !memberMay(ws, auth, 'camps')) return send(res, 403, { error: memberOff('camps') });
@@ -11082,6 +11112,25 @@ async function api(req, res, url) {
   // Contacts. Owners only.
   // Contact groups: owners and admins, like Contacts. POST makes one (or gives back the one with that name), PATCH
   // renames it or changes its emoji, DELETE takes it off everyone, /add and /remove put people in or take them out.
+  // The instant reply's settings (owners and admins).
+  if (a === 'lead-reply' && !b) {
+    if (!isAdmin(auth)) return send(res, 403, { error: 'Only team owners and admins set up the instant reply.' });
+    if (m === 'GET') return send(res, 200, leadReplyOf(ws));
+    if (m === 'PATCH') {
+      const body = await readJson(req, 20_000);
+      const next = { ...leadReplyOf(ws) };
+      if (body.on !== undefined) next.on = !!body.on;
+      if (body.sms !== undefined) next.sms = !!body.sms;
+      if (body.subject !== undefined) next.subject = cleanText(body.subject, 200);
+      if (body.body !== undefined) next.body = String(body.body ?? '').replace(/\r\n?/g, '\n').trim().slice(0, 3000);
+      if (body.text !== undefined) next.text = cleanText(body.text, 600);
+      if (next.on && (!next.subject || !next.body)) return send(res, 400, { error: 'Write the email’s subject and message first.' });
+      ws.leadReply = next;
+      save();
+      return send(res, 200, next);
+    }
+    return send(res, 405, { error: 'Method not allowed' });
+  }
   if (a === 'contact-groups') {
     if (!memberMay(ws, auth, 'contacts')) return send(res, 403, { error: memberOff('contacts') });
     if (m === 'GET' && !b) return send(res, 200, { groups: groupsOf(ws.id).map(publicGroup) });
@@ -11089,7 +11138,10 @@ async function api(req, res, url) {
     if (m === 'POST' && !b) {
       if (!cleanText(body.name, 40)) return send(res, 400, { error: 'Give the group a name.' });
       if (!groupNamed(ws.id, body.name) && groupsOf(ws.id).length >= GROUP_MAX) return send(res, 400, { error: `A team can have ${GROUP_MAX} groups.` });
+      const fresh = !groupNamed(ws.id, body.name);
       const g = groupNamed(ws.id, body.name, auth.member, true);
+      if (fresh && g) g.byId = auth.memberId;
+      if (!fresh && g && !isAdmin(auth)) return send(res, 200, publicGroup(g)); // already there: members just get it
       if (body.icon !== undefined) g.icon = cleanText(body.icon, 8);
       save();
       groupsNews(ws.id);
@@ -11097,6 +11149,8 @@ async function api(req, res, url) {
     }
     const g = b && db.contactGroups[b];
     if (!g || g.wsId !== ws.id) return send(res, 404, { error: 'That group is gone.' });
+    // Anyone makes lists and puts people in them (the owner, 2026-11-29); a list is renamed or deleted by whoever made it, or an admin.
+    if ((m === 'PATCH' || m === 'DELETE') && !c && !isAdmin(auth) && g.byId !== auth.memberId) return send(res, 403, { error: 'Only whoever made this list, or an admin, can change it.' });
     if (m === 'PATCH' && !c) {
       if (body.name !== undefined) {
         const nm = cleanText(body.name, 40).replace(/\s+/g, ' ');
@@ -11151,6 +11205,7 @@ async function api(req, res, url) {
       if (gate) return send(res, gate.status, gate.body);
       try {
         const out = await agentEmail(ws, auth.memberId, { name: x.name || '', email: x.email, subject, text });
+        touchContact(x, 'email', auth.member);
         const at = body.recordId && PJ.recordAt(String(body.recordId), ws.id, auth.memberId);
         if (at) PJ.recordActivity(at.rec.id, { kind: 'email', what: 'email sent', note: `Emailed ${x.name || x.email}: ${subject}`, by: auth.member });
         return send(res, 200, { sent: true, to: x.email, from: out.from });
@@ -11218,6 +11273,13 @@ async function api(req, res, url) {
       refreshLiveSoon(ws.id);
       return send(res, 200, publicContact(x));
     }
+    // Reached (after a call made outside Kloomie): anyone who may see Contacts.
+    if (m === 'POST' && b && c === 'reached') {
+      const y = db.contacts[b];
+      if (!y || y.wsId !== ws.id) return send(res, 404, { error: 'Not found' });
+      touchContact(y, ['call', 'text', 'email', 'visit'].includes(body.how) ? body.how : 'call', auth.member);
+      return send(res, 200, publicContact(y));
+    }
     const x = b && db.contacts[b];
     if (!x || x.wsId !== ws.id || c) return send(res, 404, { error: 'Not found' });
     if (m === 'PATCH') {
@@ -11228,6 +11290,7 @@ async function api(req, res, url) {
       save();
       contactNews(ws.id, x);
       if (x.stage !== wasStage && x.stage) automate(ws.id, 'contact.stage', { contact: x, stage: x.stage, who: auth.member, whoId: auth.memberId });
+      if (x.stage !== wasStage && wasStage) touchContact(x, 'stage', auth.member);
       hook(ws.id, 'contact.updated', () => API.apiContact(x), auth.member);
       refreshLiveSoon(ws.id);
       return send(res, 200, publicContact(x));
@@ -13877,7 +13940,7 @@ const ANALYTICS = analyticsModule({ db, save, rid, readJson, cleanText, notifyAd
 setInterval(() => { try { ANALYTICS.checkAll(); } catch (e) { alarm('Checking goals and alerts failed', e); } }, Number(process.env.KPI_WATCH_MS) || 15 * 60_000).unref?.();
 // Texting through the team's own Twilio account (twilio.js).
 const notifyAdmins = (wsId, n) => { for (const mb of db.workspaces[wsId]?.members || []) if (isAdminId(wsId, mb.id)) notify(wsId, mb.id, n); };
-const TW = twilioModule({ sendGate: (...a) => sendGate(...a), db, save, broadcast, seal, unseal, readJson, send, isAdmin, rid, cleanText, publicUrl: PUBLIC_URL, contactsOf, phoneKey, noContact, newContact, contactNews, notifyAdmins,
+const TW = twilioModule({ touched: (...a) => touchContact(...a), sendGate: (...a) => sendGate(...a), db, save, broadcast, seal, unseal, readJson, send, isAdmin, rid, cleanText, publicUrl: PUBLIC_URL, contactsOf, phoneKey, noContact, newContact, contactNews, notifyAdmins,
   hook: (wsId, type, data) => hook(wsId, type, () => (type.startsWith('contact.') ? API.apiContact(data) : data), 'Text message'), alarm, offline, teamDay });
 // Files from Google Drive, OneDrive and Dropbox: the browser opens each one's own file picker, downloads what's picked
 // straight from there and uploads it into the stack like any file, so Kloomie never fetches outside addresses. These
