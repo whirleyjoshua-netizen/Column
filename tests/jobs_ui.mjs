@@ -101,8 +101,10 @@ try {
 
   // Job Flows: a new flow from a ready-made start, a step added and moved, published.
   await jbTab('flows');
-  ok(await A.until(`!!${TOOL(`.jb-row[data-flow="${flow.id}"]`)} && ${TOOL(`.jb-row[data-flow="${flow.id}"]`)}.textContent.includes('Version 1')`), 'Job Flows lists the flow and its version');
+  ok(await A.until(`!!${TOOL(`.jb-row[data-flow="${flow.id}"]`)} && ${TOOL(`.jb-row[data-flow="${flow.id}"]`)}.textContent.includes('Live · v1')`), 'Job Flows lists the flow and its version (Live · v1)');
   await A.tap(TOOL('[data-act=new-flow]'));
+  await A.until(`!!${TOOL('[data-act=on-my-board]')}`, 8000);
+  await A.tap(TOOL('[data-act=on-my-board]'));
   await A.until(`!document.querySelector('#sheet').classList.contains('hidden')`);
   await A.type(`document.querySelector('#sheet input')`, 'Bins, monthly');
   await A.pick(`document.querySelector('#sheet select[aria-label="Start from"]')`, 'cleaning');
@@ -118,7 +120,7 @@ try {
   ok(await A.until(`${TOOL('.jb-scard[data-i="5"] input[data-field=name]')}?.value === 'Text the customer'`), 'and moves up');
   await shot('2-builder');
   await A.tap(TOOL('[data-act=publish]'));
-  ok(await A.until(`!!${TOOL('[data-act=new-flow]')} && [...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Bins, monthly') && r.textContent.includes('Version 1 · 7 steps'))`), 'Publish makes version 1 with 7 steps, back on the list');
+  ok(await A.until(`!!${TOOL('[data-act=new-flow]')} && [...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Bins, monthly') && r.textContent.includes('Live · v1') && r.querySelector('[data-col=steps]')?.textContent === '7')`), 'Publish makes version 1 with 7 steps, back on the list');
 
   // Phase 2 (docs/jobflows/PHASE2.md §5): Items, the builder's billing, the Quote step, the automatic invoice, and
   // Quotes and Invoices in Jobs.
@@ -134,35 +136,36 @@ try {
   await A.tap(btnText('#sheet', 'Add it'));
   ok(await A.until(`[...document.querySelectorAll('#tool .jb-row[data-item]')].some((r) => r.textContent.includes('Can clean') && r.textContent.includes('$25.00 / each'))`), 'a new item shows on Items with its price and unit');
   await shot('5-items');
+  const canId0 = (await api('GET', '/job-items')).items.find((x) => x.name.includes('Can clean')).id;
+  const canId = canId0;
   await jbTab('flows');
   await A.until(`!!${TOOL('[data-act=new-flow]')}`);
   await A.tap(TOOL('[data-act=new-flow]'));
+  // + New flow opens the template gallery; a flow on a board you have starts from its first card.
+  await A.until(`!!${TOOL('[data-act=on-my-board]')}`, 8000);
+  await A.tap(TOOL('[data-act=on-my-board]'));
   await A.until(`!document.querySelector('#sheet').classList.contains('hidden')`);
   await A.type(`document.querySelector('#sheet input')`, 'Quoted cleans');
   await A.pick(`document.querySelector('#sheet select[aria-label="Start from"]')`, 'cleaning');
   await A.tap(btnText('#sheet', 'Make it'));
-  await A.until(`!!${TOOL('select[data-field=billing]')}`);
-  ok(await A.ev(`[...document.querySelectorAll('#tool .jb-scard[data-kind=invoice] [data-field=who], #tool .jb-scard[data-kind=payment] [data-field=who]')].every((e) => e.tagName === 'SMALL' && e.textContent === 'For owners and admins')`), 'invoice and payment steps say they’re for owners and admins (no choice)');
-  await A.pick(TOOL('select[data-field=billing]'), 'quote');
-  ok(await A.until(`(() => { const ks = [...document.querySelectorAll('#tool .jb-scard')].map((c) => c.dataset.kind); return ks.indexOf('quote') >= 0 && ks.indexOf('quote') === ks.indexOf('invoice') - 1; })()`), 'Quote first puts a Send the quote step just before the invoice');
-  await A.until(`[...document.querySelectorAll('#tool select[data-field=add-item] option')].some((o) => o.textContent.includes('Can clean'))`);
-  const canId = await A.ev(`[...document.querySelectorAll('#tool select[data-field=add-item] option')].find((o) => o.textContent.includes('Can clean')).value`);
-  await A.pick(TOOL('select[data-field=add-item]'), canId);
-  ok(await A.until(`!!${TOOL(`.jb-defrow[data-default="${canId}"]`)}`), 'a default item is added from Items');
-  await A.type(TOOL(`.jb-defrow[data-default="${canId}"] .jb-qty`), '2');
-  await A.type(TOOL('input[data-field=dueDays]'), '10');
+  await A.until(`!!${TOOL('.jb-scard')}`);
+  ok(!(await A.ev(`!!${TOOL('select[data-field=billing]')} || !!${TOOL('input[data-field=stack]')} || !!${TOOL('select[aria-label="Job list"]')}`)), 'the builder starts with the steps: no billing, files stack or job list above them');
+  ok(await A.ev(`[...document.querySelectorAll('#tool .jb-scard[data-kind=invoice] [data-field=who], #tool .jb-scard[data-kind=payment] [data-field=who]')].every((e) => e.tagName === 'SMALL' && e.textContent === 'For owners and admins')`), 'invoice and payment steps are for owners and admins');
+  // Quote first comes from the steps: + Add a step → Send the quote, put just before the invoice.
+  await A.tap(TOOL('[data-act=add-step]'));
+  await A.tap(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent.includes('Send the quote'))`);
+  await A.until(`!!${TOOL('.jb-scard[data-kind=quote]')}`);
+  for (let k = 0; k < 6 && await A.ev(`(() => { const ks = [...document.querySelectorAll('#tool .jb-scard')].map((c) => c.dataset.kind); return ks.indexOf('quote') > ks.indexOf('invoice'); })()`); k++) await A.tap(TOOL('.jb-scard[data-kind=quote] [aria-label="Move up"]'));
+  ok(await A.until(`(() => { const ks = [...document.querySelectorAll('#tool .jb-scard')].map((c) => c.dataset.kind); return ks.indexOf('quote') >= 0 && ks.indexOf('quote') < ks.indexOf('invoice'); })()`), 'a Send the quote step goes in before the invoice');
   await shot('6-billing');
   await A.tap(TOOL('[data-act=publish]'));
-  ok(await A.until(`[...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Quoted cleans') && r.textContent.includes('Version 1'))`), 'the quote-first flow publishes: ' + await A.ev(`document.querySelector('#tool .err')?.textContent || ''`));
+  ok(await A.until(`[...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Quoted cleans') && r.textContent.includes('Live · v1'))`), 'the quote-first flow publishes: ' + await A.ev(`document.querySelector('#tool .err')?.textContent || ''`));
   const qf = (await api('GET', '/job-flows')).flows.find((f) => f.name === 'Quoted cleans');
-  ok(qf?.version?.body?.billing === 'quote' && qf.version.body.items?.[0]?.qty === 2 && qf.version.body.dueDays === 10, 'its version keeps billing, the default item and due days');
-  // Changing only the billing, the default items or the due days is a change not yet published.
-  await A.tap(TOOL(`.jb-row[data-flow="${qf.id}"] .jb-main`));
-  await A.until(`!!${TOOL('input[data-field=dueDays]')}`);
-  await A.type(TOOL('input[data-field=dueDays]'), '20');
-  await A.tap(TOOL('[data-act=save]'));
-  ok(await A.until(`[...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Quoted cleans') && r.textContent.includes('changes not published'))`, 8000), 'a draft that changes only the due days says it has changes not published');
-  await api('PATCH', `/job-flows/${qf.id}`, { dueDays: 10 });
+  ok(qf?.version?.body?.billing === 'steps' && qf.version.body.steps.some((x) => x.kind === 'quote'), 'its billing follows its steps (it has a quote step: quote first)');
+  // Default items and due days still work for flows that have them (the API), with the team's due days otherwise.
+  await api('PATCH', `/job-flows/${qf.id}`, { items: [{ itemId: canId0, qty: 2 }], dueDays: 10 });
+  await api('POST', `/job-flows/${qf.id}/publish`);
+  qf.version = (await api('GET', `/job-flows/${qf.id}`)).version;
   // Items: archive and bring back.
   await moneyTab('items');
   await A.until(`!!${TOOL(`.jb-row[data-item="${canId}"] [data-act=archive]`)}`);
@@ -220,7 +223,7 @@ try {
   ok(await A.ev(`['Visit reminder', 'On my way'].every((l) => [...document.querySelectorAll('#menu button')].some((b) => b.textContent.includes(l)))`), 'the step menu offers Visit reminder and On my way');
   await A.ev(`document.body.click(); true`);
   await A.tap(TOOL('[data-act=publish]'));
-  ok(await A.until(`[...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Quoted cleans') && r.textContent.includes('Version 2'))`), 'it publishes as version 2: ' + await A.ev(`document.querySelector('#tool .err')?.textContent || ''`));
+  ok(await A.until(`[...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Quoted cleans') && r.textContent.includes('Live · v3'))`), 'it publishes as version 3 (2 was the API’s): ' + await A.ev(`document.querySelector('#tool .err')?.textContent || ''`));
   const v2 = (await api('GET', '/job-flows')).flows.find((f) => f.name === 'Quoted cleans')?.version?.body;
   ok(v2?.steps?.find((x) => x.kind === 'review')?.settings?.url === 'https://g.page/r/ours' && v2?.steps?.find((x) => x.kind === 'quote')?.settings?.followUpDays === 3, 'the version keeps the review link and the follow-up');
   const rf = await api('POST', '/job-flows', { name: 'Thanks', list: { projectId: p.id, typeId: tp.id }, steps: [{ kind: 'client', name: 'Client' }, { kind: 'review', name: 'Ask for a review', settings: { delayHours: 0, url: 'https://g.page/r/ours' } }] });
@@ -381,13 +384,13 @@ try {
   await jbTab('flows');
   await A.until(`!!${TOOL('[data-act=new-flow]')}`);
   await A.tap(TOOL('[data-act=new-flow]'));
+  await A.until(`!!${TOOL('[data-act=on-my-board]')}`, 8000);
+  await A.tap(TOOL('[data-act=on-my-board]'));
   await A.until(`!document.querySelector('#sheet').classList.contains('hidden')`);
   await A.type(`document.querySelector('#sheet input')`, 'Pressure wash');
   await A.pick(`document.querySelector('#sheet select[aria-label="Start from"]')`, 'blank');
   await A.tap(btnText('#sheet', 'Make it'));
   ok(await A.until(`document.querySelectorAll('#tool .jb-scard').length === 1`), '(setup) a blank flow in the builder');
-  ok(await A.ev(`!!${TOOL('input[data-field=stack]')}`), 'the builder offers a Files stack for each job');
-  await A.ev(`(() => { const b = ${TOOL('input[data-field=stack]')}; b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   await A.tap(TOOL('[data-act=add-step]'));
   ok(await A.ev(`['Gear check-out', 'Gear check-in', 'Run a campaign'].every((l) => [...document.querySelectorAll('#menu button')].some((b) => b.textContent.includes(l)))`), '+ Add a step offers Gear check-out, Gear check-in and Run a campaign');
   await A.tap(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent.includes('Gear check-out'))`);
@@ -404,7 +407,7 @@ try {
   await A.tap(TOOL('[data-act=publish]'));
   await A.until(`!!${TOOL('[data-act=new-flow]')}`, 8000);
   const pw = (await api('GET', '/job-flows')).flows.find((f) => f.name === 'Pressure wash');
-  ok(pw?.version?.body?.stack === true && pw.version.body.steps.map((x) => x.kind).join() === 'gearOut,gearIn,tasks' && pw.version.body.steps[0].settings.items[0]?.itemId === washer.id && pw.version.body.steps[2].settings.tasks?.[0] === 'Load the truck', 'published: Files on, check-out (the washer), check-in, and the bundle’s tasks copied in: ' + JSON.stringify(pw?.version?.body?.steps?.map((x) => [x.kind, x.settings])));
+  ok(pw.version.body.steps.map((x) => x.kind).join() === 'gearOut,gearIn,tasks' && pw.version.body.steps[0].settings.items[0]?.itemId === washer.id && pw.version.body.steps[2].settings.tasks?.[0] === 'Load the truck', 'published: check-out (the washer), check-in, and the bundle’s tasks copied in: ' + JSON.stringify(pw?.version?.body?.steps?.map((x) => [x.kind, x.settings])));
   const gj = await api('POST', '/jobs', { flowId: pw.id, values: { job: 'Deck wash' } });
   await openJobIn(gj.job.id);
   ok(await A.until(`document.querySelector('#projects .jb-step[data-state=current]')?.textContent.includes('Gear check-out')`, 8000), '(setup) the job is at Gear check-out');

@@ -135,9 +135,9 @@ try {
   await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('#tabs [data-tab=contacts]')`, 15000);
   await A.ev(`document.querySelector('#tabs [data-tab=contacts]').click(); true`);
   ok(await A.until(`!!${T('.ld-rail')} && (${T('.ld-rail')}.textContent).includes('Legal & accounting') && document.querySelectorAll('#tool .contact-row').length === 4`), 'a member with Contacts sees the groups and the people');
-  ok(await A.ev(`!${T('.ld-add')} && !${T('.ld-more')}`), 'but no + New group or a group’s ⋯');
+  ok(await A.ev(`!!${T('.ld-add')} && !${T('.ld-more')}`), 'a member makes lists of their own (+, 2026-11-29), but has no ⋯ on someone else’s');
   await A.tap(`[...document.querySelectorAll('#tool .contact-row')].find((r) => r.textContent.includes('Ben Buyer')).querySelector('input[type=checkbox]')`);
-  ok(await A.until(`!document.querySelector('#tool .contacts-act').classList.contains('hidden') && !${T('.ct-to-group')} && !/null/.test(document.querySelector('#tool .contacts-act').textContent)`), 'selecting someone offers no Add to group (and no “null”)');
+  ok(await A.until(`!document.querySelector('#tool .contacts-act').classList.contains('hidden') && !!${T('.ct-to-group')} && !/null/.test(document.querySelector('#tool .contacts-act').textContent)`), 'selecting someone offers Add to list (and no “null”)');
   await A.tap(`[...document.querySelectorAll('#tool .contact-name')].find((b) => b.textContent === 'Ana Attorney')`);
   ok(await A.until(`!!document.querySelector('#sheet input') && document.querySelector('#sheet input').disabled && !document.querySelector('#sheet .sheet > .btns .primary-btn') && !document.querySelector('#sheet .ct-gpick-new') && [...document.querySelectorAll('#sheet .ct-gpick .chip')].map((b) => b.textContent + (b.disabled ? '' : '!')).join() === '⚖️ Legal & accounting'`), 'opening someone shows them without changing them: no Save, groups shown but not editable');
   await A.ev(`document.querySelector('#sheet [aria-label=Close]').click(); true`);

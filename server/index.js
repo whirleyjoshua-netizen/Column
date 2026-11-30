@@ -18,7 +18,7 @@ import { createZip, streamZip, zipSize } from './zip.js';
 import { providers as calProviders, ics as ICS } from './calendar.js';
 import { llms, llmError, complete } from './llm.js';
 import { fileText, officeKind } from './extract.js';
-import { PdfError, stampPdf, addCertificate, pageCount, writeDoc, writeForm } from './pdf.js';
+import { PdfError, loadPdf, stampPdf, arrangePages, addCertificate, pageCount, writeDoc, writeForm } from './pdf.js';
 import { docTemplatesModule } from './doctemplates.js';
 import { routesOn, dayRoute, driveDistance, geocodeOnce } from './routes.js';
 import { projectsModule } from './projects.js';
@@ -669,6 +669,7 @@ const publicWorkspace = (ws, memberId) => ({
   memberAccess: memberAccessOf(ws),
   myAccess: memberAccessFor(ws, memberId), // this person's own, with their roles
   myBoards: boardsFor(ws, memberId), // the boards in this person's workspace (board access)
+  jobBilling: isAdminId(ws.id, memberId) ? JF.jobBillingOf(ws) : undefined,
   boardAccess: isAdminId(ws.id, memberId) ? (ws.boardAccess || { people: {}, roles: {} }) : undefined,
   jobChats: jobChatsOn(ws),
   billing: publicBilling(ws),
@@ -4601,6 +4602,7 @@ function rememberEvent(wsId, kind, ctx) {
 }
 function automate(wsId, kind, ctx = {}) {
   kind = FL.LEGACY[kind] || kind;
+  if (kind === 'contact.created' && ctx.contact && LEAD_WHO.has(String(ctx.who)) && !offline(wsId)) leadArrived(wsId, ctx.contact, String(ctx.who));
   if (FLOWING.getStore() || offline(wsId) || !FL.EVENT[kind]) return;
   const priv = !!(ctx.private || ctx.campaign?.private || (ctx.campaign?.parentId && db.campaigns[ctx.campaign.parentId]?.private) || ctx.project?.private);
   if (!priv && !ctx.ownersOnly) rememberEvent(wsId, kind, ctx);
@@ -5971,7 +5973,7 @@ const contactsOf = (wsId) => Object.values(db.contacts).filter((x) => x.wsId ===
 // several; deleting a group never deletes anyone (2026-11-19).
 const GROUP_MAX = 100;
 const groupsOf = (wsId) => Object.values(db.contactGroups ||= {}).filter((g) => g.wsId === wsId).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-const publicGroup = (g) => ({ id: g.id, name: g.name, icon: g.icon || '', by: g.by, createdAt: g.createdAt });
+const publicGroup = (g) => ({ id: g.id, name: g.name, icon: g.icon || '', by: g.by, byId: g.byId || null, createdAt: g.createdAt });
 function groupNamed(wsId, name, by, make = false) {
   const nm = cleanText(name, 40).replace(/\s+/g, ' ');
   if (!nm) return null;
@@ -6014,7 +6016,35 @@ const publicContact = (x) => ({
   id: x.id, name: x.name, company: x.company, email: x.email, phone: x.phone, address: x.address, city: x.city, source: x.source, stage: x.stage,
   note: x.note, tags: x.tags, groups: (x.groups || []).filter((id) => db.contactGroups?.[id]), dne: noContact(x), ownDne: !!x.dne, extDne: !!x.extDne, ext: x.ext, via: x.via, owns: ownsOf(x.via), pss: x.ext?.pss || null,
   assignedTo: x.assignedTo || '', lostReason: x.lostReason || '', unsub: x.unsub || null, by: x.by, createdAt: x.createdAt, updatedAt: x.updatedAt,
+  firstTouch: x.firstTouch || null, autoReply: x.autoReply || null,
 });
+// Speed to lead (2026-11-29): when a contact first heard back from the team (an email or text sent to them, their stage
+// moved on, or Reached marked after a call). The instant reply isn't the team, so it doesn't count.
+function touchContact(x, how, by) {
+  if (!x || x.firstTouch) return;
+  x.firstTouch = { at: Date.now(), how, by: by || '' };
+  save();
+  contactNews(x.wsId, x);
+}
+// The instant reply (owners and admins, Leads → Lead gen): a new lead from the website's forms, the lead webhook, the
+// business card or a booking hears back at once, by email (and by text when texting is connected), never anyone
+// added by hand.
+const LEAD_REPLY = { on: false, subject: 'Thanks, {first_name}! We got your message', body: 'Hi {first_name},\n\nThanks for reaching out to {business}. We got your message and will get back to you very soon.\n\n{business}', text: 'Hi {first_name}, thanks for reaching out to {business}! We got your message and will call you shortly.', sms: false };
+const LEAD_WHO = new Set(['Lead form', 'Website', 'Lead webhook', 'Business card', 'Calendly', 'Cal.com']);
+const leadReplyOf = (ws) => ({ ...LEAD_REPLY, ...(ws.leadReply || {}) });
+function leadArrived(wsId, x, via) {
+  const ws = db.workspaces[wsId];
+  const lr = ws && leadReplyOf(ws);
+  if (!lr?.on || !x || x.autoReply || noContact(x)) return;
+  const fill = (t) => String(t || '').replace(/\{first_name\}/g, String(x.name || '').trim().split(/\s+/)[0] || 'there').replace(/\{name\}/g, x.name || 'there').replace(/\{business\}/g, ws.name);
+  setImmediate(async () => {
+    const sent = { at: Date.now(), via, email: false, text: false };
+    const owner = ws.members.find((mb) => mb.role === 'owner') || ws.members[0];
+    if (EMAIL_RE.test(x.email || '')) { try { await agentEmail(ws, owner?.id, { name: x.name || '', email: x.email, subject: fill(lr.subject), text: fill(lr.body) }); sent.email = true; } catch (e) { console.error('instant reply email:', e.message); } }
+    if (lr.sms && x.phone && TW.on(ws.id)) { try { await TW.sendText(ws.id, x, fill(lr.text), 'Instant reply', { what: 'auto' }); sent.text = true; } catch (e) { console.error('instant reply text:', e.message); } }
+    if (sent.email || sent.text) { x.autoReply = sent; save(); contactNews(wsId, x); }
+  });
+}
 const contactNews = (wsId, x) => broadcast(wsId, { type: 'contact', contact: publicContact(x), ...contactsFor(wsId) });
 // Many changed at once (an import, a merge, a sync): owners load them again.
 const contactsNews = (wsId) => broadcast(wsId, { type: 'contacts', ...contactsFor(wsId) });
@@ -7112,7 +7142,15 @@ function cleanMarks(list, kinds) {
   return list.map((m) => {
     if (!kinds.includes(m?.type)) throw badRequest('Unknown kind of mark.');
     const x = { id: cleanText(m.id, 20) || rid(6), type: m.type, page: Math.round(num(m.page, 0, 9999)), x: num(m.x, -20000, 20000), y: num(m.y, -20000, 20000), w: num(m.w, 2, 3000), h: num(m.h, 2, 3000) };
-    if (m.type === 'text') Object.assign(x, { text: cleanText(m.text, 500), size: num(m.size ?? 11, 4, 72) });
+    if (m.type === 'text') Object.assign(x, { text: cleanText(m.text, 500), size: num(m.size ?? 11, 4, 72), ...(m.bold === true ? { bold: true } : {}) });
+    // The editor's own marks (step 5 of the owner's quote & invoice builder, 2026-11-29): a colour and a line width.
+    if (/^#[0-9a-f]{6}$/i.test(m.color || '') && ['text', 'box', 'hl', 'line'].includes(m.type)) x.color = m.color.toLowerCase();
+    if (['box', 'line'].includes(m.type) && m.width != null) x.width = num(m.width, 0.5, 12);
+    if (m.type === 'img') {
+      const d = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String(m.src || ''));
+      if (!d || d[2].length > 2_800_000) throw badRequest('A picture on a PDF is a PNG or JPEG under 2 MB.');
+      x.src = m.src;
+    }
     if (m.label) x.label = cleanText(m.label, 60);
     return x;
   });
@@ -7132,7 +7170,7 @@ async function pdfWork(fn) {
   }
 }
 // "Lease.pdf" → "Lease (signed).pdf"
-const copyName = (name, what) => `${name.replace(/\.pdf$/i, '').replace(/ \((signed|filled)\)$/, '')} (${what}).pdf`;
+const copyName = (name, what) => `${name.replace(/\.pdf$/i, '').replace(/ \((signed|filled|edited)\)$/, '')} (${what}).pdf`;
 // A document from the editor, checked over before it becomes a PDF: text blocks, lists, tables (text only),
 // PNG or JPEG pictures and page breaks. Anything else is dropped.
 const PDF_TYPES = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li'];
@@ -9232,7 +9270,8 @@ async function api(req, res, url) {
     for (const [k, list] of Object.entries(MEMBER_ROUTES)) if (list.includes(a) && !memberMay(ws, auth, k)) return send(res, 403, { error: memberOff(k) });
     // Contacts, when members have it: they see, pick and add people. Changing, removing, merging, importing, emailing
     // and groups stay with owners and admins.
-    if ((a === 'contacts' || a === 'contact-groups') && m !== 'GET' && !(a === 'contacts' && m === 'POST' && !b)) return send(res, 403, { error: 'Only team owners and admins can change or remove contacts.' });
+    // Lists (contact-groups) are anyone's to make and fill (2026-11-29); Reached after a call is anyone's too.
+    if (a === 'contacts' && m !== 'GET' && !(m === 'POST' && !b) && !(m === 'POST' && parts[2] === 'reached')) return send(res, 403, { error: 'Only team owners and admins can change or remove contacts.' });
     // Chat and Stacks share the items routes: no new messages or feeds without Chat, nothing into a stack without Stacks.
     if (m === 'POST' && (a === 'channels' || a === 'chat-folders') && !memberMay(ws, auth, 'chat')) return send(res, 403, { error: memberOff('chat') });
     if (m === 'POST' && a === 'campaigns' && !b && !memberMay(ws, auth, 'camps')) return send(res, 403, { error: memberOff('camps') });
@@ -10403,10 +10442,32 @@ async function api(req, res, url) {
     const it = db.items[b];
     if (!it || it.wsId !== ws.id || it.status !== 'ready' || !canSee(auth, 'item', it)) return send(res, 404, { error: 'Not found' });
     if (!isPdf(it)) return send(res, 400, { error: 'Only PDFs can be filled in and signed here.' });
-    const body = await readJson(req, 2_000_000);
-    const marks = cleanMarks(body.marks, ['text', 'check', 'sig', 'ini']);
+    const body = await readJson(req, 16_000_000);
+    const marks = cleanMarks(body.marks, ['text', 'check', 'sig', 'ini', 'white', 'box', 'hl', 'line', 'img']);
+    if (marks.filter((x) => x.type === 'img').reduce((n, x) => n + x.src.length, 0) > 12_000_000) return send(res, 400, { error: 'Keep the pictures on it under 8 MB in all.' });
     const form = cleanForm(body.form);
-    if (!marks.length && !Object.keys(form).length) return send(res, 400, { error: 'Nothing to save yet.' });
+    // Its pages: kept, turned, taken out, put in another order, or added from another PDF the person can see.
+    let pages = null;
+    const others = [];
+    if (body.pages != null) {
+      if (!Array.isArray(body.pages) || !body.pages.length || body.pages.length > 500) return send(res, 400, { error: 'A PDF keeps at least one page.' });
+      const fromIds = [];
+      pages = [];
+      for (const p of body.pages) {
+        const rot = [0, 90, 180, 270].includes(Number(p?.rot)) ? Number(p.rot) : 0;
+        const n = Number(p?.n);
+        if (!Number.isInteger(n) || n < 0 || n > 9999) return send(res, 400, { error: 'That page isn’t there.' });
+        if (p.from != null) {
+          const src = db.items[p.from];
+          if (!src || src.wsId !== ws.id || src.status !== 'ready' || !canSee(auth, 'item', src) || !isPdf(src)) return send(res, 404, { error: 'The PDF to add pages from isn’t one you can open.' });
+          if (!fromIds.includes(src.id)) fromIds.push(src.id);
+          pages.push({ from: fromIds.indexOf(src.id), n, rot });
+        } else pages.push({ n, rot });
+      }
+      for (const id of fromIds.slice(0, 10)) others.push(await pdfWork(async () => loadPdf(await fsp.readFile(path.join(FILES_DIR, id)))).catch(() => null));
+      if (fromIds.length > 10) return send(res, 400, { error: 'Add pages from up to 10 other PDFs at a time.' });
+    }
+    if (!marks.length && !Object.keys(form).length && !pages) return send(res, 400, { error: 'Nothing to save yet.' });
     const mine = db.signatures[sigKey(ws.id, auth.memberId)] || {};
     const images = { sig: pngData(mine.sig), ini: pngData(mine.ini) };
     for (const x of marks) {
@@ -10415,8 +10476,18 @@ async function api(req, res, url) {
       Object.assign(x, { image: x.type, type: 'image' });
     }
     const signed = marks.some((x) => x.type === 'image');
-    const bytes = await pdfWork(async () => (await stampPdf(await fsp.readFile(path.join(FILES_DIR, it.id)), { marks, form, images, flatten: signed })).save());
-    const item = await addPdf(auth, bytes, copyName(it.name, signed ? 'signed' : 'filled'), it);
+    const edited = !!pages || marks.some((x) => ['white', 'box', 'hl', 'line', 'img'].includes(x.type));
+    let bytes;
+    try {
+      bytes = await pdfWork(async () => {
+        const doc = await stampPdf(await fsp.readFile(path.join(FILES_DIR, it.id)), { marks, form, images, flatten: signed || !!pages });
+        if (!pages) return doc.save();
+        const count = doc.getPageCount();
+        if (pages.some((p) => p.from == null && p.n >= count) || pages.some((p) => p.from != null && (!others[p.from] || p.n >= others[p.from].getPageCount()))) throw new PdfError('That page isn’t there.');
+        return (await arrangePages(doc, pages, others)).save();
+      });
+    } catch (e) { if (e instanceof PdfError) return send(res, 400, { error: e.message }); throw e; }
+    const item = await addPdf(auth, bytes, copyName(it.name, signed ? 'signed' : edited ? 'edited' : 'filled'), it);
     return send(res, 200, publicItem(item));
   }
 
@@ -11041,6 +11112,25 @@ async function api(req, res, url) {
   // Contacts. Owners only.
   // Contact groups: owners and admins, like Contacts. POST makes one (or gives back the one with that name), PATCH
   // renames it or changes its emoji, DELETE takes it off everyone, /add and /remove put people in or take them out.
+  // The instant reply's settings (owners and admins).
+  if (a === 'lead-reply' && !b) {
+    if (!isAdmin(auth)) return send(res, 403, { error: 'Only team owners and admins set up the instant reply.' });
+    if (m === 'GET') return send(res, 200, leadReplyOf(ws));
+    if (m === 'PATCH') {
+      const body = await readJson(req, 20_000);
+      const next = { ...leadReplyOf(ws) };
+      if (body.on !== undefined) next.on = !!body.on;
+      if (body.sms !== undefined) next.sms = !!body.sms;
+      if (body.subject !== undefined) next.subject = cleanText(body.subject, 200);
+      if (body.body !== undefined) next.body = String(body.body ?? '').replace(/\r\n?/g, '\n').trim().slice(0, 3000);
+      if (body.text !== undefined) next.text = cleanText(body.text, 600);
+      if (next.on && (!next.subject || !next.body)) return send(res, 400, { error: 'Write the email’s subject and message first.' });
+      ws.leadReply = next;
+      save();
+      return send(res, 200, next);
+    }
+    return send(res, 405, { error: 'Method not allowed' });
+  }
   if (a === 'contact-groups') {
     if (!memberMay(ws, auth, 'contacts')) return send(res, 403, { error: memberOff('contacts') });
     if (m === 'GET' && !b) return send(res, 200, { groups: groupsOf(ws.id).map(publicGroup) });
@@ -11048,7 +11138,10 @@ async function api(req, res, url) {
     if (m === 'POST' && !b) {
       if (!cleanText(body.name, 40)) return send(res, 400, { error: 'Give the group a name.' });
       if (!groupNamed(ws.id, body.name) && groupsOf(ws.id).length >= GROUP_MAX) return send(res, 400, { error: `A team can have ${GROUP_MAX} groups.` });
+      const fresh = !groupNamed(ws.id, body.name);
       const g = groupNamed(ws.id, body.name, auth.member, true);
+      if (fresh && g) g.byId = auth.memberId;
+      if (!fresh && g && !isAdmin(auth)) return send(res, 200, publicGroup(g)); // already there: members just get it
       if (body.icon !== undefined) g.icon = cleanText(body.icon, 8);
       save();
       groupsNews(ws.id);
@@ -11056,6 +11149,8 @@ async function api(req, res, url) {
     }
     const g = b && db.contactGroups[b];
     if (!g || g.wsId !== ws.id) return send(res, 404, { error: 'That group is gone.' });
+    // Anyone makes lists and puts people in them (the owner, 2026-11-29); a list is renamed or deleted by whoever made it, or an admin.
+    if ((m === 'PATCH' || m === 'DELETE') && !c && !isAdmin(auth) && g.byId !== auth.memberId) return send(res, 403, { error: 'Only whoever made this list, or an admin, can change it.' });
     if (m === 'PATCH' && !c) {
       if (body.name !== undefined) {
         const nm = cleanText(body.name, 40).replace(/\s+/g, ' ');
@@ -11110,6 +11205,7 @@ async function api(req, res, url) {
       if (gate) return send(res, gate.status, gate.body);
       try {
         const out = await agentEmail(ws, auth.memberId, { name: x.name || '', email: x.email, subject, text });
+        touchContact(x, 'email', auth.member);
         const at = body.recordId && PJ.recordAt(String(body.recordId), ws.id, auth.memberId);
         if (at) PJ.recordActivity(at.rec.id, { kind: 'email', what: 'email sent', note: `Emailed ${x.name || x.email}: ${subject}`, by: auth.member });
         return send(res, 200, { sent: true, to: x.email, from: out.from });
@@ -11177,6 +11273,13 @@ async function api(req, res, url) {
       refreshLiveSoon(ws.id);
       return send(res, 200, publicContact(x));
     }
+    // Reached (after a call made outside Kloomie): anyone who may see Contacts.
+    if (m === 'POST' && b && c === 'reached') {
+      const y = db.contacts[b];
+      if (!y || y.wsId !== ws.id) return send(res, 404, { error: 'Not found' });
+      touchContact(y, ['call', 'text', 'email', 'visit'].includes(body.how) ? body.how : 'call', auth.member);
+      return send(res, 200, publicContact(y));
+    }
     const x = b && db.contacts[b];
     if (!x || x.wsId !== ws.id || c) return send(res, 404, { error: 'Not found' });
     if (m === 'PATCH') {
@@ -11187,6 +11290,7 @@ async function api(req, res, url) {
       save();
       contactNews(ws.id, x);
       if (x.stage !== wasStage && x.stage) automate(ws.id, 'contact.stage', { contact: x, stage: x.stage, who: auth.member, whoId: auth.memberId });
+      if (x.stage !== wasStage && wasStage) touchContact(x, 'stage', auth.member);
       hook(ws.id, 'contact.updated', () => API.apiContact(x), auth.member);
       refreshLiveSoon(ws.id);
       return send(res, 200, publicContact(x));
@@ -12276,7 +12380,7 @@ async function api(req, res, url) {
   if (a === 'workspace' && m === 'PATCH') {
     const body = await readJson(req);
     const was = ws.settings.visibility || 'all';
-    if ((body.expireHours !== undefined || body.visibility !== undefined || body.tools !== undefined || body.memberAccess !== undefined || body.jobChats !== undefined || body.boardAccess !== undefined) && !isAdmin(auth)) return send(res, 403, { error: 'Only team owners and admins can change that.' });
+    if ((body.expireHours !== undefined || body.visibility !== undefined || body.tools !== undefined || body.memberAccess !== undefined || body.jobChats !== undefined || body.boardAccess !== undefined || body.jobBilling !== undefined) && !isAdmin(auth)) return send(res, 403, { error: 'Only team owners and admins can change that.' });
     if (body.tools && typeof body.tools === 'object') {
       const next = toolsOf(ws);
       for (const k of TOOL_KEYS) if (body.tools[k] !== undefined) next[k] = !!body.tools[k];
@@ -12290,6 +12394,14 @@ async function api(req, res, url) {
       for (const k of Object.keys(MEMBER_DEFAULTS)) if (typeof body.memberAccess[k] === 'boolean') next[k] = body.memberAccess[k];
       ws.settings.memberAccess = next;
       broadcast(ws.id, { type: 'resync' }); // members' devices drop (or pick up) what changed
+    }
+    // How jobs are billed (Money → Brand & look; jobflows.js billingOf): the invoice goes by itself when the work is done,
+    // or an owner or admin sends it; and how many days after it's made it's due.
+    if (body.jobBilling && typeof body.jobBilling === 'object') {
+      const dd = body.jobBilling.dueDays;
+      if (dd !== undefined && dd !== null && !(Number.isInteger(dd) && dd >= 0 && dd <= 120)) return send(res, 400, { error: 'Invoices are due 0 to 120 days after they’re made.' });
+      const was = JF.jobBillingOf(ws);
+      ws.settings.jobBilling = { auto: body.jobBilling.auto !== undefined ? !!body.jobBilling.auto : was.auto, dueDays: dd !== undefined ? dd : was.dueDays };
     }
     // Board access for one person or role: { who: 'person' | 'role', id, rule } (rule null clears it).
     if (body.boardAccess !== undefined) {
@@ -13375,7 +13487,7 @@ async function replayAs(ws, memberId, approvalId, { method, path: p, body }, as 
 const hold = (...a) => RULES.hold(...a);
 const PJ = projectsModule({ quoteSheet: (ws, data, recId) => DT.sheet(ws, 'quote', data, recId), quotePdf: async (res, ws, data, photos, recId) => DT.sendPdf(res, await DT.pdf(ws, 'quote', data, async (src) => { const it = photos.get(src); return it ? { bytes: await fsp.readFile(path.join(FILES_DIR, it.id)), mime: it.mime } : null; }, null, recId), `${ws.name} ${data.number || 'quote'}`), quoteFile: (req, res, it) => serveFile(req, res, path.join(FILES_DIR, it.id), { name: it.name, mime: it.mime, cache: 'no-store' }), depositMake: (rec, t, amt) => INV.makeDeposit(rec, t, amt), depositOf: (rec) => INV.depositOf(rec), trashRecord: (ws, auth, rec) => trashRecord(ws, auth, rec), mayDo: (wsId, memberId, k) => mayDo(wsId, memberId, k), jobCurrentWho: (rec) => JF.currentWho(rec), onTouch: (rec) => JF.wake(rec.id), docsOf, bizHtml, inkedPng, jobQuote: (rec) => JF.jobQuote(rec), seesLinked: (kind, x, memberId) => canSee({ memberId }, kind, x), proofUrl: (ws) => pagesProof(ws), onEvent: (...a) => recordEvent(...a), onPrice: (...a) => priceChanged(...a), canSeeItem: (auth, it) => canSee(auth, 'item', it), seal, unseal, db, save, broadcast, rid, hold, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, allowLocalHooks: process.env.ALLOW_LOCAL_WEBHOOKS === '1', qrSvg, publicUrl: PUBLIC_URL,
   onRecordGone: (rec) => recordGoneAll(rec), stageGate: (...a) => stageGate(...a),
- onMade: (rec) => jobMade(rec),
+ onMade: (rec) => jobMade(rec), onStageRenamed: (p, t, ren) => JF.stageRenamed(p, t, ren),
   onRecordNews: (rec) => { jobChanged(rec); jobChatFollow(rec); jcFromField(rec); if (rec.share || rec.qbo?.estId) QB.soon(rec.wsId); },
   // A follow-up from a record's timeline: a task for whoever logged it, about the record.
   makeTask: (ws, auth, { text, due, recordId }) => {
@@ -13828,7 +13940,7 @@ const ANALYTICS = analyticsModule({ db, save, rid, readJson, cleanText, notifyAd
 setInterval(() => { try { ANALYTICS.checkAll(); } catch (e) { alarm('Checking goals and alerts failed', e); } }, Number(process.env.KPI_WATCH_MS) || 15 * 60_000).unref?.();
 // Texting through the team's own Twilio account (twilio.js).
 const notifyAdmins = (wsId, n) => { for (const mb of db.workspaces[wsId]?.members || []) if (isAdminId(wsId, mb.id)) notify(wsId, mb.id, n); };
-const TW = twilioModule({ sendGate: (...a) => sendGate(...a), db, save, broadcast, seal, unseal, readJson, send, isAdmin, rid, cleanText, publicUrl: PUBLIC_URL, contactsOf, phoneKey, noContact, newContact, contactNews, notifyAdmins,
+const TW = twilioModule({ touched: (...a) => touchContact(...a), sendGate: (...a) => sendGate(...a), db, save, broadcast, seal, unseal, readJson, send, isAdmin, rid, cleanText, publicUrl: PUBLIC_URL, contactsOf, phoneKey, noContact, newContact, contactNews, notifyAdmins,
   hook: (wsId, type, data) => hook(wsId, type, () => (type.startsWith('contact.') ? API.apiContact(data) : data), 'Text message'), alarm, offline, teamDay });
 // Files from Google Drive, OneDrive and Dropbox: the browser opens each one's own file picker, downloads what's picked
 // straight from there and uploads it into the stack like any file, so Kloomie never fetches outside addresses. These

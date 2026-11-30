@@ -83,6 +83,12 @@ try {
   const names = `[...document.querySelectorAll('#tool .contact-row .contact-name')].map((b) => b.textContent.trim()).filter((x) => /^LD-/.test(x)).sort().join('|')`;
   ok(await A.until(`document.querySelector('#tool .ld-rail [data-view=leads]').classList.contains('on') && (${names}) === 'LD-Lee Lead|LD-Vic Angi'`, 8000), 'it opens on Leads: ' + await A.ev(names));
   ok(await A.ev(`!document.querySelector('#tool .ct-kinds')`), 'no All · Clients · Leads switch any more (the column is it)');
+  // Speed to lead: leads nobody has answered yet say how long they've waited, with Reached.
+  const vicRow = `[...document.querySelectorAll('#tool .contact-row')].find((r) => /LD-Vic/.test(r.textContent))`;
+  ok(await A.ev(`!!${vicRow}.querySelector('.ld-wait') && /waiting/i.test(${vicRow}.querySelector('.ld-wait').textContent) && !!${vicRow}.querySelector('.ld-reached')`), 'a lead nobody has answered says it’s waiting, with ✓ Reached');
+  await A.ev(`${vicRow}.querySelector('.ld-reached').click(); true`);
+  ok(await A.until(`!${vicRow}.querySelector('.ld-wait')`, 8000), 'Reached: no longer waiting');
+  ok(((await ada('GET', '/contacts')).contacts || []).find((x) => x.name === 'LD-Vic Angi')?.firstTouch?.how === 'call', 'and kept as reached by a call');
   await A.ev(`document.querySelector('#tool .ld-rail [data-view=clients]').click(); true`);
   ok(await A.until(`(${names}) === 'LD-Ann Client'`, 8000), 'Clients: Ann');
   await A.ev(`document.querySelector('#tool .ld-rail [data-view=all]').click(); true`);
@@ -99,6 +105,12 @@ try {
   const src = await A.ev(`[...document.querySelectorAll('#tool .ld-gen .ld-src-row[data-src]')].map((r) => r.dataset.src + ':' + r.querySelector('.ld-n').textContent + ':' + r.querySelector('.ld-won').textContent).join('|')`);
   ok(/Website:2:1/.test(src) && /Angi:1:0/.test(src), 'where leads came from: how many, and how many became clients: ' + src);
   ok(await A.ev(`document.querySelectorAll('#tool .ld-gen .ld-way').length >= 3`), 'and the ways leads come in, each with what to do');
+  ok(await A.until(`!!document.querySelector('#tool .ld-speed') && /Speed to lead/i.test(document.querySelector('#tool .ld-speed').textContent) && document.querySelectorAll('#tool .ld-speed .ld-wait-row').length === 1 && /LD-Lee/.test(document.querySelector('#tool .ld-speed .ld-wait-row').textContent)`, 8000), 'Speed to lead: how fast leads hear back, and who’s still waiting (Lee)');
+  ok(await A.until(`!!document.querySelector('#tool .ld-reply input[name=lr-on]')`, 8000), 'the instant reply, with a switch');
+  await A.ev(`(() => { const s = document.querySelector('#tool .ld-reply input[name=lr-subject]'); s.value = 'LD thanks {first_name}'; s.dispatchEvent(new Event('input')); const o = document.querySelector('#tool .ld-reply input[name=lr-on]'); o.click(); return true; })()`);
+  await A.ev(`document.querySelector('#tool .ld-reply .ld-reply-save').click(); true`);
+  let lr = null; for (let i = 0; i < 30 && !lr?.on; i++) { lr = await ada('GET', '/lead-reply'); if (!lr?.on) await sleep(200); }
+  ok(lr?.on === true && lr.subject === 'LD thanks {first_name}', 'switched on and saved, in your words: ' + JSON.stringify(lr).slice(0, 100));
   await sleep(400); await A.shot('leads-gen');
   ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
   // Other pages have no title either.
@@ -114,6 +126,7 @@ try {
   await A.until(`!!document.querySelector('#workTabs [data-tab=contacts]')`);
   await A.ev(`document.querySelector('#workTabs [data-tab=contacts]').click(); true`);
   ok(await A.until(`!!document.querySelector('#tool .ld-rail')`, 8000) && !(await A.ev(`!!document.querySelector('#tool .ld-rail [data-view=leadgen]')`)), 'a member has no Lead gen');
+  ok(await A.ev(`!!document.querySelector('#tool .ld-rail .ld-add')`), 'but makes lists of their own (+)');
   // A phone: the column is a row.
   A = await tab(APP);
   await signIn(A, a.token, 'phone');

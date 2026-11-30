@@ -354,7 +354,7 @@ export const TEMPLATES = {
   },
 };
 
-export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile = null, depositMake = null, depositOf = null, trashRecord = null, mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
+export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile = null, depositMake = null, depositOf = null, trashRecord = null, mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, onStageRenamed = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
   const bad = (msg) => badRequest(msg);
   db.projects ||= {};
   db.records ||= {};
@@ -1565,9 +1565,12 @@ export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile =
         if (body.name !== undefined) f.name = name(60) || f.name;
         if (body.hidden !== undefined) f.hidden = !!body.hidden;
         if (Array.isArray(body.choices) && f.choices) {
-          // Choices keep their ids, so records keep their values when a label or color changes.
+          // Choices keep their ids, so records keep their values when a label or color changes. A job list's phase
+          // renamed: the flows on it follow (onStageRenamed, jobflows.js stageRenamed).
+          const was = f === stageField(t) ? new Map(f.choices.map((c) => [c.id, c.label])) : null;
           f.choices = body.choices.slice(0, 100).map((c, i) => ({ id: f.choices.some((x) => x.id === c?.id) ? c.id : rid(6), label: cleanText(c?.label, 60), color: COLORS.includes(c?.color) ? c.color : COLORS[i % COLORS.length] })).filter((c) => c.label);
           const ids = new Set(f.choices.map((c) => c.id));
+          if (was) { const ren = f.choices.filter((c) => was.has(c.id) && was.get(c.id) !== c.label).map((c) => [was.get(c.id), c.label]); if (ren.length) try { onStageRenamed(p, t, ren); } catch (e) { console.error('Flows didn’t follow a phase rename:', e.message); } }
           if (t.phaseFields && f === stageField(t)) for (const k of Object.keys(t.phaseFields)) if (!ids.has(k)) delete t.phaseFields[k];
           for (const r of Object.values(db.records)) {
             if (r.projectId !== p.id || r.typeId !== t.id || r.values[f.id] == null) continue;
@@ -1757,6 +1760,17 @@ export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile =
         const described = body.template === 'described' && cleanSpec(body.spec);
         if (described && !described.types.length) throw bad('Describe at least one list.');
         const { types, template, icon } = described ? { types: buildTypes(described.types), template: 'described', icon: described.icon } : trades ? { types: body.bids === true ? [...fromTrades(body.trades, MAX_TYPES - 4), ...BID_LISTS()] : fromTrades(body.trades), template: 'trades', icon: '🛠️' } : fromTemplate(body.template, ws.id);
+        // A flow's board from one of the templates (jobflows.js OTHER_TPL): just that list, made a job list with a customer.
+        if (body.flowList && !trades && !described && TEMPLATES[template]) {
+          const keep = types.find((x) => x.key === String(body.flowList));
+          if (!keep) throw bad('That template has no such list.');
+          keep.fields = keep.fields.filter((f) => f.type !== 'link');
+          if (!keep.fields.some((f) => f.type === 'contact')) keep.fields.splice(1, 0, { id: rid(8), key: 'customer', name: 'Customer', type: 'contact' });
+          keep.views = keep.views.filter((v) => !v.groupBy || keep.fields.some((f) => f.id === v.groupBy));
+          keep.key = 'jobs';
+          types.splice(0, types.length, keep);
+          body.kind = 'job';
+        }
         const own = template === 'custom' && db.projectTemplates[String(body.template).slice(7)];
         const p = { id: rid(), wsId: ws.id, name: cleanText(body.name, 80) || own?.name || (described ? described.name || 'New project' : trades ? 'Jobs' : TEMPLATES[template].name), icon: cleanText(body.icon, 8) || icon || TEMPLATES[template].icon, template, types, private: !!body.private, memberIds: [], memberId: auth.memberId, by: auth.member, createdAt: Date.now(), updatedAt: Date.now() };
         // A software project's keys start with letters from its name: Atlas → ATL-1.
