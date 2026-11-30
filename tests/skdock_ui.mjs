@@ -138,7 +138,7 @@ try {
   await A.click('#tabs [data-tab=contacts]');
   ok(await A.until(shown('#tool')) && await A.ev(shown('#skDock')), 'Contacts opens with Sidekick still beside it');
   ok((await A.ev(rect('#tool'))).r <= (await A.ev(rect('#skDock'))).l + 1, 'side by side, not on top of each other');
-  ok(await A.until(`document.querySelector('#skDock .skd-page b')?.textContent === 'Contacts' || document.querySelector('#skDock .skd-page')?.textContent.includes('Contacts')`), 'and it now knows you are in Contacts');
+  ok(await A.until(`document.querySelector('#skDock .skd-page b')?.textContent === 'Leads' || document.querySelector('#skDock .skd-page')?.textContent.includes('Leads')`), 'and it now knows you are in Leads (Contacts, 2026-11-29)');
   await A.click('#tabs [data-tab=projects]');
   ok(await A.until(shown('#projects')) && (await A.ev(rect('#projects'))).r <= (await A.ev(rect('#skDock'))).l + 1, 'Projects fills the space beside it');
   ok(!/\bnull\b/.test(await A.ev(`document.querySelector('#skDock').innerText`)), 'nothing stray in the panel');

@@ -14110,7 +14110,17 @@ Drag to move · pull the right edge to change how long` },
     const c = CTC.map?.get(x.id);
     const info = c?.jobs ? h('small', { class: 'ct-client-info' }, [plural(c.jobs, 'job') + (c.open ? ` · ${c.open} open` : ''), c.quotes ? plural(c.quotes, 'open quote') : null, c.invoices ? `${money2(c.balance)} owed` : null].filter(Boolean).join(' · ')) : null;
     const make = ctIsLead(x) ? h('button', { type: 'button', class: 'btn small ct-make-client', title: 'They’re a client now', onclick: () => ctMakeClient(x) }, 'Make client') : null;
-    return [info, make].filter(Boolean);
+    // Speed to lead (2026-11-29): a lead nobody has answered yet says how long they've waited, with ✓ Reached.
+    const waiting = ctIsLead(x) && !x.firstTouch;
+    const wait = waiting ? h('span', { class: 'ld-wait ' + ldAge(x.createdAt), title: 'Since they came in, nobody on the team has answered yet' }, `⏱ waiting ${ldDur(Date.now() - (x.createdAt || Date.now()))}`) : null;
+    const reached = waiting ? h('button', { type: 'button', class: 'btn small ld-reached', title: 'Mark them reached (after a call)', onclick: (e) => { e.stopPropagation(); ldReached(x); } }, '✓ Reached') : null;
+    const auto = x.autoReply && waiting ? h('small', { class: 'ld-auto', title: 'Your instant reply went to them' }, '⚡ instant reply sent') : null;
+    return [info, wait, auto, h('span', { class: 'ld-acts' }, ...[reached, make].filter(Boolean))].filter(Boolean);
+  }
+  const ldDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 1 ? 'under a minute' : m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
+  const ldAge = (at) => { const ms = Date.now() - (at || Date.now()); return ms < 5 * 60e3 ? 'w-ok' : ms < 3600e3 ? 'w-mid' : 'w-late'; };
+  async function ldReached(x) {
+    try { const y = await api('POST', `/contacts/${x.id}/reached`, {}); S.contacts = (S.contacts || []).map((z) => (z.id === x.id ? { ...z, ...y } : z)); toast(`${contactName(x)}: reached`); renderTool(); } catch (e) { toast(e.message); }
   }
   const ctIsLead = (x) => !ctIsClient(x) && !!x.stage && !/^(lost|dead|closed|junk|spam)/i.test(x.stage);
   const CT_KINDS = [['all', 'All'], ['clients', 'Clients'], ['leads', 'Leads']];
@@ -14184,7 +14194,7 @@ Drag to move · pull the right edge to change how long` },
       bar.classList.toggle('hidden', !n);
       // (replaceChildren would print a null as the word "null", so the empty ones are dropped.)
       bar.replaceChildren(...[h('span', {}, `${n} selected`), h('button', { class: 'link', onclick: () => { CT.picked.clear(); show(); } }, 'Clear'),
-        amAdmin() ? h('button', { class: 'btn small ct-to-group', onclick: (e) => ctGroupMenu(e.currentTarget, [...CT.picked]) }, 'Add to group…') : null,
+        h('button', { class: 'btn small ct-to-group', onclick: (e) => ctGroupMenu(e.currentTarget, [...CT.picked]) }, 'Add to list…'),
         amAdmin() && CT.group && CT.group !== 'none' && cgroupById(CT.group) ? h('button', { class: 'btn small ct-out-group', onclick: async () => { try { const ids = [...CT.picked]; await api('POST', `/contact-groups/${CT.group}/remove`, { ids }); S.contacts = S.contacts.map((y) => (ids.includes(y.id) ? { ...y, groups: (y.groups || []).filter((g) => g !== CT.group) } : y)); CT.picked.clear(); toast(`Taken out of ${cgroupById(CT.group).name}`); renderTool(); } catch (er) { toast(er.message); } } }, `Remove from ${cgroupById(CT.group).name}`) : null,
         (() => {
           // Only people with an email who haven't asked not to be contacted are emailed; the rest are just selected.
@@ -14260,10 +14270,10 @@ Drag to move · pull the right edge to change how long` },
     const item = (v, ic, label, n, cls = '') => h('button', { type: 'button', class: 'ld-item' + cls + (view === v ? ' on' : ''), ...(v.startsWith('g:') ? { 'data-group': v.slice(2) } : { 'data-view': v }), 'aria-pressed': String(view === v), title: label, onclick: () => ldPick(v) },
       h('span', { class: 'ld-ic', 'aria-hidden': 'true' }, ic), h('span', { class: 'ld-l' }, label), n != null ? h('small', { class: 'ld-c' }, String(n)) : null);
     const lists = cgroups().map((g) => h('div', { class: 'ld-row' }, item('g:' + g.id, g.icon || '•', g.name, cnt((x) => (x.groups || []).includes(g.id)), ' ld-list'),
-      amAdmin() && !chips ? h('button', { type: 'button', class: 'ld-more', 'aria-label': `${g.name}: options`, onclick: (e) => ctGroupOptions(e.currentTarget, g) }, '⋯') : null));
+      (amAdmin() || g.byId === S.me?.memberId) && !chips ? h('button', { type: 'button', class: 'ld-more', 'aria-label': `${g.name}: options`, onclick: (e) => ctGroupOptions(e.currentTarget, g) }, '⋯') : null));
     return h('nav', { class: 'ld-rail' + (chips ? ' ld-chips' : ''), 'aria-label': 'Leads' },
       item('leads', '🎯', 'Leads', cnt(ctIsLead)), item('clients', '⭐', 'Clients', cnt(ctIsClient)), item('all', '👥', 'Everyone', all.length),
-      h('div', { class: 'ld-sec' }, h('span', {}, 'Lists'), amAdmin() ? h('button', { type: 'button', class: 'ld-add', 'aria-label': 'New list', title: 'New list', onclick: () => ctNewGroupSheet() }, '+') : null),
+      h('div', { class: 'ld-sec' }, h('span', {}, 'Lists'), h('button', { type: 'button', class: 'ld-add', 'aria-label': 'New list', title: 'New list', onclick: () => ctNewGroupSheet() }, '+')),
       ...lists,
       amAdmin() ? h('div', { class: 'ld-foot' }, item('leadgen', '⚡', 'Lead gen', null, ' ld-gen-btn')) : null);
   }
@@ -14281,6 +14291,8 @@ Drag to move · pull the right edge to change how long` },
     return h('div', { class: 'ld-gen' },
       h('p', { class: 'ld-gen-lede' }, 'Where your leads come from, how many become clients, and every way to bring more in.'),
       h('div', { class: 'ld-stats' }, stat(all.filter((x) => (x.createdAt || 0) >= d30).length, 'new in 30 days'), stat(all.filter(ctIsLead).length, 'leads open'), stat(won, 'became clients'), stat(sourced.length ? Math.round((won / sourced.length) * 100) + '%' : '—', 'win rate', 'ld-rate')),
+      ldSpeedCard(all),
+      ldReplyCard(),
       h('section', { class: 'ld-card' }, h('div', { class: 'ld-card-h' }, 'Where leads come from'),
         rows.length ? h('div', { class: 'ld-src' }, h('div', { class: 'ld-src-row ld-src-h' }, h('span', {}, 'Source'), h('span', {}, 'People'), h('span', {}, 'Clients'), h('span', {}, 'Win rate'), h('span', {}, 'Last 30 days')),
           rows.map(([k, r]) => h('button', { type: 'button', class: 'ld-src-row', 'data-src': k, onclick: () => { CT.lg = false; CT.kind = 'all'; CT.group = ''; CT.source = k === 'Added by hand' ? '' : k; renderTool(); } },
@@ -14292,6 +14304,56 @@ Drag to move · pull the right edge to change how long` },
           way('🪪', 'Your business card', 'A link and QR code; whoever saves your card can leave their details.', false, 'Open', () => openTool('cards')),
           way('📅', 'Bookings', 'Calendly or Cal.com: whoever books is a lead, with their booking.', false, 'Set up', () => openApps('calendly')),
           way('📱', 'Your phone and spreadsheets', 'Bring in the people you already know.', false, 'Import', () => ctImportSheet()))));
+  }
+  // Speed to lead: how fast new leads hear back from the team (the first email, text, stage move or Reached), and who's
+  // still waiting, oldest first.
+  function ldSpeedCard(all) {
+    const since = Date.now() - 30 * 864e5;
+    const leads = all.filter((x) => x.source && (x.createdAt || 0) >= since);
+    const durs = leads.filter((x) => x.firstTouch).map((x) => Math.max(0, x.firstTouch.at - (x.createdAt || x.firstTouch.at))).sort((a, b) => a - b);
+    const med = durs.length ? durs[Math.floor((durs.length - 1) / 2)] : null;
+    const pct = (lim) => (leads.length ? Math.round((durs.filter((d) => d <= lim).length / leads.length) * 100) + '%' : '—');
+    const waiting = all.filter((x) => ctIsLead(x) && !x.firstTouch).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    return h('section', { class: 'ld-card ld-speed' }, h('div', { class: 'ld-card-h' }, 'Speed to lead'),
+      h('div', { class: 'ld-speed-stats' },
+        h('div', { class: 'ld-stat ld-big' }, h('b', {}, med == null ? '—' : ldDur(med)), h('small', {}, 'typical time to first reply (30 days)')),
+        h('div', { class: 'ld-stat' }, h('b', {}, pct(5 * 60e3)), h('small', {}, 'answered within 5 minutes')),
+        h('div', { class: 'ld-stat' }, h('b', {}, pct(3600e3)), h('small', {}, 'within an hour')),
+        h('div', { class: 'ld-stat' + (waiting.length ? ' ld-hot' : '') }, h('b', {}, String(waiting.length)), h('small', {}, 'waiting now'))),
+      waiting.length ? h('div', { class: 'ld-waits' }, waiting.slice(0, 8).map((x) => h('div', { class: 'ld-wait-row' },
+        h('span', { class: 'ld-wait ' + ldAge(x.createdAt) }, ldDur(Date.now() - (x.createdAt || Date.now()))),
+        h('button', { type: 'button', class: 'linkish ld-wait-name', onclick: () => contactSheet(x) }, contactName(x)),
+        h('small', {}, [x.source, x.phone, x.autoReply ? '⚡ instant reply sent' : ''].filter(Boolean).join(' · ')),
+        x.phone ? h('a', { class: 'btn small', href: 'tel:' + x.phone.replace(/[^\d+]/g, '') }, 'Call') : null,
+        h('button', { type: 'button', class: 'btn small primary-btn ld-reached', onclick: () => ldReached(x) }, '✓ Reached'))))
+        : h('p', { class: 'day-hint' }, 'Nobody waiting: every lead has heard back. 👏'));
+  }
+  // The instant reply: your words, sent at once to every new lead from your website, card or bookings.
+  const LR = { data: null, busy: false, draft: null };
+  function ldReplyCard() {
+    if (!LR.data && !LR.busy) { LR.busy = true; api('GET', '/lead-reply').then((y) => { LR.data = y; }).catch(() => {}).finally(() => { LR.busy = false; if (toolOpen === 'contacts') renderTool(); }); }
+    if (!LR.data) return h('section', { class: 'ld-card ld-reply' }, h('div', { class: 'ld-card-h' }, 'Instant reply'), h('p', { class: 'day-hint' }, 'Loading…'));
+    const d = (LR.draft ||= { ...LR.data });
+    const on = h('input', { type: 'checkbox', name: 'lr-on', checked: !!d.on, onchange: () => { d.on = on.checked; } });
+    const subj = h('input', { name: 'lr-subject', value: d.subject || '', maxlength: 200, oninput: () => (d.subject = subj.value) });
+    const body = h('textarea', { name: 'lr-body', rows: 4, maxlength: 3000, oninput: () => (d.body = body.value) });
+    body.value = d.body || '';
+    const twOn = !!S.texting?.connected;
+    const sms = h('input', { type: 'checkbox', name: 'lr-sms', checked: !!d.sms, disabled: !twOn, onchange: () => { d.sms = sms.checked; } });
+    const text = h('input', { name: 'lr-text', value: d.text || '', maxlength: 600, disabled: !twOn, oninput: () => (d.text = text.value) });
+    const save = h('button', { type: 'button', class: 'btn primary-btn ld-reply-save', onclick: async () => {
+      save.disabled = true;
+      try { LR.data = await api('PATCH', '/lead-reply', { on: d.on, subject: d.subject, body: d.body, sms: d.sms, text: d.text }); LR.draft = null; toast(LR.data.on ? 'Instant reply is on' : 'Instant reply is off'); renderTool(true); }
+      catch (e) { toast(e.message); save.disabled = false; }
+    } }, 'Save');
+    return h('section', { class: 'ld-card ld-reply' + (LR.data.on ? ' is-on' : '') },
+      h('div', { class: 'ld-reply-top' }, h('div', {}, h('div', { class: 'ld-card-h' }, 'Instant reply'), h('p', { class: 'day-hint' }, 'Every new lead from your website, business card or bookings hears back the moment they reach out, by email, and by text if texting is connected. Never someone you add by hand.')),
+        h('label', { class: 'ld-switch' }, on, h('span', { class: 'ld-switch-ui', 'aria-hidden': 'true' }), h('b', {}, LR.data.on ? 'On' : 'Off'))),
+      h('div', { class: 'ld-reply-form' },
+        h('div', { class: 'ld-reply-col' }, h('div', { class: 'ld-reply-h' }, '✉️ Email'), h('label', {}, 'Subject', subj), h('label', {}, 'Message', body)),
+        h('div', { class: 'ld-reply-col' + (twOn ? '' : ' is-off') }, h('div', { class: 'ld-reply-h' }, '💬 Text'), h('label', { class: 'pick' }, sms, ' Also text them'), h('label', {}, 'Message', text),
+          twOn ? null : h('small', { class: 'muted' }, 'Connect texting in Apps & Integrations to text them too.')),
+        h('div', { class: 'ld-reply-foot' }, h('small', { class: 'hint' }, '{first_name}, {name} and {business} are filled in for each lead.'), save)));
   }
   // ----- contact groups: vendors, inspectors, a lawyer, partners, mentors… (2026-11-19) -----
   const CG_START = [['🧾', 'Customers'], ['🚚', 'Vendors & suppliers'], ['🛠️', 'Subcontractors'], ['🔍', 'Inspectors'], ['🤝', 'Partners'], ['🧭', 'Mentors & advisors'], ['⚖️', 'Legal & accounting'], ['🏠', 'Personal']];
@@ -26625,7 +26687,9 @@ Drag to move · pull the right edge to change how long` },
   // What you add (text, dates, checks, your signature, form answers) stays in the viewer until you save a copy;
   // the original file never changes. Sending for signature places boxes for the other person to fill instead.
   const SG = { mine: {}, dims: {}, list: [], filter: null };
-  const PDF_SIZE = { text: [20, 14], date: [72, 14], check: [12, 12], sig: [150, 45], ini: [48, 30], name: [150, 18] }; // points
+  const PDF_SIZE = { text: [20, 14], date: [72, 14], check: [12, 12], sig: [150, 45], ini: [48, 30], name: [150, 18], white: [140, 18], box: [160, 60], hl: [140, 14], line: [200, 6], img: [140, 90] }; // points
+  // The editor's own marks (step 5, 2026-11-29): white-out, a box, a highlight, a line and a picture.
+  const EDIT_MARKS = ['white', 'box', 'hl', 'line', 'img'];
   const SEND_TOOLS = [['sig', 'Signature'], ['ini', 'Initials'], ['date', 'Date signed'], ['name', 'Name'], ['text', 'Text box']];
   const FIELD_NAME = Object.fromEntries(SEND_TOOLS);
   const SIGN_STATUS = { sent: 'Sent', viewed: 'Opened', signed: 'Signed', declined: 'Declined', void: 'Cancelled', expired: 'Expired' };
@@ -26686,7 +26750,7 @@ Drag to move · pull the right edge to change how long` },
   function pdfView(it, { docked = false, sign = false, mine = false, onSigned = null, ask = null } = {}) {
     const key = `${it.id}:${it.editedAt || it.createdAt}:${docked ? 'dock' : 'full'}${sign ? ':sign' : ''}`;
     if (!mine && !ask && pdfViews.has(key)) return pdfViews.get(key);
-    const P = { marks: [], form: {}, fields: [], tool: null, sending: sign, zoom: 1, doc: null, view: null, width: 0, run: 0 };
+    const P = { marks: [], form: {}, fields: [], tool: null, sending: sign, zoom: 1, doc: null, view: null, width: 0, run: 0, color: '#16161a', img: null, pages: null };
     const bar = h('div', { class: 'pdf-bar' });
     const hint = h('div', { class: 'pdf-hint hidden' });
     const host = h('div', { class: 'pdf-pages' }, h('p', { class: 'day-hint' }, 'Opening…'));
@@ -26695,7 +26759,7 @@ Drag to move · pull the right edge to change how long` },
     if (!mine && !ask) pdfViews.set(key, el);
     if (pdfViews.size > 6) pdfViews.delete(pdfViews.keys().next().value);
     const marks = () => (P.sending ? P.fields : P.marks);
-    const dirty = () => P.marks.length > 0 || Object.keys(P.form).length > 0;
+    const dirty = () => P.marks.length > 0 || Object.keys(P.form).length > 0 || !!P.pages;
 
     async function layout() {
       if (!P.doc || !el.isConnected) return;
@@ -26731,6 +26795,12 @@ Drag to move · pull the right edge to change how long` },
       };
       if (!P.sending) for (const f of await ColumnPdf.fields(p)) p.layer.append(formInput(p, f));
       for (const m of marks()) if (m.page === p.n) p.layer.append(markEl(p, m));
+      // What Pages will do to this page, once saved.
+      if (P.pages && !P.sending) {
+        const at = P.pages.findIndex((x) => x.from == null && x.n === p.n);
+        const rot = at >= 0 ? P.pages[at].rot : 0;
+        p.layer.append(h('div', { class: 'pdf-pg-badge' + (at < 0 ? ' out' : '') }, at < 0 ? 'Taken out' : `Page ${at + 1}${rot ? ` · turned ${rot}°` : ''}`));
+      }
     }
     const refill = () => P.view?.pages.forEach(fillPage);
 
@@ -26739,8 +26809,11 @@ Drag to move · pull the right edge to change how long` },
       const s = p.vp.scale;
       let [w, ht] = PDF_SIZE[t];
       if (!P.sending && (t === 'sig' || t === 'ini')) ht = clamp(w / (SG.dims[t] || 3), 14, 80);
+      if (t === 'img' && P.img) ht = w / P.img.ratio;
       const m = { id: markId(), type: t, ...ColumnPdf.toPdf(p, x, y - (ht * s) / 2, w * s, ht * s) };
-      if (!P.sending && (t === 'text' || t === 'date')) Object.assign(m, { type: 'text', text: t === 'date' ? new Date().toLocaleDateString() : '', size: 11 });
+      if (!P.sending && (t === 'text' || t === 'date')) Object.assign(m, { type: 'text', text: t === 'date' ? new Date().toLocaleDateString() : '', size: 11, ...(P.color !== '#16161a' ? { color: P.color } : {}) });
+      if (['box', 'line'].includes(t)) m.color = P.color;
+      if (t === 'img') { m.src = P.img.src; m.ratio = P.img.ratio; }
       marks().push(m);
       const node = markEl(p, m);
       p.layer.append(node);
@@ -26768,7 +26841,7 @@ Drag to move · pull the right edge to change how long` },
         const [x0, y0] = [e.clientX, e.clientY];
         const b = ColumnPdf.fromPdf(p, m);
         const [W, H] = [p.el.clientWidth, p.el.clientHeight];
-        const ratio = !P.sending && ['sig', 'ini', 'check'].includes(m.type) ? b.w / b.h : 0;
+        const ratio = !P.sending && ['sig', 'ini', 'check', 'img'].includes(m.type) ? b.w / b.h : 0;
         const move = (ev) => {
           let { left, top, w, h: ht } = b;
           if (how === 'move') {
@@ -26810,13 +26883,18 @@ Drag to move · pull the right edge to change how long` },
           changed();
         });
         input.addEventListener('blur', () => setTimeout(() => !m.text.trim() && !node.contains(document.activeElement) && drop(), 150));
+        const paint = () => { input.style.color = m.color || ''; input.style.fontWeight = m.bold ? '700' : ''; };
+        const boldBtn = h('button', { title: 'Bold', 'aria-pressed': String(!!m.bold), onclick: () => { m.bold = !m.bold; boldBtn.setAttribute('aria-pressed', String(!!m.bold)); paint(); changed(); } }, h('b', {}, 'B'));
         node.append(input, h('span', { class: 'pm-tools' }, grip,
-          h('button', { title: 'Smaller', onclick: () => size(-1) }, 'A−'), h('button', { title: 'Bigger', onclick: () => size(1) }, 'A+'), x));
+          h('button', { title: 'Smaller', onclick: () => size(-1) }, 'A−'), h('button', { title: 'Bigger', onclick: () => size(1) }, 'A+'), boldBtn, x));
+        paint();
         fit();
         return node;
       }
       if (P.sending) node.append(h('span', { class: 'pm-label' }, FIELD_NAME[m.type]));
       else if (m.type === 'check') node.append(h('span', { class: 'pm-check' }, '✓'));
+      else if (m.type === 'img') node.append(h('img', { src: m.src, alt: 'Picture', draggable: 'false' }));
+      else if (EDIT_MARKS.includes(m.type)) node.append(h('span', { class: 'pm-shape', style: m.color ? `--pm:${m.color}` : '' }));
       else node.append(h('img', { src: SG.mine[m.type], alt: m.type === 'sig' ? 'Your signature' : 'Your initials', draggable: 'false' }));
       node.addEventListener('pointerdown', (e) => !e.target.closest('button, .pm-size') && drag(e, 'move'));
       node.append(h('span', { class: 'pm-tools' }, x), h('span', { class: 'pm-size', title: 'Drag to resize', onpointerdown: (e) => drag(e, 'size') }));
@@ -26871,6 +26949,21 @@ Drag to move · pull the right edge to change how long` },
     }
     function pick(t) {
       if (!P.sending && (t === 'sig' || t === 'ini') && !SG.mine[t]) return signatureSheet(t, () => pick(t));
+      // A picture: chosen first (PNG or JPEG, what a PDF takes), then placed with a click.
+      if (t === 'img' && P.tool !== 'img') {
+        const f = h('input', { type: 'file', accept: 'image/png,image/jpeg', class: 'hidden' });
+        f.addEventListener('change', () => {
+          const file = f.files[0];
+          f.remove();
+          if (!file) return;
+          if (file.size > 2_000_000) return toast('Keep the picture under 2 MB.');
+          const rd = new FileReader();
+          rd.onload = () => { const im = new Image(); im.onload = () => { P.img = { src: rd.result, ratio: im.width / im.height || 1 }; setTool('img'); }; im.src = rd.result; };
+          rd.readAsDataURL(file);
+        });
+        document.body.append(f);
+        return f.click();
+      }
       setTool(P.tool === t ? null : t);
     }
     let was = null;
@@ -26902,6 +26995,10 @@ Drag to move · pull the right edge to change how long` },
           h('span', { class: 'pdf-sep' }),
           tool('text', 'Text', 'Type anywhere on the page'), tool('date', 'Date', 'Today’s date'), tool('check', '✓', 'A checkmark'),
           tool('sig', 'Sign', 'Your signature'), tool('ini', 'Initials', 'Your initials'),
+          h('span', { class: 'pdf-sep' }),
+          tool('white', 'White-out', 'Cover something up'), tool('box', 'Box', 'A box around something'), tool('hl', 'Highlight', 'Highlight something'), tool('line', 'Line', 'A line'), tool('img', 'Picture', 'A picture or logo'),
+          (() => { const c = h('input', { type: 'color', class: 'pdf-color', value: P.color, title: 'Colour for text, boxes and lines', 'aria-label': 'Colour' }); c.addEventListener('input', () => { P.color = c.value; }); return c; })(),
+          h('button', { class: 'btn small' + (P.pages ? ' on' : ''), 'data-act': 'pdf-pages', title: 'Turn, take out, reorder or add pages', onclick: pagesSheet }, 'Pages'),
           h('span', { class: 'pdf-gap' }),
           dirty() ? h('button', { class: 'btn small primary-btn', title: 'Saves a new PDF next to this one. This one stays as it is.', onclick: saveCopy }, mine ? 'Done: save the signed copy' : 'Save a copy') : null,
           h('button', { class: 'btn small', title: 'Get someone else’s signature', onclick: () => sendMode(true) }, 'Send for signature'),
@@ -26917,10 +27014,11 @@ Drag to move · pull the right edge to change how long` },
       btn.disabled = true;
       btn.textContent = 'Saving…';
       try {
-        const list = P.marks.filter((m) => m.type !== 'text' || m.text.trim()).map(({ id, type, page, x, y, w, h: ht, text, size }) => ({ id, type, page, x, y, w, h: ht, text, size }));
-        const item = await api('POST', `/pdf/${it.id}/save`, { marks: list, form: P.form });
+        const list = P.marks.filter((m) => m.type !== 'text' || m.text.trim()).map(({ id, type, page, x, y, w, h: ht, text, size, color, bold, src }) => ({ id, type, page, x, y, w, h: ht, text, size, color, bold, src }));
+        const item = await api('POST', `/pdf/${it.id}/save`, { marks: list, form: P.form, ...(P.pages ? { pages: P.pages.map(({ n, rot, from }) => ({ n, rot, ...(from ? { from } : {}) })) } : {}) });
         P.marks = [];
         P.form = {};
+        P.pages = null;
         refill();
         drawBar();
         if (onSigned) return onSigned(item);
@@ -26930,6 +27028,32 @@ Drag to move · pull the right edge to change how long` },
         btn.disabled = false;
         btn.textContent = 'Save a copy';
       }
+    }
+    // Pages: turn, take out, put in another order, or add another PDF's pages. Saved with the copy.
+    function pagesSheet() {
+      const n = P.doc?.numPages || 0;
+      let list = P.pages ? P.pages.map((x) => ({ ...x })) : Array.from({ length: n }, (_, i) => ({ n: i, rot: 0 }));
+      const box = h('div', { class: 'pdf-pg-list' });
+      const draw = () => box.replaceChildren(...list.map((x, i) => h('div', { class: 'pdf-pg-row', 'data-pg': i },
+        h('b', {}, `${i + 1}.`), h('span', { class: 'pdf-pg-name' }, x.from ? `${x.name} · page ${x.n + 1}` : `Page ${x.n + 1}`, x.rot ? h('small', { class: 'muted' }, ` · turned ${x.rot}°`) : null),
+        h('button', { class: 'btn small', title: 'Move up', 'aria-label': 'Move up', disabled: !i || null, onclick: () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; draw(); } }, '↑'),
+        h('button', { class: 'btn small', title: 'Move down', 'aria-label': 'Move down', disabled: i === list.length - 1 || null, onclick: () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; draw(); } }, '↓'),
+        h('button', { class: 'btn small', title: 'Turn', 'aria-label': 'Turn', 'data-act': 'pg-turn', onclick: () => { x.rot = (x.rot + 90) % 360; draw(); } }, '↻'),
+        h('button', { class: 'btn small danger', title: 'Take out', 'aria-label': 'Take out', 'data-act': 'pg-out', disabled: list.length < 2 || null, onclick: () => { list.splice(i, 1); draw(); } }, '✕'))));
+      const add = async (e) => {
+        const pdfs = S.items.filter((x) => kind(x) === 'pdf' && x.status !== 'uploading' && x.id !== it.id).slice(0, 60);
+        if (!pdfs.length) return toast('No other PDFs here to add pages from.');
+        openMenu(e.currentTarget, [{ head: 'Add all its pages' }, ...pdfs.map((x) => ({ label: x.name, run: async () => {
+          try { const d = await ColumnPdf.open(fileUrl(x)); list.push(...Array.from({ length: d.numPages }, (_, i) => ({ n: i, rot: 0, from: x.id, name: x.name.replace(/\.pdf$/i, '') }))); draw(); } catch { toast('Couldn’t open that PDF.'); }
+        } }))]);
+      };
+      draw();
+      sheet('Pages', [h('p', { class: 'day-hint' }, 'They change when you save a copy. This PDF stays as it is.'), box, h('button', { type: 'button', class: 'linkish', 'data-act': 'pg-add', onclick: add }, '+ Add pages from another PDF')], () => {
+        const same = list.length === n && list.every((x, i) => !x.from && x.n === i && !x.rot);
+        P.pages = same ? null : list;
+        refill();
+        drawBar();
+      }, 'Done');
     }
     drawBar();
     return el;

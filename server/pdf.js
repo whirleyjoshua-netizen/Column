@@ -57,9 +57,11 @@ function fillForm(doc, font, values) {
 }
 
 // marks: [{ type: text|check|image, page, x, y, w, h, text, size, image }]; images: { key: PNG bytes }.
+const markRgb = (h, dflt = INK) => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(h || ''); return m ? rgb(parseInt(m[1], 16) / 255, parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255) : dflt; };
 export async function stampPdf(bytes, { marks = [], form = {}, images = {}, flatten = false } = {}) {
   const doc = await loadPdf(bytes);
   const font = await doc.embedFont(StandardFonts.Helvetica);
+  let bold = null;
   const pages = doc.getPages();
   const embedded = {};
   fillForm(doc, font, form);
@@ -68,12 +70,25 @@ export async function stampPdf(bytes, { marks = [], form = {}, images = {}, flat
     if (!page) continue;
     const { at, rotate } = placer(page, m);
     if (m.type === 'text') {
-      const text = safeText(font, m.text || '');
+      const f = m.bold ? (bold ||= await doc.embedFont(StandardFonts.HelveticaBold)) : font;
+      const text = safeText(f, m.text || '');
       if (!text.trim()) continue;
       // Shrinks to fit the box when a filled-in answer runs long.
       let size = m.size || Math.min(14, m.h * 0.72);
-      while (size > 5 && font.widthOfTextAtSize(text, size) > Math.max(m.w, 40) * 1.02 && !m.size) size -= 0.5;
-      page.drawText(text, { ...at(0, Math.max(0, (m.h - size) / 2) + size * 0.18), size, font, color: INK, rotate });
+      while (size > 5 && f.widthOfTextAtSize(text, size) > Math.max(m.w, 40) * 1.02 && !m.size) size -= 0.5;
+      page.drawText(text, { ...at(0, Math.max(0, (m.h - size) / 2) + size * 0.18), size, font: f, color: markRgb(m.color), rotate });
+    } else if (m.type === 'white' || m.type === 'box' || m.type === 'hl') {
+      // White-out covers what's under it; a box is an outline; a highlight is see-through yellow (or its colour).
+      const o = at(0, 0);
+      if (m.type === 'white') page.drawRectangle({ x: o.x, y: o.y, width: m.w, height: m.h, color: rgb(1, 1, 1), rotate });
+      else if (m.type === 'box') page.drawRectangle({ x: o.x, y: o.y, width: m.w, height: m.h, borderColor: markRgb(m.color), borderWidth: m.width || 1.5, rotate });
+      else page.drawRectangle({ x: o.x, y: o.y, width: m.w, height: m.h, color: markRgb(m.color, rgb(1, 0.87, 0.2)), opacity: 0.4, rotate });
+    } else if (m.type === 'line') {
+      page.drawLine({ start: at(0, m.h / 2), end: at(m.w, m.h / 2), thickness: m.width || 1.5, color: markRgb(m.color) });
+    } else if (m.type === 'img' && m.src) {
+      const raw = Buffer.from(String(m.src).split(',')[1] || '', 'base64');
+      const pic = /^data:image\/png/.test(m.src) ? await doc.embedPng(raw) : await doc.embedJpg(raw);
+      page.drawImage(pic, { ...at(0, 0), width: m.w, height: m.h, rotate });
     } else if (m.type === 'check') {
       const s = Math.min(m.w, m.h);
       const [a, b, c] = [at(s * 0.15, s * 0.5), at(s * 0.4, s * 0.18), at(s * 0.88, s * 0.85)];
@@ -93,6 +108,20 @@ export async function stampPdf(bytes, { marks = [], form = {}, images = {}, flat
     } catch {}
   }
   return doc;
+}
+
+// Pages in a new order: { n } an existing page, or { from: index into others, n } a page of another PDF, each with a
+// turn (0, 90, 180, 270) added to its own. Returns a new document.
+export async function arrangePages(doc, pages, others = []) {
+  const out = await PDFDocument.create();
+  for (const p of pages) {
+    const src = p.from == null ? doc : others[p.from];
+    if (!src) continue;
+    const [copy] = await out.copyPages(src, [p.n]);
+    if (p.rot) copy.setRotation(degrees((((copy.getRotation().angle + p.rot) % 360) + 360) % 360));
+    out.addPage(copy);
+  }
+  return out;
 }
 
 // The last page of a signed copy: what was signed, by whom, and everything that happened to the request.

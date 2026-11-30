@@ -60,7 +60,8 @@ try {
   r = await mo('POST', '/contacts', { name: 'Dana Fox', phone: '602 555 0101' });
   ok(r.status === 200, 'and add someone');
   const danaId = r.body.id || r.body.contact?.id;
-  ok((await mo('DELETE', '/contacts/' + danaId)).status === 403 && (await mo('POST', '/contact-groups', { name: 'Vendors' })).status === 403, 'but removing contacts and managing groups stay with owners and admins');
+  ok((await mo('DELETE', '/contacts/' + danaId)).status === 403, 'but removing contacts stays with owners and admins');
+  ok((await mo('POST', '/contact-groups', { name: 'Mo’s list' })).status === 200, 'lists are anyone’s to make (the owner, 2026-11-29)');
   ok((await mo('GET', '/workload?week=' + week)).status === 200 && (await mo('GET', '/forecast')).status === 200, 'and the team’s schedule (workload and the weeks ahead)');
   ok((await mo('GET', '/inventory')).status === 200, 'Inventory is back for him');
 
