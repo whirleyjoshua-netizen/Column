@@ -2040,13 +2040,18 @@
       h('b', {}, `${r.length} repl${r.length === 1 ? 'y' : 'ies'}`), ` · ${who} · `, h('span', { 'data-ago': last }, ago(last)));
   }
 
+  // A steady colour for a person, from their name.
+  const PERSON_COLORS = ['#6b4cf0', '#0e9f6e', '#e8590c', '#0b7bd8', '#c2255c', '#7048e8', '#2f9e44', '#d9480f', '#1c7ed6', '#ae3ec9'];
+  const personColor = (name) => { let n = 0; for (const ch of String(name || '')) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return PERSON_COLORS[n % PERSON_COLORS.length]; };
   function messageEl(it, view = '') {
     const mine = isMine(it);
     const atMe = mentionsMe(it);
     const links = linksIn(it.text);
     const text = links.length ? stripLinks(it.text) : it.text;
-    return h('article', { class: 'msg' + (mine ? ' mine' : '') + (atMe ? ' at-me' : '') },
-      h('div', { class: 'who', draggable: 'true', title: 'Drag into a pinned stack to keep it', ondragstart: (e) => { S.internalDrag = true; S.dragItem = { it, at: Date.now() }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', plainText(it.text)); }, ondragend: () => (S.internalDrag = false) }, `${mine ? 'You' : it.by} · ${it.device} · `, h('span', { 'data-ago': it.createdAt }, ago(it.createdAt)),
+    // Someone else's message has their initial in an orb of their own colour (shown on the Chat page, the owner 2026-11-29).
+    const av = mine ? null : h('span', { class: 'msg-av', 'aria-hidden': 'true', style: `--orb:${personColor(it.by)}` }, String(it.by || '?').trim().charAt(0).toUpperCase() || '?');
+    return h('article', { class: 'msg' + (mine ? ' mine' : '') + (atMe ? ' at-me' : '') }, av,
+      h('div', { class: 'who', draggable: 'true', title: 'Drag into a pinned stack to keep it', ondragstart: (e) => { S.internalDrag = true; S.dragItem = { it, at: Date.now() }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', plainText(it.text)); }, ondragend: () => (S.internalDrag = false) }, h('b', { class: 'who-n' }, mine ? 'You' : it.by), ` · ${it.device} · `, h('span', { 'data-ago': it.createdAt }, ago(it.createdAt)),
         it.editedAt ? h('span', { class: 'edited', title: 'Edited ' + new Date(it.editedAt).toLocaleString() }, ' · edited') : null),
       it.form ? formCardEl(it) : text ? h('div', { class: 'bubble', html: mentionify(linkify(text)) }) : null,
       links.length ? h('div', { class: 'links' }, links.map(linkEl)) : null,
@@ -4008,7 +4013,6 @@
   }
   function markTabs() {
     dockPageChanged();
-    setTimeout(renderPageTabs);
     setTimeout(shellMark);
     const jobs = !$('#projects').classList.contains('hidden') && splitOpen !== 'projects' && !$('#projects').classList.contains('pj-pop'); // a popped-up job isn't Boards
     const work = workOpen();
@@ -17357,7 +17361,7 @@ Drag to move · pull the right edge to change how long` },
   function btClose(id) {
     const s = btState(), boards = btBoards(), i = boards.indexOf(id);
     s.tabs = s.tabs.filter((x) => x !== id);
-    if (isPageTab(id)) { btSave(); renderPageTabs(); if (!$('#projects').classList.contains('hidden')) renderProjects(); return; }
+    if (isPageTab(id)) { btSave(); renderProjects(); return; }
     if (s.active === id || PR.open === id) {
       const left = btBoards();
       s.active = left[Math.min(Math.max(i, 0), left.length - 1)] || null;
@@ -17369,33 +17373,30 @@ Drag to move · pull the right edge to change how long` },
     btSave();
     renderProjects();
   }
-  // What's showing, as a tab: a doc, a campaign, a tool page, a Workspace page. Boards has its own + (a new board).
-  function btHereGo() {
-    if (!$('#projects').classList.contains('hidden') || !$('#settings').classList.contains('hidden')) return null;
-    if (DV.doc?.id) return 'pin:doc:' + DV.doc.id;
-    if (toolOpen) return (BAR_ITEMS[toolOpen] ? 'tab:' : 'tool:') + toolOpen;
-    if (S.tab === 'camps' && K.open) return 'pin:camp:' + K.open;
-    if (S.tab === 'home') return 'tab:home';
-    if (BAR_ITEMS[S.tab]?.view) return 'tab:' + S.tab;
-    return null;
-  }
-  function btAddHere() {
-    const go = btHereGo();
-    if (!go) return;
+  // Pages that can be a tab (the owner, 2026-11-29: page tabs only on the Boards page): from Boards' + menu.
+  const BT_PAGES = ['tab:home', 'tab:day', 'tab:jobs', 'tab:contacts', 'tab:money', 'tab:camps', 'tab:docs', 'tab:chat', 'tab:automations', 'tab:agents', 'tool:inventory', 'tool:map', 'tool:whiteboard', 'tool:cards', 'tool:signs', 'tool:meetings', 'tool:vault'];
+  function btAddPage(go) {
     const id = 'go:' + go, s = btState();
     if (s.tabs.includes(id)) return toast('It’s a tab already');
     if (btTabs().length >= 20) return toast('That’s 20 tabs. Close one first.');
     s.tabs.push(id);
     btSave();
-    renderPageTabs();
-    toast(`${pageTab(id)?.name || 'This page'} is a tab now`);
+    renderProjects();
+    toast(`${pageTab(id)?.name || 'That page'} is a tab now`);
   }
-  // One tab of either kind, the same in Boards' row and in the row above every other page.
+  // Boards' +: a new board, or a page kept as a tab.
+  function btAddMenu(anchor) {
+    const have = new Set(btState().tabs);
+    const pages = BT_PAGES.map((go) => ({ go, t: pageTab('go:' + go) })).filter((x) => x.t && !have.has('go:' + x.go));
+    openMenu(anchor, [{ label: '🗂️ New board…', run: newBoardSheet },
+      ...(pages.length ? [{ head: 'A page as a tab' }, ...pages.map(({ go, t }) => ({ label: `${t.icon || '▦'} ${t.name}`.replace(/^▦ /, ''), run: () => btAddPage(go) }))] : [])]);
+  }
+  // One tab of either kind, in Boards' row.
   function btTabEl(id) {
     if (isPageTab(id)) {
       const t = pageTab(id), on = appOn(t.go);
       return h('div', { class: 'bt-tab bt-page' + (on ? ' on' : ''), role: 'tab', 'aria-selected': String(on), 'data-page': t.go, title: t.name,
-        onclick: () => { if (!appOn(t.go)) { closeProjects(); appGo(t.go); setTimeout(renderPageTabs, 0); } },
+        onclick: () => { closeProjects(); appGo(t.go); },
         onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); btClose(id); } } },
         t.html ? h('span', { class: 'bt-ic', 'aria-hidden': 'true', html: t.html }) : h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, t.icon || '▦'), h('span', { class: 'bt-name' }, t.name),
         h('button', { type: 'button', class: 'bt-x', 'aria-label': 'Close ' + t.name, title: 'Close tab', onclick: (e) => { e.stopPropagation(); btClose(id); } }, '×'));
@@ -17407,24 +17408,6 @@ Drag to move · pull the right edge to change how long` },
       onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); btClose(id); } } },
       h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, p.icon || '🗂️'), h('span', { class: 'bt-name' }, p.name), p.private ? h('small', { class: 'bt-lock', title: 'Private' }, '🔒') : null,
       h('button', { type: 'button', class: 'bt-x', 'aria-label': 'Close ' + p.name, title: 'Close tab', onclick: (e) => { e.stopPropagation(); btClose(id); } }, '×'));
-  }
-  // The row above every full-size page that isn't Boards: your tabs, and + This page. Boards draws its own (btStrip).
-  function renderPageTabs() {
-    const nav = $('#pageTabs');
-    if (!nav) return;
-    const show = S.token && document.body.classList.contains('wide') && $('#projects').classList.contains('hidden') && $('#settings').classList.contains('hidden') && toolOn('projects') && memberMay('projects');
-    nav.hidden = !show;
-    document.body.classList.toggle('tabs-on', !!show);
-    if (!show) return nav.replaceChildren();
-    const here = btHereGo(), saved = here && btState().tabs.includes('go:' + here);
-    nav.replaceChildren(
-      h('button', { type: 'button', class: 'bt-all', 'aria-label': 'Boards', title: 'Boards', html: TAB_IC.projects || '▦', onclick: () => showProjects() }),
-      ...btTabs().map(btTabEl),
-      ...(here && !saved ? [h('button', { type: 'button', class: 'bt-add bt-add-page', title: 'Keep this page as a tab', onclick: btAddHere }, '+ This page')] : []));
-    // Tool pages start under this row, not under Workspace's tabs (markTabs measures those first).
-    const r = nav.getBoundingClientRect(), top = $('#main').getBoundingClientRect().top;
-    document.body.style.setProperty('--tabs-in', (r.bottom - top) + 'px');
-    document.body.style.setProperty('--tabs-y', r.bottom + 'px');
   }
   async function btStart() {
     const id = btActive();
@@ -17448,11 +17431,12 @@ Drag to move · pull the right edge to change how long` },
     project: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
     done: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   };
-  // ----- a Job board's flow (Boards step 2, the owner 2026-11-29: "a little menu that allows to connect to job flow …
-  // SUPER SIMPLE"; agreed with column-50: a board's columns ARE its flows' phases, so nothing is moved between boards) -----
-  const pjFlowsOn = (p, t) => (JB.flows || []).filter((f) => !f.archived && (() => { const l = jbListOf(f); return l.p?.id === p.id && l.t?.id === t.id; })());
-  // The flow + New job on this board starts on: the board's pick, if it's published, on this list and not archived.
-  const pjFlowOf = (p, t) => (p.flowId && pjFlowsOn(p, t).find((f) => f.id === p.flowId && f.version)) || null;
+  // ----- a Job board's flow (the owner, 2026-11-29: "the job flow dictates whats on the boards tab … the columns literal
+  // titles need to be what was created in the job flow builder … when switching the job flow from the job flow icon on
+  // the boards page.. the current page should switch (the titles and flow of the columns)"). Flows are the team's,
+  // not a board's: ⚡ ▾ lists every one, and picking one puts this board on it (POST /job-flows/:id/use): its columns
+  // become the flow's and new jobs on it start on that flow. Another flow on another board: another board tab. -----
+  const pjFlowOf = (p, t) => { const f = p.flowId && (JB.flows || []).find((x) => x.id === p.flowId && x.version && !x.archived); return f && jbOnBoard(f, p, t) ? f : null; };
   function pjFlowBtn(p, t) {
     if (pjKind(p) !== 'job' || !jbIsJobList(t)) return null;
     if (!JB.flows) { jbLoad(); return null; }
@@ -17460,45 +17444,42 @@ Drag to move · pull the right edge to change how long` },
     const label = cur ? cur.name : 'None';
     // A member sees which flow it is (from the board: members may not have the flow itself), no menu.
     // Just ⚡ ▾ to the left of All boards (the owner, 2026-11-29); which flow it is shows on hover and to screen readers.
-    if (!amAdmin()) return p.flow ? h('span', { class: 'pj-flow is-ro is-on', role: 'img', 'aria-label': `Flow: ${p.flow.name}`, title: `Flow: ${p.flow.name}. New jobs on this board start on it` }, '⚡') : null;
-    return h('button', { type: 'button', class: 'pj-flow' + (cur ? ' is-on' : ''), 'aria-haspopup': 'menu', 'aria-label': `Flow: ${label}`, title: `Flow: ${label}. The job flow new jobs on this board start on`, onclick: (e) => pjFlowMenu(e.currentTarget, p, t) }, '⚡', h('span', { class: 'pj-flow-caret', 'aria-hidden': 'true' }, '▾'));
+    if (!amAdmin()) return p.flow ? h('span', { class: 'pj-flow is-ro is-on', role: 'img', 'aria-label': `Flow: ${p.flow.name}`, title: `Flow: ${p.flow.name}. This board's columns are its phases` }, p.flow.icon || '⚡') : null;
+    return h('button', { type: 'button', class: 'pj-flow' + (cur ? ' is-on' : ''), 'aria-haspopup': 'menu', 'aria-label': `Flow: ${label}`, title: `Job flow: ${label}. Switch it and the board's columns switch too`, onclick: (e) => pjFlowMenu(e.currentTarget, p, t) }, cur?.icon || '⚡', h('span', { class: 'pj-flow-caret', 'aria-hidden': 'true' }, '▾'));
   }
   async function pjSetFlow(p, id, quiet) {
     try { const y = await api('PATCH', '/projects/' + p.id, { flowId: id }); prUpsertProject(y); renderProjects(); if (!quiet) toast(id ? 'New jobs on this board start on that flow' : 'New jobs on this board aren’t on a flow'); } catch (e) { toast(e.message); }
   }
   function pjFlowMenu(anchor, p, t) {
-    const on = pjFlowsOn(p, t), cur = pjFlowOf(p, t);
-    const others = (JB.flows || []).filter((f) => !f.archived && f.version && !on.includes(f));
+    const cur = pjFlowOf(p, t);
+    const all = (JB.flows || []).filter((f) => !f.archived).sort((a, b) => (b.version ? 1 : 0) - (a.version ? 1 : 0) || a.name.localeCompare(b.name));
     openMenu(anchor, [
-      { head: 'Flows on this board' },
-      ...(on.length ? on.map((f) => ({ label: `${f.icon || '⚡'} ${f.name}${f.version ? '' : ' (draft: finish it in Job Flows)'}`, on: cur?.id === f.id, run: () => (f.version ? pjSetFlow(p, f.id) : jbEdit(f)) })) : [{ head: 'None yet' }]),
-      cur ? { label: 'No flow (plain jobs)', run: () => pjSetFlow(p, null) } : null,
+      { head: 'Job flows' },
+      ...(all.length ? all.map((f) => ({ label: `${f.icon || '⚡'} ${f.name}${f.version ? '' : ' (draft: finish it in Job Flows)'}`, on: cur?.id === f.id, run: () => (!f.version ? jbEdit(f) : cur?.id === f.id ? null : pjSwitchFlow(p, t, f)) })) : [{ head: 'None yet' }]),
       { head: '' },
       cur ? { label: `✎ Edit ${cur.name}`, run: () => jbEdit(cur) } : null,
-      { label: '+ Build a flow for this board', run: () => jbNewFlow({ p, t }) },
-      others.length ? { label: 'Use a flow from another board…', run: () => pjFlowFromOther(p, t, others) } : null,
+      { label: '+ New job flow', run: () => jbTemplateFlow() },
+      cur ? { label: 'No flow (plain jobs)', run: () => pjSetFlow(p, null) } : null,
     ].filter(Boolean));
   }
-  // Another board's flow, copied onto this board's list (it keeps the phases this board has). A board with no jobs yet
-  // takes that flow's board's columns first, so the flow lands whole; one with jobs keeps its columns.
-  function pjFlowFromOther(p, t, others) {
-    sheet('Use a flow from another board', [h('p', { class: 'hint' }, prRecs(p.id).some((r) => r.typeId === t.id) ? 'It’s copied onto this board. This board keeps its columns; steps that move a job to a column it doesn’t have stay where they are.' : 'It’s copied onto this board, and this empty board takes that flow’s columns.'),
-      h('div', { class: 'new-list' }, others.map((f) => { const l = jbListOf(f); return h('button', { type: 'button', class: 'more-row', 'data-flow': f.id, onclick: async (e) => {
-        e.currentTarget.disabled = true;
-        try {
-          const src = l.t && jbStageField(l.t), mine = jbStageField(t);
-          if (src && mine && !prRecs(p.id).some((r) => r.typeId === t.id)) await prSchema(p, { op: 'updateField', typeId: t.id, fieldId: mine.id, choices: src.choices.map((c) => ({ label: c.label, color: c.color })) });
-          const copy = await api('POST', `/job-flows/${f.id}/copy`, { list: { projectId: p.id, typeId: t.id } });
-          // It's this board's own flow now: the same name, not "(copy)", unless this board already has one called that.
-          if (!pjFlowsOn(p, t).some((x) => x.name === f.name)) await api('PATCH', `/job-flows/${copy.id}`, { name: f.name }).catch(() => {});
-          let pub = copy;
-          try { await api('POST', `/job-flows/${copy.id}/publish`); pub = (await api('GET', '/job-flows')).flows.find((x) => x.id === copy.id) || copy; } catch (err) { toast(err.message); }
-          JB.flows = [...(JB.flows || []).filter((x) => x.id !== pub.id), pub];
-          closeSheet();
-          if (pub.version) await pjSetFlow(p, pub.id, true); else return jbEdit(pub);
-          toast(`${f.name} is on this board now`);
-        } catch (err) { toast(err.message); e.currentTarget.disabled = false; }
-      } }, h('span', { class: 'app-ic' }, f.icon || '⚡'), h('span', { class: 'more-l' }, h('b', {}, f.name), h('small', {}, l.p ? `On ${l.p.name}` : '')), h('span', { class: 'more-chev', 'aria-hidden': 'true' }, '›')); }))]);
+  // Switching: what the board's columns become, and where the jobs in a column the flow hasn't got go, then Switch.
+  async function pjSwitchFlow(p, t, f) {
+    let y;
+    try { y = await api('GET', `/job-flows/${f.id}/use?projectId=${encodeURIComponent(p.id)}&typeId=${encodeURIComponent(t.id)}`); } catch (e) { return toast(e.message); }
+    const moving = y.moved.reduce((n, x) => n + x.n, 0);
+    sheet(`Switch ${p.name} to ${f.name}?`, [
+      h('p', { class: 'hint' }, 'The board’s columns become this flow’s, and new jobs on it start on it.'),
+      h('div', { class: 'pjs-cols', 'data-cols': '' }, y.columns.map((c, i) => h('span', { class: 'pjs-col', 'data-color': c.color || '' }, i ? h('span', { class: 'pjs-arrow', 'aria-hidden': 'true' }, '→') : null, h('span', { class: 'pjs-name' }, c.label)))),
+      moving ? h('p', { class: 'pjs-move', 'data-moving': moving }, `${plural(moving, 'job')} in ${y.moved.map((x) => x.from || 'no column').join(', ')} ${moving === 1 ? 'goes' : 'go'} to ${y.to}: this flow hasn’t got ${y.moved.length === 1 ? 'that column' : 'those columns'}.`) : null,
+      y.renamed.length ? h('small', { class: 'muted' }, 'Renamed: ' + y.renamed.map(([a, b]) => `${a} → ${b}`).join(', ')) : null,
+    ], async () => {
+      const z = await api('POST', `/job-flows/${f.id}/use`, { projectId: p.id, typeId: t.id });
+      prUpsertProject(z.project);
+      const list = await api('GET', `/projects/${p.id}/records`).catch(() => null);
+      if (list) PR.records.set(p.id, list);
+      renderProjects();
+      toast(`${p.name} is on ${f.name} now`);
+    }, 'Switch');
   }
   function newBoardSheet() {
     sheet('New board', [h('div', { class: 'new-list bt-kinds' }, BT_KINDS.map(([k, ic, name, sub]) => h('button', { type: 'button', class: 'more-row bt-kind', 'data-kind': k, onclick: () => { closeSheet(); setTimeout(() => pjNewOpen(null, { kind: k }), 30); } },
@@ -17509,7 +17490,7 @@ Drag to move · pull the right edge to change how long` },
     return h('div', { class: 'bt-strip', role: 'tablist', 'aria-label': 'Open boards' }, lead || null,
       h('button', { type: 'button', class: 'bt-all' + (PR.home ? ' on' : ''), 'aria-label': 'All boards', title: 'All boards', html: TAB_IC.projects || '▦', onclick: () => { PR.open = null; PR.newing = null; PR.home = true; renderProjects(); } }),
       ...btTabs().map(tab),
-      h('button', { type: 'button', class: 'bt-add', 'aria-label': 'New board', title: 'New board', onclick: newBoardSheet }, '+'));
+      h('button', { type: 'button', class: 'bt-add', 'aria-label': 'New board or a page as a tab', title: 'New board, or a page as a tab', onclick: (e) => btAddMenu(e.currentTarget) }, '+'));
   }
   function closeProjects() {
     if (splitOpen === 'projects') return; // a pinned board beside the page stays until its ✕
@@ -19383,7 +19364,13 @@ Drag to move · pull the right edge to change how long` },
     if (msg.type === 'project') prUpsertProject(msg.project);
     else if (msg.type === 'project:remove') { S.projects = (S.projects || []).filter((x) => x.id !== msg.id); PR.records.delete(msg.id); if (PR.open === msg.id) PR.open = null; }
     else if (msg.type === 'project:access') api('GET', '/projects').then((list) => { S.projects = list; for (const id of [...PR.records.keys()]) if (!list.some((x) => x.id === id)) PR.records.delete(id); renderProjects(); }).catch(() => {});
-    else if (msg.type === 'record') { prUpsertRecord(msg.record); lkForget('record', msg.record.id); }
+    else if (msg.type === 'record') {
+      prUpsertRecord(msg.record); lkForget('record', msg.record.id);
+      // A job added or changed elsewhere shows in the Jobs list while it's open (a job pops up over the list now, so
+      // the list isn't opened again after it).
+      const rp = projById(msg.record.projectId);
+      if (rp && jbIsJobList(prType(rp, msg.record.typeId))) jbSoon();
+    }
     else if (msg.type === 'records:refresh' && PR.records.has(msg.projectId)) api('GET', `/projects/${msg.projectId}/records`).then((list) => { PR.records.set(msg.projectId, list); prSoon(); }).catch(() => {});
     else if (msg.type === 'record:log') { if (PR.logs.has(msg.recordId)) PR.logs.set(msg.recordId, msg.log); }
     else if (msg.type === 'record:remove' && PR.records.has(msg.projectId)) PR.records.set(msg.projectId, prRecs(msg.projectId).filter((x) => x.id !== msg.id));
@@ -20833,6 +20820,7 @@ Drag to move · pull the right edge to change how long` },
   const jbLists = () => (S.projects || []).filter(boardAllowed).flatMap((p) => (p.types || []).filter(jbIsJobList).map((t) => ({ p, t })));
   const jbStages = (t) => { const f = (t?.fields || []).find((x) => x.type === 'select' && ['status', 'stage'].includes(x.key)) || (t?.fields || []).find((x) => x.type === 'select'); return f ? f.choices.map((c) => c.label) : []; };
   const jbStartable = () => (JB.flows || []).filter((f) => f.version && !f.archived && (amAdmin() || f.version.body.whoCreates === 'everyone'));
+  const jbOnBoard = (f, p, t) => { const b = (f?.version?.body || f?.draft)?.list; return !!(p && t) && ((b && b.projectId === p.id && b.typeId === t.id) || (p.flowId === f.id && (p.types || []).find(jbIsJobList)?.id === t.id)); };
   const jbListOf = (f) => { const l = (f.version?.body || f.draft)?.list; const p = l && projById(l.projectId); const t = p && prType(p, l.typeId); return { p, t }; };
   const jbRender = () => { if (toolOpen === 'jobs' || toolOpen === 'money') renderTool(); };
   // A refresh asked for while one is loading runs again after it, so news that came in meanwhile isn't lost.
@@ -21825,7 +21813,7 @@ Drag to move · pull the right edge to change how long` },
     // 3. Where it goes, and its flow.
     const listSel = h('select', { name: 'njlist', 'aria-label': 'Board' }, lists.map(({ p, t }, i) => h('option', { value: String(i) }, lists.length > 1 && p.types.filter(jbIsJobList).length > 1 ? `${p.name} · ${t.name}` : `${p.icon || t.icon || ''} ${p.name}`.trim())));
     const listNow = () => lists[Number(listSel.value) || 0];
-    const sameList = (f, l) => { const b = f?.version?.body?.list; return !!b && b.projectId === l.p.id && b.typeId === l.t.id; };
+    const sameList = (f, l) => !!f?.version && jbOnBoard(f, l.p, l.t);
     const flowSel = h('select', { name: 'njflow', 'aria-label': 'Flow' });
     const preview = h('ol', { class: 'jb-preview' });
     const drawPreview = () => { const f = can.find((x) => x.id === flowSel.value); preview.replaceChildren(...(f?.version?.body?.steps || []).map((st) => h('li', {}, `${JB_KIND[st.kind]?.[0] || ''} ${st.name}`))); };
@@ -21884,7 +21872,7 @@ Drag to move · pull the right edge to change how long` },
       const nf = notesField();
       const values = { [primary]: title, ...(nf && notes.value.trim() ? { [nf.id]: notes.value.trim() } : {}) };
       const f = can.find((x) => x.id === flowSel.value && sameList(x, l));
-      const y = await api('POST', '/jobs', { ...(f ? { flowId: f.id } : { list: { projectId: l.p.id, typeId: l.t.id } }), serviceIds: [...picked], values, ...(who ? { contactId: who.id } : {}), key });
+      const y = await api('POST', '/jobs', { ...(f ? { flowId: f.id } : {}), list: { projectId: l.p.id, typeId: l.t.id }, serviceIds: [...picked], values, ...(who ? { contactId: who.id } : {}), key });
       if (f) store.set('jbLastFlow', f.id);
       JB.runs.set(y.job.id, y.run || null);
       prUpsertRecord(y.job);
@@ -21985,7 +21973,6 @@ Drag to move · pull the right edge to change how long` },
       { label: 'Edit…', run: () => jbEdit(f) },
       f.version && !f.archived ? { label: 'Start a job on it…', run: () => jbNewJob(f.id) } : null,
       { label: 'Make a copy', run: async () => { const y = await api('POST', `/job-flows/${f.id}/copy`).catch((er) => toast(er.message)); if (y) { JB.flows.push(y); jbEdit(y); } } },
-      jbLists().length > 1 ? { label: 'Copy onto another board…', run: () => jbCopyTo(f) } : null,
       { label: f.archived ? 'Bring it back' : 'Archive (no new jobs; running ones go on)', run: () => api('POST', `/job-flows/${f.id}/archive`, { archived: !f.archived }).then((y) => { Object.assign(f, y); renderTool(true); }).catch((er) => toast(er.message)) },
     ].filter(Boolean)) });
     const tr = (f) => {
@@ -22058,18 +22045,6 @@ Drag to move · pull the right edge to change how long` },
     draw();
     sheet('Pick an icon', [q, grid, h('label', { class: 'icon-own-row' }, 'Or type your own (any emoji)', own)], async () => { if (own.value.trim()) done(own.value.trim()); }, 'Use it');
     setTimeout(() => q.focus(), 50);
-  }
-  // A flow onto another board's job list (FLOW-TEMPLATES.md): its steps keep the phases that board has.
-  function jbCopyTo(f) {
-    const here = f.draft?.list || f.version?.body?.list || {};
-    const lists = jbLists().filter(({ p, t }) => !(p.id === here.projectId && t.id === here.typeId));
-    const to = h('select', { 'aria-label': 'Board', 'data-field': 'copy-to' }, lists.map(({ p, t }, i) => h('option', { value: i }, `${p.name} · ${t.name}`)));
-    sheet(`Copy “${f.name}” onto another board`, [h('label', {}, 'Onto the jobs on', to), h('small', { class: 'muted' }, 'The copy is a draft. Steps keep the phases that board has; a step moving jobs to a phase it hasn’t got moves them nowhere until you pick one.')], async () => {
-      const { p, t } = lists[Number(to.value)];
-      const y = await api('POST', `/job-flows/${f.id}/copy`, { list: { projectId: p.id, typeId: t.id } });
-      JB.flows.push(y);
-      jbEdit(y);
-    }, 'Copy it');
   }
   // Board templates live in Job Flows (FLOW-TEMPLATES.md; the owner, 2026-11-29: "this is where the templates should
   // live and open into this format so admin/users can see the flow and edit it accordingly before publishing"). + New
@@ -22200,7 +22175,7 @@ Drag to move · pull the right edge to change how long` },
   }
   function jbEdit(f) {
     const d = f.draft || f.version?.body;
-    JB.edit = { id: f.id, name: f.name, icon: f.icon || '🧰', list: { ...d.list }, whoCreates: d.whoCreates || 'admins', stack: !!d.stack, billing: d.billing || 'hand', items: JSON.parse(JSON.stringify(d.items || [])), dueDays: d.dueDays ?? null, steps: JSON.parse(JSON.stringify(d.steps || [])), phases: JSON.parse(JSON.stringify(d.phases || {})), err: '' };
+    JB.edit = { id: f.id, name: f.name, icon: f.icon || '🧰', list: { ...d.list }, whoCreates: d.whoCreates || 'admins', stack: !!d.stack, billing: d.billing || 'hand', items: JSON.parse(JSON.stringify(d.items || [])), dueDays: d.dueDays ?? null, steps: JSON.parse(JSON.stringify(d.steps || [])), phases: JSON.parse(JSON.stringify(d.phases || {})), columns: d.columns?.length ? JSON.parse(JSON.stringify(d.columns)) : null, err: '' };
     JB.tab = 'flows';
     JB.gal = false; JB.tpl = null; // the gallery's done once a flow is open
     // What step settings pick from (saved bundles; Inventory's places and gear), loaded fresh as the builder opens.
@@ -22231,14 +22206,19 @@ Drag to move · pull the right edge to change how long` },
     return h('div', { class: 'pf-sec', 'data-sec': 'phase-fields' },
       h('h4', {}, 'Fields per phase'),
       h('small', { class: 'muted' }, `What the worker fills in at each stage of ${t.name}. “Every flow” fields belong to the board and are saved now; “This flow” ones go live when you publish. A required one is filled in before the job moves on.`),
-      h('div', { class: 'pf-phases' }, kit.sf.choices.map((c) => kit.phase(c))));
+      h('div', { class: 'pf-phases' }, kit.cols.map((c) => kit.phase(c))));
   }
   // A phase's fields, for the builder: phase(c) edits them (Required, take off, + Field, a new field); fieldsOf(c)
   // lists them ({ f, req, flow }) for the worker's sample card.
+  const JB_COL_COLORS = ['gray', 'blue', 'amber', 'violet', 'teal', 'green', 'rose'];
   function jbPhaseKit(p, t, E, redraw) {
     const sf = jbStageField(t);
     if (!sf) return null;
     E.phases ||= {};
+    // The flow's own columns (a flow from before starts with its board's); the board takes them when it's published.
+    if (!E.columns?.length) E.columns = sf.choices.map((c) => ({ id: c.id, label: c.label, color: c.color }));
+    const cols = E.columns;
+    const onBoard = (c) => sf.choices.some((x) => x.id === c.id);
     const fieldsOf = (c) => [
       ...(t.phaseFields?.[c.id] || []).map((x) => ({ f: t.fields.find((y) => y.id === x.id), req: x.req, flow: false })),
       ...(E.phases[c.label] || []).map((x) => ({ f: t.fields.find((y) => y.key === x.key), req: x.req, flow: true })),
@@ -22270,7 +22250,7 @@ Drag to move · pull the right edge to change how long` },
       const have = fieldsOf(c);
       const free = t.fields.filter((f) => f.id !== sf.id && f.id !== t.primary && !have.some((x) => x.f.id === f.id) && (!f.flows || f.flows.includes(E.id)));
       const add = h('select', { 'aria-label': `Add a field to ${c.label}`, 'data-act': 'pf-add' }, h('option', { value: '' }, '+ Field…'), h('option', { value: 'new' }, 'A new field…'),
-        free.length ? h('optgroup', { label: 'On every flow' }, free.map((f) => h('option', { value: 'board:' + f.id }, f.name))) : null,
+        free.length && onBoard(c) ? h('optgroup', { label: 'On every flow' }, free.map((f) => h('option', { value: 'board:' + f.id }, f.name))) : null,
         free.length ? h('optgroup', { label: 'Only on this flow' }, free.map((f) => h('option', { value: 'flow:' + f.id }, f.name))) : null);
       add.addEventListener('change', () => {
         const v = add.value; add.value = '';
@@ -22299,7 +22279,7 @@ Drag to move · pull the right edge to change how long` },
         h('div', { class: 'pf-ph' }, h('b', {}, c.label), h('small', { class: 'muted' }, have.length ? plural(have.length, 'field') : 'Nothing asked here')),
         ...have.map(row), add);
     };
-    return { sf, phase, fieldsOf };
+    return { sf, cols, phase, fieldsOf };
   }
   // ----- the flow as its board (the flow editor rework, step 2) -----
   // Each stage of the board is a column. A step sits in the column where its work is done: the job's stage until a
@@ -22309,7 +22289,7 @@ Drag to move · pull the right edge to change how long` },
   function jbFlowBoard(p, t, E, redraw, { stepCard, addMenu }) {
     const kit = jbPhaseKit(p, t, E, redraw);
     if (!kit) return h('p', { class: 'day-hint' }, 'This board has no stages to lay the flow out on.');
-    const cols = kit.sf.choices;
+    const cols = kit.cols;
     const colOf = [];
     let cur = 0;
     E.steps.forEach((s, i) => {
@@ -22350,20 +22330,19 @@ Drag to move · pull the right edge to change how long` },
             h('span', { class: 'pj-fic' }, PF_IC[f.type] || ''), h('span', {}, f.name), h('span', { class: 'fb-empty' }, 'Empty')))) : h('small', { class: 'muted' }, 'Nothing to fill in here.'))
           : kit.phase(c));
     };
-    // A phase's title, changed right here (the owner, 2026-11-29): it's the board's column, so the board shows the new
-    // name too, and the steps and phase fields that used the old one follow it (here, and on the server for every flow).
+    // A phase's title, changed right here (the owner, 2026-11-29): it's the flow's column, so its boards show the new
+    // name when the flow is published; the steps and phase fields that used the old one follow it.
     const phaseName = (c) => {
       const inp = h('input', { class: 'fb-colname', value: c.label, maxlength: 60, 'aria-label': `Phase name: ${c.label}`, 'data-phase-name': c.label, title: 'Rename this phase' });
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.value = c.label; inp.blur(); } });
       inp.addEventListener('change', async () => {
         const label = inp.value.trim(), old = c.label;
         if (!label || label === old) { inp.value = old; return; }
-        if (cols.some((x) => x !== c && x.label.toLowerCase() === label.toLowerCase())) { inp.value = old; return toast(`${t.name} already has ${label}.`); }
-        const y = await prSchema(p, { op: 'updateField', typeId: t.id, fieldId: kit.sf.id, choices: cols.map((x) => ({ id: x.id, label: x === c ? label : x.label, color: x.color })) });
-        if (!y) { inp.value = old; return; }
+        if (cols.some((x) => x !== c && x.label.toLowerCase() === label.toLowerCase())) { inp.value = old; return toast(`This flow already has ${label}.`); }
+        c.label = label;
         for (const st of E.steps) { if (st.stage && st.stage.toLowerCase() === old.toLowerCase()) st.stage = label; if (st.name === old) st.name = label; }
         if (E.phases?.[old]) { E.phases[label] = E.phases[old]; delete E.phases[old]; }
-        toast(`Renamed to ${label}, on the board too`);
+        toast(`Renamed to ${label}. Its boards show it when you publish`);
         redraw();
       });
       return inp;
@@ -22371,14 +22350,12 @@ Drag to move · pull the right edge to change how long` },
     const addPhase = () => {
       const nm = h('input', { placeholder: 'Measured', maxlength: 60, 'data-field': 'phase-name' });
       const after = h('select', { 'aria-label': 'After', 'data-field': 'phase-after' }, cols.map((c, i) => h('option', { value: c.id, selected: i === cols.length - 1 }, `After ${c.label}`)));
-      sheet(`New phase on ${t.name}`, [h('label', {}, 'Name', nm), h('label', {}, 'Where', after), h('small', { class: 'muted' }, `It’s added to the board ${t.name}, so every flow and job on it can use it. Flows that don’t move a job there skip it.`)], async () => {
+      sheet('New phase', [h('label', {}, 'Name', nm), h('label', {}, 'Where', after), h('small', { class: 'muted' }, 'It’s a column of this flow: the boards on it get it when you publish.')], async () => {
         const label = nm.value.trim();
         if (!label) throw new Error('Give the phase a name.');
-        if (cols.some((c) => c.label.toLowerCase() === label.toLowerCase())) throw new Error(`${t.name} already has ${label}.`);
+        if (cols.some((c) => c.label.toLowerCase() === label.toLowerCase())) throw new Error(`This flow already has ${label}.`);
         const i = cols.findIndex((c) => c.id === after.value);
-        const next = [...cols.slice(0, i + 1).map((c) => ({ id: c.id, label: c.label, color: c.color })), { label }, ...cols.slice(i + 1).map((c) => ({ id: c.id, label: c.label, color: c.color }))];
-        const y = await prSchema(p, { op: 'updateField', typeId: t.id, fieldId: kit.sf.id, choices: next });
-        if (!y) throw new Error('Couldn’t add the phase.');
+        cols.splice(i + 1, 0, { id: 'c' + Math.random().toString(36).slice(2, 8), label, color: JB_COL_COLORS[cols.length % JB_COL_COLORS.length] });
         redraw();
       }, 'Add it');
       setTimeout(() => nm.focus(), 50);
@@ -22405,7 +22382,7 @@ Drag to move · pull the right edge to change how long` },
     const lists = jbLists();
     const at = lists.find(({ p, t }) => p.id === E.list.projectId && t.id === E.list.typeId);
     const t = at?.t;
-    const stages = jbStages(t);
+    const stages = E.columns?.length ? E.columns.map((c) => c.label) : jbStages(t);
     const redraw = () => renderTool(true);
     const name = h('input', { class: 'jb-name', value: E.name, maxlength: 80, 'aria-label': 'Flow name' });
     name.addEventListener('input', () => { E.name = name.value; });
@@ -22537,7 +22514,7 @@ Drag to move · pull the right edge to change how long` },
     // Board (the flow laid out on its board, the default) or List (every step's settings in a row).
     E.view ||= store.get('jbView') === 'list' ? 'list' : 'board';
     const viewSeg = h('div', { class: 'seg fb-views', role: 'tablist' }, [['board', 'Board'], ['list', 'List']].map(([k, l]) => h('button', { type: 'button', class: E.view === k ? 'on' : null, 'data-view': k, 'aria-selected': String(E.view === k), onclick: () => { E.view = k; store.set('jbView', k); redraw(); } }, l)));
-    const body = () => ({ name: E.name.trim(), icon: E.icon.trim() || '🧰', list: E.list, whoCreates: E.whoCreates, stack: !!E.stack, billing: 'steps', items: E.items, dueDays: E.dueDays, phases: E.phases || {}, steps: E.steps.map((s) => ({ ...(s.id ? { id: s.id } : {}), kind: s.kind, name: s.name, stage: s.stage || null, who: s.who || { type: 'anyone' }, canSkip: !!s.canSkip, settings: s.settings || {} })) });
+    const body = () => ({ name: E.name.trim(), icon: E.icon.trim() || '🧰', list: E.list, whoCreates: E.whoCreates, stack: !!E.stack, billing: 'steps', items: E.items, dueDays: E.dueDays, phases: E.phases || {}, ...(E.columns?.length ? { columns: E.columns } : {}), steps: E.steps.map((s) => ({ ...(s.id ? { id: s.id } : {}), kind: s.kind, name: s.name, stage: s.stage || null, who: s.who || { type: 'anyone' }, canSkip: !!s.canSkip, settings: s.settings || {} })) });
     const keep = (y) => { const i = JB.flows.findIndex((x) => x.id === y.id); if (i >= 0) JB.flows[i] = y; else JB.flows.push(y); };
     const save = async (publish) => {
       try {

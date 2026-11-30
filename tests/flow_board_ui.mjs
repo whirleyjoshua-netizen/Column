@@ -113,14 +113,16 @@ try {
   await A.pick(`document.querySelector('#sheet [data-field=phase-after]')`, choice('Scheduled'));
   await A.tap(btnText('#sheet', 'Add it'));
   ok(await A.until(`!!${COL('Measured')}`, 8000), '+ Phase adds a column');
-  const sf = (await typeNow()).fields.find((f) => f.id === statusF.id);
-  ok(sf.choices.map((c) => c.label).join('|') === 'New|Scheduled|Measured|In progress|Waiting on parts|Done|Invoiced|Paid' && sf.choices[0].id === statusF.choices[0].id, `and the board has it after Scheduled, the other stages kept (${sf.choices.map((c) => c.label).join('|')})`);
+  const colsB = `[...document.querySelectorAll('#tool .fb-col[data-phase]')].map((c) => c.dataset.phase).join('|')`;
+  ok(await A.until(`${colsB} === 'New|Scheduled|Measured|In progress|Waiting on parts|Done|Invoiced|Paid'`), 'after Scheduled: ' + await A.ev(colsB));
 
   // Saved.
   await A.tap(TOOL('[data-act=save]'));
   let d;
   ok(await until(async () => { d = (await api('GET', `/job-flows/${flow.id}`)).draft; return d?.steps?.length === 5; }), 'Save draft keeps the steps');
   ok(d.steps.map((s) => `${s.name}>${s.stage || ''}`).join('|') === 'Measure>Scheduled|Quote it>In progress|Call back>Done|Tidy up>Invoiced|Your own step>', `in order, with their stages (${d.steps.map((s) => `${s.name}>${s.stage || ''}`).join('|')})`);
+  ok(d.columns.map((c) => c.label).join('|') === 'New|Scheduled|Measured|In progress|Waiting on parts|Done|Invoiced|Paid' && d.columns[0].id === statusF.choices[0].id, `the flow keeps its columns, Measured after Scheduled, the others with the board's ids (${d.columns.map((c) => c.label).join('|')})`);
+  ok(!(await typeNow()).fields.find((f) => f.id === statusF.id).choices.some((c) => c.label === 'Measured'), 'the board gets Measured when the flow is published, not before');
 
   // List still there.
   await A.tap(TOOL(`.jb-row[data-flow="${flow.id}"] .jb-main`)).catch(() => {});

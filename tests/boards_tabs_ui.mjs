@@ -80,6 +80,8 @@ try {
   ok(await A.until(`(${tabs}) === 'Jobs|Tasks*' && [...document.querySelectorAll('#projects .pj-col .pj-col-h b')].map((b) => b.textContent).join('|') === 'To do|Doing|Done'`), 'the Task board: To do, Doing, Done');
   // + : what kind of board.
   await A.ev(`document.querySelector('#projects .bt-add').click(); true`);
+  await A.until(`[...document.querySelectorAll('#menu button')].some((b) => /New board/.test(b.textContent))`);
+  await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => /New board/.test(b.textContent)).click(); true`); // + is a menu now: a new board, or a page as a tab
   ok(await A.until(`[...document.querySelectorAll('#sheet [data-kind]')].map((b) => b.dataset.kind).join() === 'job,task,project'`), '+ asks: a job board, a task board or a project board');
   ok(await A.ev(`/Job board/.test(document.querySelector('#sheet').textContent) && /Task board/.test(document.querySelector('#sheet').textContent) && /Project board/.test(document.querySelector('#sheet').textContent)`), 'by name');
   await A.ev(`document.querySelector('#sheet [data-kind=project]').click(); true`);
@@ -91,6 +93,8 @@ try {
   ok(await A.until(`(${tabs}) === 'Jobs|Tasks|BT Sales*'`, 8000), 'the new board opens as a new tab, in front: ' + await A.ev(tabs).catch(() => ''));
   ok((await rico('GET', '/projects')).find((p) => p.name === 'BT Sales')?.kind === 'project', 'made as a project board');
   await A.ev(`document.querySelector('#projects .bt-add').click(); true`);
+  await A.until(`[...document.querySelectorAll('#menu button')].some((b) => /New board/.test(b.textContent))`);
+  await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => /New board/.test(b.textContent)).click(); true`); // + is a menu now: a new board, or a page as a tab
   await A.until(`!!document.querySelector('#sheet [data-kind=job]')`);
   await A.ev(`document.querySelector('#sheet [data-kind=job]').click(); true`);
   ok(await A.until(`(${rows}).includes('board') && (${rows}).includes('trades') && !(${rows}).includes('crm') && !(${rows}).includes('tasks')`, 8000), 'a job board shows only job templates: ' + await A.ev(`(${rows}).join()`));

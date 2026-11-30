@@ -33,7 +33,7 @@ const ACTION = { remind: 'auto', omw: 'on-my-way', review: 'auto', client: 'pick
 const WHO = ['anyone', 'admins', 'role', 'member'];
 const SENT = ['sent', 'viewed', 'partial', 'paid'];
 const WAITING = { held: 'approval', zero: 'zero', owner: 'owner', refused: 'refused' };
-const MAX_FLOWS = 50, MAX_STEPS = 30, KEY_MS = 10 * 60 * 1000;
+const MAX_FLOWS = 50, MAX_STEPS = 30, MAX_COLUMNS = 30, KEY_MS = 10 * 60 * 1000;
 // Jobs one Move my jobs here request moves (a test can make it small to see the rest counted).
 const MOVE_MAX = (process.env.NODE_ENV !== 'production' && Number(process.env.JOBFLOWS_MOVE_MAX)) || 2000;
 
@@ -94,12 +94,56 @@ export function jobFlowsModule(ctx) {
     const f = fieldBy(t, (x) => x.type === 'select' && ['status', 'stage'].includes(x.key)) || fieldBy(t, (x) => x.type === 'select');
     return f ? f.choices.map((c) => c.label) : [];
   }
+  // A flow's columns (the owner, 2026-11-29: "the job flow dictates whats on the boards tab … the columns literal titles
+  // need to be what was created in the job flow builder"). The flow keeps them, and every board on the flow shows them
+  // (PJ.setStages: when it's published, and when a board is switched to it). A flow from before has its board's.
+  const stageChoices = (t) => (PJ.stageField(t)?.choices || []).map((c) => ({ id: c.id, label: c.label, color: c.color }));
+  function cleanColumns(raw, t) {
+    const src = Array.isArray(raw) && raw.length ? raw : stageChoices(t);
+    const ids = new Set(), names = new Set(), out = [];
+    for (const c of src.slice(0, MAX_COLUMNS)) {
+      const label = cleanText(c?.label, 60).trim();
+      if (!label) continue;
+      if (names.has(label.toLowerCase())) throw bad(`Two phases are called “${label}”.`);
+      names.add(label.toLowerCase());
+      const id = typeof c.id === 'string' && /^[\w-]{1,16}$/.test(c.id) && !ids.has(c.id) ? c.id : rid(6);
+      ids.add(id);
+      out.push({ id, label, color: cleanText(String(c.color || ''), 12) });
+    }
+    if (!out.length) throw bad('Give the flow at least one phase.');
+    return out;
+  }
+  const colsOf = (body) => {
+    if (body?.columns?.length) return body.columns;
+    const p = db.projects[body?.list?.projectId];
+    return stageChoices(p?.types.find((x) => x.id === body?.list?.typeId));
+  };
+  // A board's live flow (projects.js PATCH flowId): one published and not archived, else none.
+  const boardFlow = (p) => { const f = p?.flowId && db.jobFlows[p.flowId]; return f && f.wsId === p.wsId && !f.archived && f.activeVersionId ? f : null; };
+  // A flow's version may run on a job list: the one it was built on, or a job list on a board switched to it.
+  const runsOn = (flow, version, p, t) => !!(p && t && isJobList(t) && ((version.body.list?.projectId === p.id && version.body.list?.typeId === t.id) || (boardFlow(p)?.id === flow.id && p.types.find(isJobList)?.id === t.id)));
+  // The boards a published flow's columns go to: those switched to it, and the board it's built on when that one isn't
+  // on another flow (it's put on this one, so a board is on one flow at a time).
+  function syncBoards(flow, body) {
+    const cols = colsOf(body);
+    if (!cols.length) return;
+    for (const p of Object.values(db.projects)) {
+      if (p.wsId !== flow.wsId || p.archived) continue;
+      const home = body.list?.projectId === p.id;
+      const on = boardFlow(p);
+      if (on ? on.id !== flow.id : !home) continue;
+      const t = home ? p.types.find((x) => x.id === body.list.typeId) : p.types.find(isJobList);
+      if (!t || !isJobList(t)) continue;
+      if (!on) p.flowId = flow.id;
+      PJ.setStages(p, t, cols);
+    }
+  }
   // A flow's steps, cleaned. Ids stay as they were for steps the flow already had (versions keep their step ids);
-  // `fresh` gives every step a new id (a copy).
-  function cleanSteps(ws, t, steps, known, fresh = false) {
+  // `fresh` gives every step a new id (a copy). `labels`: the flow's columns' names (else the list's).
+  function cleanSteps(ws, t, steps, known, fresh = false, labels = null) {
     if (!Array.isArray(steps) || !steps.length) throw bad('Give the flow at least one step.');
     if (steps.length > MAX_STEPS) throw bad(`A flow can have ${MAX_STEPS} steps.`);
-    const stages = stageLabels(t);
+    const stages = labels || stageLabels(t);
     const seen = new Set();
     return steps.map((s) => {
       if (!s || !STEP_KINDS.includes(s.kind)) throw bad(`“${cleanText(s?.kind, 30) || 'That'}” isn’t a step you can add yet.`);
@@ -157,9 +201,9 @@ export function jobFlowsModule(ctx) {
   }
   // What the flow asks for in each phase, on top of the board's (docs/jobflows/PHASE-FIELDS.md): stage label → fields
   // by key, each required or not. Stages take the list's spelling; fields the list doesn't have are dropped.
-  function cleanPhases(t, raw) {
+  function cleanPhases(t, raw, labels = null) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-    const stages = stageLabels(t), out = {};
+    const stages = labels || stageLabels(t), out = {};
     for (const [k, l] of Object.entries(raw).slice(0, 40)) {
       const stage = stages.find((x) => x.toLowerCase() === String(k).trim().toLowerCase());
       if (!stage) throw bad(`“${cleanText(k, 40)}” isn’t a stage on this job list.`);
@@ -180,12 +224,16 @@ export function jobFlowsModule(ctx) {
     const billing = cleanText(String(pick('billing', 'hand') ?? 'hand'), 20) || 'hand';
     const items = (Array.isArray(pick('items', [])) ? pick('items', []) : []).slice(0, MAX_DEFAULT_ITEMS + 50).map((x) => ({ itemId: cleanText(String(x?.itemId ?? ''), 40), qty: Number(x?.qty) }));
     const dd = pick('dueDays', null);
+    // A draft with no columns yet (from before) takes its board's; a new board for it keeps the ones it had.
+    const columns = cleanColumns(input.columns !== undefined ? input.columns : input.list !== undefined && prev.list?.projectId !== list.projectId ? null : prev.columns, t);
+    const labels = columns.map((c) => c.label);
     const body = {
       list: { projectId: list.projectId, typeId: list.typeId },
+      columns,
       whoCreates: pick('whoCreates', 'admins') === 'everyone' ? 'everyone' : 'admins',
       billing, items, dueDays: dd === null || dd === '' ? null : Number(dd), stack: pick('stack', false) === true,
-      steps: cleanSteps(ws, t, input.steps !== undefined ? input.steps : prev.steps, knownIds(flow)),
-      phases: cleanPhases(t, pick('phases', {})),
+      steps: cleanSteps(ws, t, input.steps !== undefined ? input.steps : prev.steps, knownIds(flow), false, labels),
+      phases: cleanPhases(t, pick('phases', {}), labels),
     };
     // With automatic billing the (one) Invoice step runs by itself.
     for (const st of body.steps) if (st.kind === 'invoice') st.how = billingOf(body, ws) === 'auto' ? 'auto' : HOW.invoice;
@@ -888,7 +936,7 @@ export function jobFlowsModule(ctx) {
           stages[st] = (stages[st] || 0) + 1;
         }
         if (!notOnFlow) continue;
-        const flows = Object.values(db.jobFlows).filter((f) => f.wsId === ws.id && !f.archived && activeVersion(f)?.body.list?.projectId === p.id && activeVersion(f)?.body.list?.typeId === t.id).map((f) => ({ id: f.id, name: f.name, icon: f.icon }));
+        const flows = Object.values(db.jobFlows).filter((f) => f.wsId === ws.id && !f.archived && activeVersion(f) && runsOn(f, activeVersion(f), p, t)).map((f) => ({ id: f.id, name: f.name, icon: f.icon }));
         lists.push({ projectId: p.id, typeId: t.id, board: p.name, list: t.name, notOnFlow, legacy, stages, flows, suggested: suggestedStart(t) });
       }
     }
@@ -1014,7 +1062,7 @@ export function jobFlowsModule(ctx) {
       if (flow.archived) return { status: 400, body: { error: 'That flow is archived.' } };
     }
     const version = activeVersion(flow);
-    if (version.body.list?.projectId !== p.id || version.body.list?.typeId !== t.id) return { status: 400, body: { error: `“${flow.name}” is for another job list.` } };
+    if (!runsOn(flow, version, p, t)) return { status: 400, body: { error: `“${flow.name}” is for another job list.` } };
     // At most MOVE_MAX jobs a request; what's left over is counted in `more`, so the app moves the rest in turn.
     const eligible = (r) => !activeRun(r.id) && !runsOf(r.id).some((c) => c.status === 'done') && !isLegacy(r);
     let ids;
@@ -1050,7 +1098,8 @@ export function jobFlowsModule(ctx) {
     const v = !f.archived && activeVersion(f);
     if (!v || v.body.whoCreates !== 'everyone') return false;
     const pr = db.projects[v.body.list?.projectId];
-    return !!(pr && pr.wsId === ws.id && PJ.sees(pr, auth.memberId) && pr.types.some((x) => x.id === v.body.list.typeId));
+    if (pr && pr.wsId === ws.id && PJ.sees(pr, auth.memberId) && pr.types.some((x) => x.id === v.body.list.typeId)) return true;
+    return Object.values(db.projects).some((x) => x.wsId === ws.id && !x.archived && boardFlow(x)?.id === f.id && PJ.sees(x, auth.memberId));
   }
   // ---------- the business's Items (PHASE2.md §1.1, §2.1) ----------
   const publicItem = ({ wsId, ...x }) => x;
@@ -1204,7 +1253,7 @@ export function jobFlowsModule(ctx) {
           // Everything checked first; a request that fails changes nothing.
           const n = body.name !== undefined ? cleanText(body.name, 80).trim() : flow.name;
           if (!n) return send(res, 400, { error: 'Give the flow a name.' });
-          const draft = ['list', 'steps', 'whoCreates', 'billing', 'items', 'dueDays', 'stack', 'phases'].some((k) => body[k] !== undefined) ? cleanBody(ws, auth, body, flow) : flow.draft;
+          const draft = ['list', 'steps', 'whoCreates', 'billing', 'items', 'dueDays', 'stack', 'phases', 'columns'].some((k) => body[k] !== undefined) ? cleanBody(ws, auth, body, flow) : flow.draft;
           Object.assign(flow, { name: n, icon: body.icon !== undefined ? cleanText(body.icon, 8) || '🧰' : flow.icon, draft, updatedAt: Date.now() });
           save();
           return send(res, 200, publicFlow(flow, true));
@@ -1217,8 +1266,27 @@ export function jobFlowsModule(ctx) {
           const v = { id: rid(), flowId: flow.id, wsId: ws.id, n: versionsOf(flow).length + 1, body: copy(body), publishedAt: Date.now(), publishedBy: auth.memberId };
           db.jobFlowVersions[v.id] = v;
           Object.assign(flow, { draft: body, activeVersionId: v.id, updatedAt: Date.now() });
+          syncBoards(flow, body); // its boards show its columns now
           save();
           return send(res, 200, publicFlow(flow, true));
+        }
+        // A board switched to this flow (the owner, 2026-11-29: "when switching the job flow from the job flow icon on the
+        // boards page.. the current page should switch (the titles and flow of the columns)"). GET says what would
+        // happen to its jobs; POST does it: the board takes the flow's columns and new jobs on it start on the flow.
+        if (c === 'use' && !d) {
+          const v = activeVersion(flow);
+          if (!v || flow.archived) return send(res, 400, { error: 'Publish the flow first, then put a board on it.' });
+          const q = m === 'GET' ? Object.fromEntries(new URL(req.url, 'http://x').searchParams) : await readJson(req, 2_000);
+          const p = db.projects[String(q.projectId || '')];
+          const t = p && (p.types.find((x) => x.id === q.typeId) || p.types.find(isJobList));
+          if (!p || p.wsId !== ws.id || p.archived || !PJ.sees(p, auth.memberId) || !isJobList(t)) return send(res, 404, { error: 'That board is gone.' });
+          const cols = colsOf(v.body);
+          if (m === 'GET') return send(res, 200, { columns: cols, ...PJ.setStages(p, t, cols, { dry: true }) });
+          if (m !== 'POST') return send(res, 405, { error: 'Use GET or POST.' });
+          p.flowId = flow.id;
+          const out = PJ.setStages(p, t, cols);
+          save();
+          return send(res, 200, { columns: cols, ...out, project: PJ.publicProject(p) });
         }
         if (m === 'POST' && c === 'copy') {
           if (Object.values(db.jobFlows).filter((f) => f.wsId === ws.id).length >= MAX_FLOWS) return send(res, 400, { error: `A team can have ${MAX_FLOWS} job flows.` });
@@ -1230,7 +1298,7 @@ export function jobFlowsModule(ctx) {
           const { t } = listOf(ws, auth, to);
           const stages = stageLabels(t).map((l) => l.toLowerCase());
           const phases = cleanPhases(t, Object.fromEntries(Object.entries(src.phases || {}).filter(([k]) => stages.includes(k.toLowerCase()))));
-          const draft = { ...copy(src), list: { projectId: to.projectId, typeId: to.typeId }, phases, steps: cleanSteps(ws, t, src.steps.map((x) => (x.stage && !stages.includes(String(x.stage).toLowerCase()) ? { ...x, stage: null } : x)), new Set(), true) };
+          const draft = { ...copy(src), list: { projectId: to.projectId, typeId: to.typeId }, columns: to.projectId === src.list?.projectId && to.typeId === src.list?.typeId ? src.columns : stageChoices(t), phases, steps: cleanSteps(ws, t, src.steps.map((x) => (x.stage && !stages.includes(String(x.stage).toLowerCase()) ? { ...x, stage: null } : x)), new Set(), true) };
           const nf = { id: rid(), wsId: ws.id, name: `${flow.name} (copy)`.slice(0, 80), icon: flow.icon, draft, activeVersionId: null, archived: false, createdBy: auth.memberId, createdAt: Date.now(), updatedAt: Date.now() };
           db.jobFlows[nf.id] = nf;
           // A field made for the flow is the copy's too (PHASE-FIELDS.md).
@@ -1274,8 +1342,13 @@ export function jobFlowsModule(ctx) {
           if (flow.archived) return send(res, 400, { error: 'That flow is archived, so new jobs can’t start on it.' });
           version = activeVersion(flow);
           if (version.body.whoCreates !== 'everyone' && !admin) return send(res, 403, { error: 'Only owners and admins start jobs on this flow.' });
-          p = db.projects[version.body.list.projectId];
-          t = p && p.types.find((x) => x.id === version.body.list.typeId);
+          // On a board switched to the flow ({ flowId, list }), or the board it's built on.
+          const on = body.list && db.projects[String(body.list.projectId || '')];
+          const onT = on && on.types.find((x) => x.id === body.list.typeId);
+          if (on && on.wsId === ws.id && runsOn(flow, version, on, onT)) { p = on; t = onT; } else {
+            p = db.projects[version.body.list.projectId];
+            t = p && p.types.find((x) => x.id === version.body.list.typeId);
+          }
           if (!p || p.wsId !== ws.id || !PJ.sees(p, auth.memberId) || !t) return send(res, 404, { error: 'That flow’s job list is gone.' });
         } else {
           p = db.projects[String(body.list.projectId || '')];
@@ -1359,7 +1432,7 @@ export function jobFlowsModule(ctx) {
         if (!flow || flow.wsId !== ws.id || !flow.activeVersionId) return send(res, 404, { error: 'That flow is gone.' });
         if (flow.archived) return send(res, 400, { error: 'That flow is archived.' });
         const version = activeVersion(flow);
-        if (version.body.list?.projectId !== rec.projectId || version.body.list?.typeId !== rec.typeId) return send(res, 400, { error: `“${flow.name}” is for another job list, so it can’t go on this job.` });
+        if (!runsOn(flow, version, db.projects[rec.projectId], db.projects[rec.projectId]?.types.find((x) => x.id === rec.typeId))) return send(res, 400, { error: `“${flow.name}” is for another job list, so it can’t go on this job.` });
         const going = activeRun(rec.id);
         if (going && body.replace !== true) return send(res, 409, { error: `This job is already on “${going.flowName}”. Replace it to start over on another flow.` });
         const run = buildRun(ws, auth, rec, flow, version);
@@ -2136,14 +2209,17 @@ export function jobFlowsModule(ctx) {
     const to = (l) => { const r = l && renames.find(([a]) => a.toLowerCase() === String(l).toLowerCase()); return r ? r[1] : l; };
     // A step named for its phase (One step per phase) takes the new name too; any other name is the admin's own.
     const named = (n) => { const r = renames.find(([a]) => a === n); return r ? r[1] : n; };
-    const fix = (body) => {
-      if (!body || body.list?.projectId !== p.id || body.list?.typeId !== t.id) return false;
+    // The board's own flow's draft follows too, so its next publish keeps the board's new names.
+    const own = boardFlow(p);
+    const fix = (body, flowId) => {
+      if (!body || !((body.list?.projectId === p.id && body.list?.typeId === t.id) || (own && flowId === own.id && body === own.draft))) return false;
       for (const st of body.steps || []) { if (st.stage) st.stage = to(st.stage); if (st.name) st.name = named(st.name); }
+      for (const c of body.columns || []) c.label = to(c.label);
       if (body.phases) body.phases = Object.fromEntries(Object.entries(body.phases).map(([k, v]) => [to(k), v]));
       return true;
     };
     const flows = new Set();
-    for (const f of Object.values(db.jobFlows)) if (fix(f.draft)) flows.add(f.id);
+    for (const f of Object.values(db.jobFlows)) if (fix(f.draft, f.id)) flows.add(f.id);
     for (const v of Object.values(db.jobFlowVersions)) if (fix(v.body)) flows.add(v.flowId);
     for (const g of Object.values(db.goals)) {
       if (g.kind !== 'step') continue;
