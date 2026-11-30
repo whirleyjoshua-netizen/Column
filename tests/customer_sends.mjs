@@ -134,6 +134,7 @@ try {
   const flowOf = async (name, body) => {
     const f = (await rico('POST', '/job-flows', { name, list, ...body })).body;
     const pub = await rico('POST', `/job-flows/${f?.id}/publish`);
+    for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
     return { id: f?.id, status: pub.status, error: pub.body?.error || '', version: pub.body?.version, sid: (nm) => pub.body?.version?.body?.steps?.find((x) => x.name === nm)?.id };
   };
   const job = async (flowId, contact) => (await rico('POST', '/jobs', { flowId, ...(contact ? { contactId: contact.id } : {}), values: { job: 'J' + Math.random().toString(36).slice(2, 7) } })).body?.job;

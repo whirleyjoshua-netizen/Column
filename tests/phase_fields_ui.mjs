@@ -100,6 +100,7 @@ try {
 
   // ---- the card ----
   const job = (await api('POST', '/jobs', { flowId: flow.id, values: { job: 'Ann · install', [statusF.id]: choice('New') } })).job;
+  await api('PATCH', `/projects/${p.id}`, { flowId: null }); // a job on no flow: the board set to No flow first (flow_auto covers a board's own flow)
   const loose = await api('POST', `/projects/${p.id}/records`, { typeId: tp.id, values: { job: 'By hand', [statusF.id]: choice('Scheduled') } });
   await openJobIn(job.id);
   ok(await A.until(`!!document.querySelector('#projects .pf-box[data-phase=New] [data-pf="${year.key}"].need')`, 8000), 'the job’s card starts with New’s fields, Year built flagged as still needed');

@@ -131,11 +131,12 @@ export function jobFlowsModule(ctx) {
       if (p.wsId !== flow.wsId || p.archived) continue;
       const home = body.list?.projectId === p.id;
       const on = boardFlow(p);
-      if (on ? on.id !== flow.id : !home) continue;
+      if (on ? on.id !== flow.id : !home || p.flowId === null) continue; // a board set to No flow stays so
       const t = home ? p.types.find((x) => x.id === body.list.typeId) : p.types.find(isJobList);
       if (!t || !isJobList(t)) continue;
       if (!on) p.flowId = flow.id;
       PJ.setStages(p, t, cols);
+      boardOnFlow(p);
     }
   }
   // A flow's steps, cleaned. Ids stay as they were for steps the flow already had (versions keep their step ids);
@@ -989,7 +990,7 @@ export function jobFlowsModule(ctx) {
       throw e;
     }
     // The move is kept. A send the landed step would make by itself is ready now as a pending send, waiting for an OK.
-    const g = !last && run.goals[at];
+    const g = last ? null : run.goals[at];
     try {
       if (g?.step.kind === 'remind') { const today = teamClock(ws).today; const kind = (g.step.settings?.visitKind || '').toLowerCase(); const v = visitsOf(rec.id).find((x) => !x.done && x.date > today && (!kind || String(x.kind || '').toLowerCase() === kind)); if (v) makePending(run.c, g, { kind: 'remind', visitId: v.id }); }
       if (g?.step.kind === 'review') makePending(run.c, g, { kind: 'review' });
@@ -997,6 +998,84 @@ export function jobFlowsModule(ctx) {
     try { note(rec, `Moved onto the flow “${flow.name}” at “${last ? 'the end (done)' : steps[at].name}”`, auth.member); } catch (e) { console.error('A moved job’s timeline note couldn’t be written:', e.message); }
     try { ctx.jobChat?.made(rec); } catch (e) { console.error('A moved job’s chat couldn’t be made:', e.message); } // JOBCHAT.md §3
     return run;
+  }
+  // A job on a board with a job flow is on that flow (the owner, 2026-11-29: "if the job card is on a board with a job
+  // flow it should automatically be a part of that job flow, it shouldn't have to JOIN … a blank board with no custom
+  // job flow doesn't have those features"). Every way a job is made comes here (projects.js onMade → index.js
+  // jobMade): the app, /jobs, the public API, imports, leads. A new job in the board's first column (or none) starts at
+  // the flow's first step as any job does; one made further along lands at its column's step without anything earlier
+  // sent or made (moveOne, as an existing job does). Whoever made the job starts it.
+  const startAuth = (ws, memberId) => { const m = memberOf(ws, memberId) || ws.members.find((x) => x.role === 'owner') || ws.members[0]; return m ? { ws, memberId: m.id, member: m.name, role: m.role } : null; };
+  function boardRunFor(rec) {
+    const ws = db.workspaces[rec?.wsId], p = db.projects[rec?.projectId], t = p?.types.find((x) => x.id === rec.typeId);
+    if (!ws || !p || p.archived || !isJobList(t) || activeRun(rec.id) || runsOf(rec.id).length || isLegacy(rec)) return null;
+    const flow = boardFlow(p), version = flow && activeVersion(flow);
+    if (!version || !runsOn(flow, version, p, t)) return null;
+    return { ws, p, t, flow, version };
+  }
+  function autoStart(rec) {
+    const at = boardRunFor(rec);
+    if (!at) return null;
+    const { ws, t, flow, version } = at;
+    const auth = startAuth(ws, rec.memberId);
+    if (!auth) return null;
+    const stage = stageOfRec(t, rec), first = stageLabels(t)[0];
+    try {
+      if (stage && first && stage.toLowerCase() !== first.toLowerCase()) { const run = moveOne(ws, auth, rec, flow, version); run.c.autoStarted = true; save(); tell(run.c); return run; }
+      const run = buildRun(ws, auth, rec, flow, version);
+      run.c.autoStarted = true;
+      commitRun(run);
+      if (version.body.stack) ensureStack(ws, rec);
+      afterStart(ws, auth, run.c, run.tasks);
+      return run;
+    } catch (e) {
+      try { note(rec, `Couldn’t start on the flow “${flow.name}”: ${e.message}`, 'Kloomie'); } catch {}
+      console.error('A job couldn’t start on its board’s flow:', e.message);
+      return null;
+    }
+  }
+  // The jobs on a board that aren't on its flow yet (from before, or the board just put on a flow) get on it at their
+  // column, nothing sent for the past (moveOne). A job running another flow moves to this one when `others` is set
+  // (the board was switched): that run is cancelled, its done steps stay in its history. Finished jobs stay as they are.
+  function boardOnFlow(p, { others = false, by = null } = {}) {
+    const flow = boardFlow(p), version = flow && activeVersion(flow), ws = db.workspaces[p.wsId];
+    if (!version || !ws) return 0;
+    let n = 0;
+    for (const rec of Object.values(db.records)) {
+      if (rec.projectId !== p.id) continue;
+      const t = p.types.find((x) => x.id === rec.typeId);
+      if (!isJobList(t) || !runsOn(flow, version, p, t)) continue;
+      const going = activeRun(rec.id);
+      if (going && others && going.flowId !== flow.id) {
+        Object.assign(going, { status: 'cancelled', cancelledAt: Date.now(), cancelledBy: by || 'kloomie' });
+        tell(going);
+        note(rec, `Moved from the flow “${going.flowName}” to “${flow.name}” with its board`, 'Kloomie');
+      } else if (going || runsOf(rec.id).length || isLegacy(rec)) continue;
+      const auth = startAuth(ws, by || rec.memberId);
+      if (!auth) continue;
+      try { const run = moveOne(ws, auth, rec, flow, version); run.c.autoStarted = true; tell(run.c); n++; } catch (e) { console.error('A job couldn’t move onto its board’s flow:', e.message); }
+    }
+    if (n) save();
+    return n;
+  }
+  // From before flows were picked per board: a job board with published flows built on it and none picked takes the
+  // one most of its jobs run (else the newest), and its jobs get on it. Run once at start-up; it changes nothing twice.
+  function boardsSettle() {
+    let n = 0;
+    for (const p of Object.values(db.projects)) {
+      if (p.archived || !p.types.some(isJobList)) continue;
+      if (!boardFlow(p) && p.flowId === undefined) {
+        const mine = Object.values(db.jobFlows).filter((f) => f.wsId === p.wsId && !f.archived && f.activeVersionId && activeVersion(f)?.body.list?.projectId === p.id);
+        if (!mine.length) continue;
+        const runs = (f) => Object.values(db.campaigns).filter((c) => isJobRun(c) && c.flowId === f.id && c.status === 'active').length;
+        mine.sort((a, b) => runs(b) - runs(a) || (activeVersion(b).publishedAt || 0) - (activeVersion(a).publishedAt || 0));
+        p.flowId = mine[0].id;
+        n++;
+      }
+      n += boardOnFlow(p);
+    }
+    if (n) save();
+    return n;
   }
   // What a step stands for, on the record as it is (the move's own check, before the run is kept).
   const stepMetOn = (g, rec) => { try { return stepCondition(g, rec) && needsMet(g); } catch { return false; } };
@@ -1281,12 +1360,16 @@ export function jobFlowsModule(ctx) {
           const t = p && (p.types.find((x) => x.id === q.typeId) || p.types.find(isJobList));
           if (!p || p.wsId !== ws.id || p.archived || !PJ.sees(p, auth.memberId) || !isJobList(t)) return send(res, 404, { error: 'That board is gone.' });
           const cols = colsOf(v.body);
-          if (m === 'GET') return send(res, 200, { columns: cols, ...PJ.setStages(p, t, cols, { dry: true }) });
+          if (m === 'GET') {
+            const join = Object.values(db.records).filter((r) => r.projectId === p.id && r.typeId === t.id && !isLegacy(r) && (activeRun(r.id) ? activeRun(r.id).flowId !== flow.id : !runsOf(r.id).length)).length;
+            return send(res, 200, { columns: cols, join, ...PJ.setStages(p, t, cols, { dry: true }) });
+          }
           if (m !== 'POST') return send(res, 405, { error: 'Use GET or POST.' });
           p.flowId = flow.id;
           const out = PJ.setStages(p, t, cols);
+          const onFlow = boardOnFlow(p, { others: true, by: auth.memberId });
           save();
-          return send(res, 200, { columns: cols, ...out, project: PJ.publicProject(p) });
+          return send(res, 200, { columns: cols, ...out, onFlow, project: PJ.publicProject(p) });
         }
         if (m === 'POST' && c === 'copy') {
           if (Object.values(db.jobFlows).filter((f) => f.wsId === ws.id).length >= MAX_FLOWS) return send(res, 400, { error: `A team can have ${MAX_FLOWS} job flows.` });
@@ -1336,6 +1419,11 @@ export function jobFlowsModule(ctx) {
         // On a flow (its list), or with no flow on a list (Services, 2026-11-29: a job from services needn't be on a flow;
         // the same checks as adding a record to that list).
         let flow = null, version = null, p, t;
+        // Made on a board on a flow: that flow (the owner, 2026-11-29: a job there is on its flow), unless a flow built on
+        // that board was asked for by name (a board several flows were built on, from before).
+        { const on = body.list && db.projects[String(body.list.projectId || '')], bf = on && on.wsId === ws.id && boardFlow(on); const onT = bf && on.types.find((x) => x.id === body.list.typeId);
+          const asked = body.flowId && db.jobFlows[body.flowId], av = asked && asked.wsId === ws.id && activeVersion(asked);
+          if (bf && runsOn(bf, activeVersion(bf), on, onT) && !(av && av.body.list?.projectId === on.id && av.body.list?.typeId === onT.id)) body.flowId = bf.id; }
         if (body.flowId || !body.list) {
           flow = db.jobFlows[body.flowId];
           if (!flow || flow.wsId !== ws.id || !flow.activeVersionId) return send(res, 404, { error: 'That flow is gone.' });
@@ -1355,6 +1443,8 @@ export function jobFlowsModule(ctx) {
           t = p && p.types.find((x) => x.id === body.list.typeId);
           if (!p || p.wsId !== ws.id || p.archived || !PJ.sees(p, auth.memberId) || !isJobList(t)) return send(res, 404, { error: 'That job list is gone.' });
         }
+        // A board on a flow runs every job on its flow (the owner, 2026-11-29: no joining). A job asked for on another
+        // flow there runs the board's; one with no flow asked starts on it when it's made (autoStart, from jobMade).
         const values = body.values && typeof body.values === 'object' ? { ...body.values } : {};
         if (PJ.pricedWrite(ws.id, auth.memberId, p, t, values)) return send(res, 403, { error: 'Prices are for owners and admins.' }); // docs/jobflows/PRICES.md §4
         if (body.contactId) { const cf = fieldBy(t, (f) => f.type === 'contact'); if (cf) values[cf.key] = String(body.contactId); }
@@ -1391,7 +1481,7 @@ export function jobFlowsModule(ctx) {
         PJ.announceRecord(rec, auth.member);
         if (run) afterStart(ws, auth, run.c, run.tasks);
         else save();
-        return send(res, 200, { job: PJ.publicRecordOf(rec, PJ.viewOf(ws.id, auth.memberId)), run: run ? runView(ws, auth, run.c) : null });
+        return send(res, 200, { job: PJ.publicRecordOf(rec, PJ.viewOf(ws.id, auth.memberId)), run: runView(ws, auth, run ? run.c : shownRun(rec.id)) || null });
       }
       const at = jobAt(ws, auth, b);
       if (!at) return send(res, 404, { error: 'That job is gone.' });
@@ -1434,7 +1524,8 @@ export function jobFlowsModule(ctx) {
         const version = activeVersion(flow);
         if (!runsOn(flow, version, db.projects[rec.projectId], db.projects[rec.projectId]?.types.find((x) => x.id === rec.typeId))) return send(res, 400, { error: `“${flow.name}” is for another job list, so it can’t go on this job.` });
         const going = activeRun(rec.id);
-        if (going && body.replace !== true) return send(res, 409, { error: `This job is already on “${going.flowName}”. Replace it to start over on another flow.` });
+        // A run the board started by itself gives way to one put on by hand (the API; the app has no Put on a flow now).
+        if (going && body.replace !== true && !going.autoStarted) return send(res, 409, { error: `This job is already on “${going.flowName}”. Replace it to start over on another flow.` });
         const run = buildRun(ws, auth, rec, flow, version);
         commitRun(run);
         if (version.body.stack) ensureStack(ws, rec);
@@ -2232,5 +2323,5 @@ export function jobFlowsModule(ctx) {
     }
     save();
   }
-  return { jobBillingOf, stageRenamed, moveMissing, phaseText, ensureStack, shownRun, currentWho, reseeRuns, wake, tasksSweep, route, linksSweep, mapJobs, pinInfo, isJobRecord, campaignGone, stepMet, activeRun, isJobRun, isJobList, runsOf, bindInvoice, dropFor, tell, runView, autoBill, autoMessages, invoiceNews, dueDaysFor, jobQuote, priceListItems, itemPrice };
+  return { autoStart, boardsSettle, jobBillingOf, stageRenamed, moveMissing, phaseText, ensureStack, shownRun, currentWho, reseeRuns, wake, tasksSweep, route, linksSweep, mapJobs, pinInfo, isJobRecord, campaignGone, stepMet, activeRun, isJobRun, isJobList, runsOf, bindInvoice, dropFor, tell, runView, autoBill, autoMessages, invoiceNews, dueDaysFor, jobQuote, priceListItems, itemPrice };
 }

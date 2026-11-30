@@ -41,6 +41,7 @@ try {
   ];
   const flow = (await rico('POST', '/job-flows', { name: 'Simple service', list: { projectId: p.id, typeId: tp.id }, steps })).body;
   const pub = (await rico('POST', `/job-flows/${flow?.id}/publish`)).body;
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
   const sid = (n) => pub?.version?.body?.steps?.find((s) => s.name === n)?.id;
 
   // A job with a run, and an ordinary campaign on the same job with an unfinished goal naming a later stage.

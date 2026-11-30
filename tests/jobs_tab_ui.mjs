@@ -59,6 +59,7 @@ try {
   const danaId = dana.id ?? dana.contact?.id;
   const flow = await rico('POST', '/job-flows', { name: 'Cleaning', list: { projectId: p.id, typeId: tp.id }, steps: [{ kind: 'client', name: 'Client', stage: 'New' }, { kind: 'book', name: 'Book', stage: 'Scheduled' }, { kind: 'work', name: 'Clean', stage: 'Done' }, { kind: 'invoice', name: 'Invoice', stage: 'Invoiced' }, { kind: 'payment', name: 'Payment', stage: 'Paid' }] });
   await rico('POST', `/job-flows/${flow.id}/publish`);
+  for (const pr of [].concat(await rico('GET', '/projects'))) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test has jobs not on a flow (flow_auto covers a board's own flow)
   const jBook = (await rico('POST', '/jobs', { flowId: flow.id, values: { job: 'Ruiz clean', customer: danaId, price: { rows: [{ desc: 'Clean', qty: 1, price: '80' }] } } })).job;
   const jToday = (await rico('POST', '/jobs', { flowId: flow.id, values: { job: 'Today clean', customer: danaId } })).job;
   await rico('POST', `/records/${jToday.id}/visits`, { kind: 'Cleaning', date: today, start: 540, end: 600, memberIds: [samId] });

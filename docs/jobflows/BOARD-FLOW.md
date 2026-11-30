@@ -32,6 +32,31 @@ different boards they can always open new tabs of boards."
 - **Jobs on a switched board** start on its flow. `POST /jobs { flowId, list }` and `POST /jobs/:id/flow` accept a flow
   when the job's board is on it (`runsOn`). A member may read a flow that's on a board they can see.
 
+## Every job on a flow board is on its flow (2026-11-29, round 2)
+
+The owner: "if the job card is on a board with a job flow it should automatically be a part of that job flow, it
+shouldn't have to JOIN… get rid of that… a blank board with no custom job flow doesn't have those features."
+
+- **Every path that makes a job** goes through projects.js `onMade` → index.js `jobMade` → `JF.autoStart(rec)`: the
+  app's records POST, `/jobs`, the public API (create and upsert), imports, leads.
+  - A job in the board's first column, or with no column, starts at step 1 as any new job does.
+  - A job made further along lands at its column's step through `moveOne`: the earlier steps are set aside, nothing
+    is sent or made for them, and the landed step waits for a person.
+  - The run is started as whoever made the job (else the owner), and it's marked `autoStarted`.
+- **`/jobs`:** on a flow board, the board's flow is used, unless a flow built on that board is asked for by name (a
+  board several flows were built on, from before).
+- **Jobs from before** get on the flow at their column, nothing sent for the past (`boardOnFlow`):
+  - when a flow is published (boards it syncs);
+  - when a board is switched; a job on the old flow moves with the board, and its old run is cancelled with a note;
+  - at start-up (`boardsSettle`) for boards from before flows were picked per board. Such a board takes the flow
+    built on it that most of its jobs run, else the newest. It does nothing the second time.
+- **No flow** (`p.flowId === null`, chosen on the board) is kept: start-up and publishing don't put that board on a
+  flow, and its jobs have no run.
+- **In the app:** "Put on a flow", "Not on a job flow", "Move to another flow" and "Take it off this flow" are gone.
+  `jbRunCard` is null with no run (a blank board). The New job sheet shows the board's flow and offers no choice.
+- **The API** `POST /jobs/:id/flow` stays. It replaces a run the board started by itself (`autoStarted`); a run put on
+  by hand still needs `replace: true`.
+
 ## Gone
 
 - The board menu's "Use a flow from another board" (it copied the flow onto the board).
@@ -43,4 +68,4 @@ different boards they can always open new tabs of boards."
 - At sign-up, the team picks its trade and either picks a job flow or designs one. Its first board opens on that flow,
   or on a plain board if it picked none. See memory `onboarding-flow-pick`.
 
-Tests: tests/flow_switch.mjs (5543, ci.sh) and tests/boards_flow_ui.mjs (5536/9806, run.sh).
+Tests: tests/flow_switch.mjs (5543, ci.sh), tests/flow_auto.mjs (5544, ci.sh) and tests/boards_flow_ui.mjs (5536/9806, run.sh).

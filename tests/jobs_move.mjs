@@ -74,6 +74,7 @@ try {
   ];
   const fa = (await rico('POST', '/job-flows', { name: 'Cleaning A flow', list: { projectId: A.p.id, typeId: A.tp.id }, steps })).body;
   r = await rico('POST', `/job-flows/${fa?.id}/publish`);
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
   ok(r.status === 200, '(setup) board A’s flow is published ' + (r.body?.error || ''));
 
   const jNew = await A.add('New, no client', 'New');
@@ -165,6 +166,7 @@ try {
   // Positive controls: what the move holds back does happen on a job that gets there normally.
   const fa2 = (await rico('POST', '/job-flows', { name: 'One step on A', list: { projectId: A.p.id, typeId: A.tp.id }, steps: [{ kind: 'custom', name: 'Only step', settings: { text: 'x' } }] })).body;
   await rico('POST', `/job-flows/${fa2.id}/publish`);
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
   const jNorm = (await rico('POST', '/jobs', { flowId: fa2.id, values: { job: 'Normal finish' } })).body?.job;
   await rico('POST', `/jobs/${jNorm.id}/steps/${(await runOf(jNorm.id))?.steps?.[0]?.id}/done`);
   ok(await until(async () => (await posts()).some((x) => x.includes('FLOW done on Normal finish'))), '(control) a job finishing its flow normally fires job.flow.done');
@@ -189,6 +191,7 @@ try {
     { kind: 'payment', name: 'Payment', stage: 'Paid' },
   ] })).body;
   r = await rico('POST', `/job-flows/${fd?.id}/publish`);
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
   ok(r.status === 200, '(setup) board D’s flow (auto invoice, a campaign, gear, stock) is published ' + (r.body?.error || ''));
   const stockAt = async () => (await rico('GET', '/inventory/items/' + filter.id)).body?.item?.stock?.[truck.id];
   const invsOf = async (id) => ((await rico('GET', '/invoices')).body || []).filter((x) => x.recordId === id);
@@ -238,6 +241,7 @@ try {
     { kind: 'custom', name: 'Middle', settings: { text: 'x' } },
     { kind: 'tasks', name: 'Finish', stage: 'Done', settings: { tasks: ['Sweep up'] } }] })).body;
   r = await rico('POST', `/job-flows/${fg?.id}/publish`);
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
   ok(r.status === 200, '(setup) a flow with two Tasks steps ' + (r.body?.error || ''));
   const g1 = await G.add('G at prep', 'Scheduled');
   const gBreak = await G.add('Breaks on move', 'New');
@@ -264,7 +268,9 @@ try {
   const H = await board('Cleaning H');
   for (let i = 0; i < 25; i++) await H.add('H job ' + i, 'New');
   const fh = (await rico('POST', '/job-flows', { name: 'H flow', list: { projectId: H.p.id, typeId: H.tp.id }, steps: [{ kind: 'custom', name: 'Only', stage: 'New', settings: { text: 'x' } }] })).body;
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.kind === 'job' && pr.flowId == null) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // set to No flow first: its jobs from before stay off the flow (this test moves them by hand)
   await rico('POST', `/job-flows/${fh.id}/publish`);
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
   r = await rico('POST', '/jobs/move', { projectId: H.p.id, typeId: H.tp.id, flowId: fh.id });
   ok(r.body?.moved === 20 && r.body?.more === 5, 'a request moves at most its limit (20 here) and says 5 are left: ' + JSON.stringify({ moved: r.body?.moved, more: r.body?.more }));
   r = await rico('POST', '/jobs/move', { projectId: H.p.id, typeId: H.tp.id, flowId: fh.id });
@@ -277,6 +283,7 @@ try {
     { kind: 'client', name: 'Client', stage: 'New' }, { kind: 'custom', name: 'Prep', stage: 'Scheduled', settings: { text: 'x' } },
     { kind: 'book', name: 'Book', stage: 'Scheduled' }, { kind: 'custom', name: 'Finish', stage: 'Done', settings: { text: 'x' } }] })).body;
   await rico('POST', `/job-flows/${ff.id}/publish`);
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
   const f1 = await Fb.add('F scheduled', 'Scheduled'), f2 = await Fb.add('F in progress', 'In progress');
   const f3 = (await rico('POST', `/projects/${Fb.p.id}/records`, { typeId: Fb.tp.id, values: { job: 'F no stage', status: null } })).body;
   const stF = Fb.tp.fields.find((f) => f.key === 'status').id;
@@ -329,6 +336,7 @@ try {
   const Cd = await board('Cleaning C');
   const fc = (await rico('POST', '/job-flows', { name: 'C flow', list: { projectId: Cd.p.id, typeId: Cd.tp.id }, steps: [{ kind: 'client', name: 'Client' }, { kind: 'custom', name: 'Do it', settings: { text: 'x' } }] })).body;
   await rico('POST', `/job-flows/${fc.id}/publish`);
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
   const c1 = await Cd.add('C one', 'New');
   const out = await Promise.all([
     rico('POST', '/jobs/move', { projectId: Cd.p.id, typeId: Cd.tp.id, flowId: fc.id }),

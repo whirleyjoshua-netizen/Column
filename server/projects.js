@@ -1954,7 +1954,7 @@ export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile =
         if (body.flowId !== undefined) {
           const mb = ws.members.find((x) => x.id === auth.memberId);
           if (!mb || !['owner', 'admin'].includes(mb.role)) return send(res, 403, { error: 'Only owners and admins pick a board’s flow.' });
-          if (body.flowId === null || body.flowId === '') delete p.flowId;
+          if (body.flowId === null || body.flowId === '') p.flowId = null; // no flow, chosen (kept, so start-up never picks one: jobflows.js boardsSettle)
           else if (typeof body.flowId === 'string' && db.jobFlows?.[body.flowId]?.wsId === ws.id) p.flowId = body.flowId;
           else return send(res, 400, { error: 'That isn’t one of the team’s job flows.' });
         }

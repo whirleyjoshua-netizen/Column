@@ -19278,7 +19278,7 @@ Drag to move · pull the right edge to change how long` },
       title,
       t.scan ? assetBar(p, t, r) : null,
       custFields.length ? prVisitBar(p, t, r) : null,
-      jbRunCard(p, t, r), // a job's flow, above its tabs: where it is stays in sight whichever tab Next opens
+      jbRunCard(p, t, r) || jbJobTools(t, r), // a job's flow, above its tabs (a blank board's job: its files and chat only)
       tabBar,
       h('div', { class: 'pj-tab-body', role: tabBar ? 'tabpanel' : null }, ...body),
       h('small', { class: 'pj-meta' }, `Added by ${r.by} · ${ago(r.createdAt)}${r.updatedAt > r.createdAt + 1000 ? ` · changed ${ago(r.updatedAt)}` : ''}${r.extId ? ` · from another app (${r.extId})` : ''}`),
@@ -21575,25 +21575,6 @@ Drag to move · pull the right edge to change how long` },
     }, 'Skip it');
     setTimeout(() => why.focus(), 50);
   }
-  function jbOffFlow(r, run) {
-    const why = h('input', { placeholder: 'Doing this one by hand', maxlength: 300 });
-    sheet(`Take it off “${run.flowName}”`, [h('p', { class: 'day-hint' }, 'The job stays as it is, with its stage, visits and invoices. Its steps stop.'), h('label', {}, 'Why', why)], async () => {
-      if (!why.value.trim()) throw new Error('Say why it’s coming off its flow.');
-      await api('POST', `/jobs/${r.id}/flow/cancel`, { reason: why.value.trim() });
-      JB.runs.set(r.id, null);
-      renderProjects();
-      jbSoon();
-    }, 'Take it off');
-  }
-  function jbPutOn(r, flows, replace) {
-    const sel = h('select', {}, flows.map((f) => h('option', { value: f.id }, `${f.icon || ''} ${f.name}`.trim())));
-    sheet(replace ? 'Move to another flow' : 'Put on a flow', [replace ? h('p', { class: 'day-hint' }, 'Its steps start over on the new flow. What’s already done on the job (a client, a visit, an invoice) counts straight away.') : null, h('label', {}, 'Flow', sel)].filter(Boolean), async () => {
-      const y = await api('POST', `/jobs/${r.id}/flow`, { flowId: sel.value, ...(replace ? { replace: true } : {}) });
-      JB.runs.set(r.id, y.run || null);
-      renderProjects();
-      jbSoon();
-    }, replace ? 'Move it' : 'Put it on');
-  }
   // Next: only on the step the job is at, only for whoever the step is for, and invoices and payments only for owners
   // and admins (their routes are theirs alone, whoever the step names).
   // An automatic invoice step has a button only when it waits for a person ($0, its owner can't send, refused);
@@ -21601,17 +21582,19 @@ Drag to move · pull the right edge to change how long` },
   const jbMayNext = (s) => s.state === 'current' && s.mayAct && !JB_AUTO.includes(s.kind) && (s.kind !== 'campaign' || !!s.campaign) && (!['quote', 'invoice', 'payment'].includes(s.kind) || amAdmin()) && (!s.auto || ['zero', 'owner', 'refused'].includes(s.waiting));
   const JB_QUOTE = { draft: 'Not sent yet', sent: 'Sent, waiting for the customer', viewed: 'The customer opened it', accepted: 'Accepted', declined: 'Declined', changed: 'The lines changed after it was accepted', stale: 'Answered before this flow started' };
   const JB_WAIT = { approval: 'Waiting for an OK: it sends when an approver says yes.', zero: 'Made, but the total is $0. Fix its lines and send it.', owner: 'Whoever started this job can’t send invoices any more. Make and send it by hand.', refused: 'It couldn’t be sent.' };
+  // A job on a blank board (no flow, so no steps): its files and its chat, nothing about flows.
+  function jbJobTools(t, r) {
+    if (!jbIsJobList(t) || !JB.runs.has(r.id) || JB.runs.get(r.id)) return null;
+    const chat = jbChatBtn(r), files = r.stackId || amAdmin() ? h('button', { class: 'btn small', 'data-act': 'files', onclick: () => jbFiles(r) }, '📁 Files') : null;
+    return chat || files ? h('div', { class: 'jb-card jb-none jb-tools' }, files, chat) : null;
+  }
   // On a job's Overview: its flow's steps in a row, the one picked (or next up) under it with its button.
   function jbRunCard(p, t, r) {
     if (!jbIsJobList(t)) return null;
     if (!JB.runs.has(r.id)) { jbFetchRun(r.id); return null; }
     const run = JB.runs.get(r.id);
-    if (!run) {
-      if (!amAdmin()) return r.chatId ? h('div', { class: 'jb-card jb-none' }, h('small', { class: 'muted' }, 'Not on a job flow.'), jbChatBtn(r)) : null;
-      if (!JB.flows) { jbLoad(); return null; }
-      const fit = JB.flows.filter((f) => f.version && !f.archived && f.version.body.list.projectId === p.id && f.version.body.list.typeId === t.id);
-      return h('div', { class: 'jb-card jb-none' }, h('small', { class: 'muted' }, 'Not on a job flow.'), fit.length ? h('button', { class: 'btn small', 'data-act': 'put-on', onclick: () => jbPutOn(r, fit) }, 'Put on a flow') : null, h('button', { class: 'btn small', 'data-act': 'files', onclick: () => jbFiles(r) }, '📁 Files'), jbChatBtn(r));
-    }
+    // No run: a blank board (no job flow, so no steps). A job on a flow board is on its flow from the start.
+    if (!run) return null;
     const cur = run.steps.find((x) => x.state === 'current');
     const pickId = run.steps.some((x) => x.id === JB.pick[r.id]) ? JB.pick[r.id] : cur?.id || run.steps.at(-1)?.id;
     const s = run.steps.find((x) => x.id === pickId);
@@ -21651,14 +21634,8 @@ Drag to move · pull the right edge to change how long` },
         s.kind === 'quote' && admin && s.quote?.mayRequote && ['declined', 'accepted', 'changed', 'viewed', 'sent', 'stale'].includes(s.quote.status) ? h('button', { class: 'btn small', 'data-act': 'requote', onclick: () => jbRequote(r) }, 'New quote') : null,
         open && (admin || (s.canSkip && s.mayAct)) ? h('button', { class: 'btn small', 'data-act': 'skip', onclick: () => jbSkip(r, s) }, 'Skip') : null,
         !open && admin ? h('button', { class: 'btn small', 'data-act': 'reopen', onclick: () => jbStep(r, s, 'reopen') }, 'Reopen') : null)) : null;
-    const menu = h('button', { class: 'icon-btn', html: I.more, 'aria-label': admin ? 'Flow options' : 'Job options', 'data-act': 'job-menu', onclick: (e) => {
-      const others = admin ? (JB.flows || []).filter((f) => f.id !== run.flowId && f.version && !f.archived && f.version.body.list.projectId === p.id && f.version.body.list.typeId === t.id) : [];
-      openMenu(e.currentTarget, [
-        { label: 'Pin to a chat…', run: () => jbPinToChat(r) },
-        others.length ? { label: 'Move to another flow…', run: () => jbPutOn(r, others, true) } : null,
-        admin && run.status === 'active' ? { label: 'Take it off this flow…', danger: true, run: () => jbOffFlow(r, run) } : null,
-      ].filter(Boolean));
-    } });
+    // Which flow a job runs is its board's (switched with the board's ⚡ ▾), so there's no moving one job between flows.
+    const menu = h('button', { class: 'icon-btn', html: I.more, 'aria-label': 'Job options', 'data-act': 'job-menu', onclick: (e) => openMenu(e.currentTarget, [{ label: 'Pin to a chat…', run: () => jbPinToChat(r) }]) });
     const files = r.stackId || admin ? h('button', { class: 'btn small', 'data-act': 'files', title: 'The job’s files: photos, plans, notes', onclick: () => jbFiles(r) }, '📁 Files') : null;
     if (admin && !JB.flows) jbLoad();
     return h('div', { class: 'jb-card', 'data-run': run.id },
@@ -21779,7 +21756,6 @@ Drag to move · pull the right edge to change how long` },
     const can = jbStartable();
     const picked = new Set();
     let client = at.contactId ? (S.contacts || []).find((c) => c.id === at.contactId) || null : null;
-    let flowTouched = false;
 
     // 1. The client.
     const cbox = h('div', { class: 'nj-client' });
@@ -21819,15 +21795,14 @@ Drag to move · pull the right edge to change how long` },
     const flowSel = h('select', { name: 'njflow', 'aria-label': 'Flow' });
     const preview = h('ol', { class: 'jb-preview' });
     const drawPreview = () => { const f = can.find((x) => x.id === flowSel.value); preview.replaceChildren(...(f?.version?.body?.steps || []).map((st) => h('li', {}, `${JB_KIND[st.kind]?.[0] || ''} ${st.name}`))); };
+    // The board's flow, shown, not picked (the owner, 2026-11-29: a job on a board with a flow is on it, no joining; a
+    // blank board has none). A member who can't read the flow still gets it: the server starts the job on it.
     const pickFlow = () => {
-      const l = listNow();
-      const here = can.filter((f) => sameList(f, l));
-      const was = flowSel.value;
-      flowSel.replaceChildren(h('option', { value: '' }, 'No flow'), ...here.map((f) => h('option', { value: f.id }, `${f.icon || ''} ${f.name}`.trim())));
-      const fromSvc = svcs().map((x) => x.flowId).find((id) => here.some((f) => f.id === id));
-      const want = flowTouched && here.some((f) => f.id === was) ? was : fromSvc || (here.some((f) => f.id === flowId) ? flowId : null) || (here.some((f) => f.id === store.get('jbLastFlow', '')) ? store.get('jbLastFlow', '') : '') || (here.length === 1 && !at.p ? here[0].id : '');
-      flowSel.value = want || '';
-      flowRow.hidden = !here.length;
+      const l = listNow(), bf = l.p.flow, f = bf && can.find((x) => x.id === bf.id && sameList(x, l));
+      flowSel.replaceChildren(h('option', { value: f ? f.id : '' }, bf ? `${bf.icon || ''} ${bf.name}`.trim() : 'No flow'));
+      flowSel.value = f ? f.id : '';
+      flowSel.disabled = true;
+      flowRow.hidden = !bf;
       drawPreview();
     };
     // A service whose flow is on another list moves the job there (not when a board said where it goes).
@@ -21839,7 +21814,6 @@ Drag to move · pull the right edge to change how long` },
       }
       pickFlow();
     };
-    flowSel.addEventListener('change', () => { flowTouched = true; drawPreview(); });
     const flowRow = h('div', { class: 'nj-flow' }, h('label', {}, 'Flow', flowSel), preview);
 
     // 4. Details: the job's name (made from the client and services until typed), and its notes when the list has them.

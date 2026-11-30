@@ -6821,6 +6821,7 @@ function jobMade(rec) {
   const ws = db.workspaces[rec?.wsId];
   if (ws && jobChatsOn(ws) && JF.isJobRecord(rec)) jobChatEnsure(ws, rec);
   if (ws && JF.isJobRecord(rec)) jobDirEnsure(ws, rec); // every job gets its folder (Folders & Docs → Jobs)
+  if (ws && JF.isJobRecord(rec)) JF.autoStart(rec); // on its board's job flow, whichever way it was made
 }
 // The job's chat and what's in it (its feed's items and its stack's), for someone who sees the job.
 function jobChatGet(ws, auth, rec) {
@@ -14842,6 +14843,7 @@ PJ.kindStepsAll(); // trade lists from before get steps for each kind of job (te
 jcMoveAll();
 PJ.reseeAll(); // who sees each job now, so the first change after a restart tells only those it changes for
 dropCutImports();
+try { const n = JF.boardsSettle(); if (n) console.log(`Job boards on their flows: ${n} change(s)`); } catch (e) { console.error('Job boards couldn’t settle on their flows:', e.message); } // every job on a flow board is on its flow (docs/jobflows/BOARD-FLOW.md)
 flowsStart();
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`\n  Kloomie server running\n`);
