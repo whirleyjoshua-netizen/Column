@@ -57,6 +57,7 @@ import { bookingsModule } from './bookings.js';
 import { shiftsModule } from './shifts.js';
 import { timeClockModule } from './timeclock.js';
 import { servicesModule } from './services.js';
+import { checklistsModule } from './checklists.js';
 import { analyticsModule } from './analytics.js';
 import { postizModule } from './postiz.js';
 import { integrationsModule } from './integrations.js';
@@ -3972,6 +3973,27 @@ function createCampaign(ws, owner, body, extra = {}) {
   // After its steps are in (a saved campaign's come right after this), for "a campaign is started".
   if (!c.jobId) setImmediate(() => db.campaigns[c.id] && automate(ws.id, 'campaign.started', { campaign: db.campaigns[c.id], who: owner.member, whoId: owner.memberId }));
   return c;
+}
+// A running checklist from a saved one (checklists.js, JOBCARD-ROUND.md): what the app's makeChecklist did in several
+// requests, in one: a c.type 'checklist' campaign, its Tasks step, and a task for each item, each made as its own route
+// makes it (broadcast, task.created hooks, who it's for told).
+function startChecklist(ws, auth, { name, items, assigneeId, recordId, due }) {
+  const c = createCampaign(ws, auth, { name, type: 'checklist', color: 'violet', start: teamDay(ws.id), assigneeId: assigneeId || null, recordId: recordId || null });
+  const g = applyGoal({ id: rid(), wsId: ws.id, campaignId: c.id, by: auth.member, createdAt: Date.now(), title: '', due: null, kind: 'tasks', target: 10, counts: null, order: 1 }, { title: 'Tasks', kind: 'tasks' }, c);
+  db.goals[g.id] = g;
+  broadcast(ws.id, { type: 'goal', goal: publicGoal(g) });
+  const tasks = items.map((text, i) => {
+    const t = applyTask({ id: rid(), wsId: ws.id, by: auth.member, memberId: auth.memberId, createdAt: Date.now(), text: '', done: false, doneAt: null, due: null, priority: 0, goalId: null, assigneeId: null }, { goalId: g.id, text, order: i, assigneeId: assigneeId || null, due: due || null });
+    if (t.assigneeId) t.assignedBy = auth.memberId;
+    noteWork(t, null);
+    db.tasks[t.id] = t;
+    broadcast(ws.id, { type: 'task', task: publicTask(t) });
+    hook(ws.id, 'task.created', () => API.apiTask(t), auth.member);
+    return t;
+  });
+  save();
+  if (assigneeId) resyncVisibility(ws.id, [assigneeId]);
+  return { campaign: publicCampaign(c), goal: publicGoal(g), tasks: tasks.map(publicTask) };
 }
 // A campaign given its job: its tasks that aren't about a job yet become this job's (not ones given none on purpose),
 // and, when it's moved from another job, the tasks that were that job's go with it (not ones given another on purpose).
@@ -9529,6 +9551,8 @@ async function api(req, res, url) {
     const out = await HQ.route(req, res, parts, auth, ws);
     if (out !== null) return;
   }
+  // Saved checklists (the Checklist tool, JOBCARD-ROUND.md): the whole team's, no switch of their own.
+  if (parts[0] === 'checklists') return CL.route(req, res, ws, auth, parts[1], parts[2]);
   // Services (the owner, 2026-11-29): what the business sells, picked when a job starts. With Jobs (Boards' switch).
   if (parts[0] === 'services') {
     if (!toolsOf(ws).projects) return send(res, 403, { error: 'Boards are switched off for this team (Apps & Integrations → Kloomie apps).' });
@@ -13889,7 +13913,8 @@ const STOCK = inventoryModule({ db, save, broadcast, rid, cleanText, readJson, s
   labelUrl: (tag) => `${PUBLIC_URL}/a/${tag}`,
   labelQr: (tag) => 'data:image/svg+xml;base64,' + Buffer.from(qrSvg(`${PUBLIC_URL}/a/${tag}`, { scale: 8 })).toString('base64'),
   projectFor: (pid, wsId, memberId) => { const p = db.projects[pid]; return p && p.wsId === wsId && PJ.sees(p, memberId) ? { p, records: Object.values(db.records).filter((r) => r.projectId === p.id) } : null; } });
-const SV = servicesModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, activeFlow: (f) => (f?.activeVersionId ? db.jobFlowVersions[f.activeVersionId] : null) });
+const CL = checklistsModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, start: (ws, auth, x) => startChecklist(ws, auth, x) });
+const SV = servicesModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, checklistItems: (ws, id) => CL.itemsOf(ws, id), checklistName: (id) => db.checklists?.[id]?.name || null, activeFlow: (f) => (f?.activeVersionId ? db.jobFlowVersions[f.activeVersionId] : null) });
 const JF = jobFlowsModule({ services: { jobParts: (ws, ids) => SV.jobParts(ws, ids) }, mayItems: (ws, auth) => mayDo(ws.id, auth.memberId, 'quotes') || mayDo(ws.id, auth.memberId, 'invoices'), jobChat: { ensure: (ws, rec) => jobChatEnsure(ws, rec), get: (ws, auth, rec) => jobChatGet(ws, auth, rec), made: (rec) => jobMade(rec) }, jobDir: { ensure: (ws, rec) => jobDirEnsure(ws, rec), of: (ws, rec) => ws.dirs.find((x) => x.recordId === rec.id) || null }, memberMay: (ws, auth, k) => memberMay(ws, auth, k), sendGate: (...a) => sendGate(...a), custPreview: (...a) => custPreview(...a), custDigest: (...a) => custDigest(...a), notify: (...a) => notify(...a), notifyAdmins: (...a) => notifyAdmins(...a), db, save, broadcast, rid, cleanText, readJson, send, isAdmin, PJ, toolsOf, goalsInOrder, tasksInOrder, applyTask, publicTask: (t) => publicTask(t), canSeeTask: (auth, t) => canSee(auth, 'task', t), stepsSoon: (w) => stepsSoon(w), sweepNow: (w, by, byId) => jobSteps(w, by, byId), visitsOf: (id) => visitsOf(id), needsMet: (g) => needsMet(g), noteWork: (t, was) => noteWork(t, was), makeInvoice: (...a) => INV.makeFor(...a), sendInvoice: (...a) => INV.sendIt(...a), invoiceTotals: (inv) => INV.totals(inv), invoiceUrl: (inv) => INV.publicInvoice(inv).url, flowTell: (...a) => flowTell(...a), flowReach: (c) => flowReach(c), flowMsg, customerOf: (rec) => jobCustomer(rec), teamClock: (ws) => ({ today: dayIn(tzOf(ws)), tomorrow: dayIn(tzOf(ws), Date.now() + 864e5), min: localNow(tzOf(ws), Date.now()).min }), teamReviewUrl: (ws) => custMsgsOf(ws).reviewUrl || '', saveNow: () => writeNow(), sendable: (ws) => !offline(ws.id) && !billingOf(ws).readOnly, shareRecord: (...a) => PJ.shareRecord(...a), quoteUrlOf: (rec) => (rec.share?.token ? `${PUBLIC_URL}/q/${rec.share.token}` : null), itemsTotals: (v) => PJ.itemsTotals(v), priceChanged: (ws, auth, x) => priceChanged(ws, auth, x), publicUrl: PUBLIC_URL, stock: STOCK,
   geocode: (addr) => (routesOn() ? geocodeOnce(addr, 5000) : Promise.resolve(undefined)), mapsOn: () => routesOn(),
   presetsOf: (wsId) => presetsOf(wsId), templateFor: (ws, auth, id) => { const t = db.templates[id]; return t && t.wsId === ws.id && seesTemplate(t, auth.memberId) ? t : null; },
