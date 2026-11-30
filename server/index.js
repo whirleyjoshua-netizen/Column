@@ -9406,6 +9406,15 @@ async function api(req, res, url) {
     const cl = jcOf(at.rec.id);
     return send(res, 200, cl ? { campaign: publicCampaign(cl), goals: goalsInOrder(cl).map(publicGoal), tasks: jcTasks(cl).map(publicTask) } : { campaign: null, goals: [], tasks: [] });
   }
+  // A service on a job that's already made (services.js onJob; the API's way in is projects.js v1).
+  if (a === 'records' && c === 'services' && d && !parts[4] && (m === 'POST' || m === 'DELETE')) {
+    if (!toolsOf(ws).projects) return send(res, 403, { error: 'Boards are switched off for this team (Apps & Integrations → Kloomie apps).' });
+    const at = PJ.recordAt(b, ws.id, auth.memberId);
+    if (!at) return send(res, 404, { error: 'That job is gone.' });
+    let out;
+    try { out = SV.onJob(ws, auth, at.rec, at.p, at.t, d, m === 'POST'); } catch (e) { if (e.status === 400) return send(res, 400, { error: e.message }); throw e; }
+    return send(res, out.status, out.body);
+  }
   if (a === 'records' && c === 'visits') {
     const at = PJ.recordAt(b, ws.id, auth.memberId);
     if (!at) return send(res, 404, { error: 'That job is gone.' });
@@ -13500,7 +13509,7 @@ async function replayAs(ws, memberId, approvalId, { method, path: p, body }, as 
   return { status, body: parsed };
 }
 const hold = (...a) => RULES.hold(...a);
-const PJ = projectsModule({ quoteSheet: (ws, data, recId) => DT.sheet(ws, 'quote', data, recId), quotePdf: async (res, ws, data, photos, recId) => DT.sendPdf(res, await DT.pdf(ws, 'quote', data, async (src) => { const it = photos.get(src); return it ? { bytes: await fsp.readFile(path.join(FILES_DIR, it.id)), mime: it.mime } : null; }, null, recId), `${ws.name} ${data.number || 'quote'}`), quoteFile: (req, res, it) => serveFile(req, res, path.join(FILES_DIR, it.id), { name: it.name, mime: it.mime, cache: 'no-store' }), depositMake: (rec, t, amt) => INV.makeDeposit(rec, t, amt), depositOf: (rec) => INV.depositOf(rec), trashRecord: (ws, auth, rec) => trashRecord(ws, auth, rec), mayDo: (wsId, memberId, k) => mayDo(wsId, memberId, k), jobCurrentWho: (rec) => JF.currentWho(rec), onTouch: (rec) => JF.wake(rec.id), docsOf, bizHtml, inkedPng, jobQuote: (rec) => JF.jobQuote(rec), seesLinked: (kind, x, memberId) => canSee({ memberId }, kind, x), proofUrl: (ws) => pagesProof(ws), onEvent: (...a) => recordEvent(...a), onPrice: (...a) => priceChanged(...a), canSeeItem: (auth, it) => canSee(auth, 'item', it), seal, unseal, db, save, broadcast, rid, hold, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, allowLocalHooks: process.env.ALLOW_LOCAL_WEBHOOKS === '1', qrSvg, publicUrl: PUBLIC_URL,
+const PJ = projectsModule({ jobService: (...a) => SV.onJob(...a), quoteSheet: (ws, data, recId) => DT.sheet(ws, 'quote', data, recId), quotePdf: async (res, ws, data, photos, recId) => DT.sendPdf(res, await DT.pdf(ws, 'quote', data, async (src) => { const it = photos.get(src); return it ? { bytes: await fsp.readFile(path.join(FILES_DIR, it.id)), mime: it.mime } : null; }, null, recId), `${ws.name} ${data.number || 'quote'}`), quoteFile: (req, res, it) => serveFile(req, res, path.join(FILES_DIR, it.id), { name: it.name, mime: it.mime, cache: 'no-store' }), depositMake: (rec, t, amt) => INV.makeDeposit(rec, t, amt), depositOf: (rec) => INV.depositOf(rec), trashRecord: (ws, auth, rec) => trashRecord(ws, auth, rec), mayDo: (wsId, memberId, k) => mayDo(wsId, memberId, k), jobCurrentWho: (rec) => JF.currentWho(rec), onTouch: (rec) => JF.wake(rec.id), docsOf, bizHtml, inkedPng, jobQuote: (rec) => JF.jobQuote(rec), seesLinked: (kind, x, memberId) => canSee({ memberId }, kind, x), proofUrl: (ws) => pagesProof(ws), onEvent: (...a) => recordEvent(...a), onPrice: (...a) => priceChanged(...a), canSeeItem: (auth, it) => canSee(auth, 'item', it), seal, unseal, db, save, broadcast, rid, hold, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, allowLocalHooks: process.env.ALLOW_LOCAL_WEBHOOKS === '1', qrSvg, publicUrl: PUBLIC_URL,
   onRecordGone: (rec) => recordGoneAll(rec), stageGate: (...a) => stageGate(...a),
  onMade: (rec) => jobMade(rec), onStageRenamed: (p, t, ren) => JF.stageRenamed(p, t, ren),
   onRecordNews: (rec) => { jobChanged(rec); jobChatFollow(rec); jcFromField(rec); if (rec.share || rec.qbo?.estId) QB.soon(rec.wsId); },
