@@ -19381,7 +19381,13 @@ Drag to move · pull the right edge to change how long` },
     if (msg.type === 'project') prUpsertProject(msg.project);
     else if (msg.type === 'project:remove') { S.projects = (S.projects || []).filter((x) => x.id !== msg.id); PR.records.delete(msg.id); if (PR.open === msg.id) PR.open = null; }
     else if (msg.type === 'project:access') api('GET', '/projects').then((list) => { S.projects = list; for (const id of [...PR.records.keys()]) if (!list.some((x) => x.id === id)) PR.records.delete(id); renderProjects(); }).catch(() => {});
-    else if (msg.type === 'record') { prUpsertRecord(msg.record); lkForget('record', msg.record.id); }
+    else if (msg.type === 'record') {
+      prUpsertRecord(msg.record); lkForget('record', msg.record.id);
+      // A job added or changed elsewhere shows in the Jobs list while it's open (a job pops up over the list now, so
+      // the list isn't opened again after it).
+      const rp = projById(msg.record.projectId);
+      if (rp && jbIsJobList(prType(rp, msg.record.typeId))) jbSoon();
+    }
     else if (msg.type === 'records:refresh' && PR.records.has(msg.projectId)) api('GET', `/projects/${msg.projectId}/records`).then((list) => { PR.records.set(msg.projectId, list); prSoon(); }).catch(() => {});
     else if (msg.type === 'record:log') { if (PR.logs.has(msg.recordId)) PR.logs.set(msg.recordId, msg.log); }
     else if (msg.type === 'record:remove' && PR.records.has(msg.projectId)) PR.records.set(msg.projectId, prRecs(msg.projectId).filter((x) => x.id !== msg.id));
