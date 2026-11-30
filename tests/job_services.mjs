@@ -124,6 +124,15 @@ try {
   y = await j2rec();
   ok(r.status === 200 && y.values[itemsF].rows.filter((row) => row.service === tune.id).length === 2, 'taking one off: the accepted lines stay');
 
+  // A service with a saved checklist (Tools → Checklist, service.checklistId): its items come on too, after its own steps.
+  const cl = (await dana('POST', '/checklists', { name: 'Furnace safety', items: ['Test CO', 'Seal joints'] })).body;
+  const clId = cl?.checklist?.id || cl?.id;
+  const furnace = (await dana('POST', '/services', { name: 'Furnace check', lines: [], checklist: ['Inspect burner'], checklistId: clId })).body?.service;
+  const j3 = (await dana('POST', `/projects/${p.id}/records`, { typeId: tp.id, values: { [tp.primary]: 'Lee house', [checkF]: { items: [{ id: 'k1', text: 'Seal joints', done: false }] } } })).body;
+  r = await dana('POST', `/records/${j3.id}/services/${furnace?.id}`);
+  const j3r = (await dana('GET', `/projects/${p.id}/records`)).body.find((z) => z.id === j3.id);
+  ok(r.status === 200 && JSON.stringify(j3r.values[checkF].items.map((i) => i.text)) === JSON.stringify(['Seal joints', 'Inspect burner', 'Test CO']), 'a service with a saved checklist: its own step, then the checklist’s, each once: ' + JSON.stringify(j3r?.values[checkF]?.items.map((i) => i.text)));
+
   // The API, with a key: the same rule.
   const key = (await dana('POST', '/integrations/keys', { name: 'Zapier' })).body.token;
   const ro = (await dana('POST', '/integrations/keys', { name: 'Reader', write: false })).body.token;
