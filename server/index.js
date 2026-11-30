@@ -6729,10 +6729,17 @@ const flowMsg = {
     text: `Hi ${firstName(c)}, a reminder from ${ws.name}: invoice ${inv.number} for ${money$(balance)} was due ${longDay(inv.due)}. ${url}`, replyTo: ownerReply(ws), what: 'payment reminder sent' }),
 };
 // On my way: the customer hears who's coming and about when.
-function omwMsg(ws, auth, rec, v, minutes) {
+// TEST_OMW_CLOCK_STEP_MS (never in production): On my way's clock moves on by that much each time a message is built, so
+// a test can have the arrival time tick over between the preview and the confirm (tests/omw_clock.mjs).
+const OMW_STEP = process.env.NODE_ENV !== 'production' ? Number(process.env.TEST_OMW_CLOCK_STEP_MS) || 0 : 0;
+let omwBuilt = 0;
+// now: when the message was shown. A confirmed message is built from its ticket's time, so it's word for word the preview
+// (the arrival time in it, rounded to 5 minutes, would otherwise change when the clock ticks over in between).
+const omwClock = () => Date.now() + (OMW_STEP ? OMW_STEP * omwBuilt++ : 0);
+function omwMsg(ws, auth, rec, v, minutes, now = omwClock()) {
   const c = jobCustomer(rec);
   const mins = Math.max(5, Math.min(240, Math.round(Number(minutes) || 20)));
-  const at = localNow(tzOf(ws), Date.now() + mins * 60_000).min;
+  const at = localNow(tzOf(ws), now + mins * 60_000).min;
   const who = auth.member.split(/\s+/)[0];
   const text = `Hi ${firstName(c)}, it's ${who} from ${ws.name}. I'm on my way and should be there around ${fmtMinutes(Math.round(at / 5) * 5)} (about ${mins} minutes).`;
   return { c, text, msg: { tag: 'on-my-way', subject: `${who} from ${ws.name} is on the way`, heading: `${who} is on the way`, lines: [`Hi ${firstName(c)},`, `${who} from ${ws.name} is on the way for your ${v.kind.toLowerCase()} and should be there around ${fmtMinutes(Math.round(at / 5) * 5)}, in about ${mins} minutes.`, jobAddress(rec) ? `Address: ${jobAddress(rec)}` : ''].filter(Boolean), text, replyTo: memberReply(ws, auth.memberId), what: 'on my way sent' } };
@@ -9421,7 +9428,11 @@ async function api(req, res, url) {
       const body = await readJson(req, 5_000);
       const v = publicVisit(list);
       const email = body.email !== false;
-      const built = omwMsg(ws, auth, rec, v, body.minutes);
+      // Confirming: the message as it was shown, from the ticket's time (sendGate still checks the ticket is this person's,
+      // for this visit, unused and no older than 10 minutes).
+      const tk = typeof body.confirm === 'string' && db.sendTickets && Object.hasOwn(db.sendTickets, body.confirm) ? db.sendTickets[body.confirm] : null;
+      const shownAt = tk && tk.wsId === ws.id && tk.memberId === auth.memberId && tk.route === 'on-my-way' && tk.target === String(v.id) && !tk.used ? tk.at : undefined;
+      const built = omwMsg(ws, auth, rec, v, body.minutes, shownAt);
       const { c: cust, msg } = built;
       // Only when Kloomie itself would send (an email, or a text from the team's number); the phone's own Messages app
       // needs no ticket.
