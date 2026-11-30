@@ -6365,14 +6365,6 @@ body:not(.wide) .ld-speed-stats { grid-template-columns: repeat(2, minmax(0, 1fr
 body:not(.wide) .ld-wait-row { grid-template-columns: auto minmax(0, 1fr) auto; }
 body:not(.wide) .ld-wait-row > small, body:not(.wide) .ld-wait-row > a { display: none; }
 body:not(.wide) .ld-reply-form { grid-template-columns: 1fr; }
-/* ---------- Your tabs above every full-size page (column-e1, 2026-11-29: "any page … saved as a boards tab") ----------
-   The same tabs as Boards' row (.bt-strip, .bt-tab), so boards and the pages you kept sit side by side. */
-.page-tabs[hidden] { display: none; }
-.page-tabs { padding: 6px 14px 0; }
-.page-tabs .bt-tab { min-height: 34px; padding: 5px 6px 5px 12px; font-size: 13px; }
+/* ---------- Pages kept as Boards tabs (column-e1, 2026-11-29; only on the Boards page) ---------- */
 .bt-page .bt-ic { display: inline-grid; place-items: center; width: 16px; height: 16px; }
 .bt-page .bt-ic svg { width: 16px; height: 16px; }
-.bt-add.bt-add-page { width: auto; height: 30px; padding: 0 10px; font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--accent); }
-/* Tool pages start under your tabs when they're showing (they sit over the page below the tabs). */
-body.wide.tabs-on .settings.tool { top: var(--tabs-in, 120px); }
-body.wide.tabs-on.work-on .settings.tool { top: var(--tabs-in, 120px); }
