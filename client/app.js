@@ -4009,7 +4009,7 @@
   function markTabs() {
     dockPageChanged();
     setTimeout(shellMark);
-    const jobs = !$('#projects').classList.contains('hidden') && splitOpen !== 'projects';
+    const jobs = !$('#projects').classList.contains('hidden') && splitOpen !== 'projects' && !$('#projects').classList.contains('pj-pop'); // a popped-up job isn't Boards
     const work = workOpen();
     // The strip across the top shows while you're in Workspace (at full size; CSS hides it otherwise).
     document.body.classList.toggle('work-on', !!work);
@@ -17245,6 +17245,7 @@ Drag to move · pull the right edge to change how long` },
   }
   // Projects open from Tools, over the app; closing goes back to where you were.
   function showProjects() {
+    if (PR.pop) { PR.pop = false; PR.popBack = null; $('#projects').classList.remove('pj-pop'); } // a link out of a popped-up job opens Boards for real
     // The first time Boards opens, it opens on this person's start board (board access), if they have one.
     if (!PR.open && !PR.started && !PR.newing) { PR.started = true; const st = myStartBoard(); if (st) return openProject(st.id); }
     PR.started = true;
@@ -17376,6 +17377,7 @@ Drag to move · pull the right edge to change how long` },
   }
   function closeProjects() {
     if (splitOpen === 'projects') return; // a pinned board beside the page stays until its ✕
+    if (PR.pop) return closePop();
     PR.newing = null;
     PR.solo = false; PR.soloBack = null;
     $('#projects')?.classList.remove('pj-solo');
@@ -17394,7 +17396,9 @@ Drag to move · pull the right edge to change how long` },
       if (back) openTool(back);
       return;
     }
+    if (PR.pop && !PR.panel) return closePop();
     root.classList.toggle('pj-solo', !!PR.solo);
+    root.classList.toggle('pj-pop', !!PR.pop);
     const p = projById(PR.open);
     if (!p) PR.open = null;
     if (!p && !PR.newing && !PR.home && btActive()) return openProject(btActive());
@@ -19616,6 +19620,7 @@ Drag to move · pull the right edge to change how long` },
       if (info?.ok && projById(info.projectId)) { await openProject(info.projectId); at = recEverywhere(id); }
     }
     if (!at?.p) return toast('That record isn’t here any more.');
+    if (popsJob()) return popJob(at.p.id, id);
     openProject(at.p.id, at.r.typeId).then(() => { PR.type = at.r.typeId; PR.view = null; PR.panel = id; renderProjects(); });
   }
   // A campaign call list made from a project's records, kept current as they change.
@@ -20618,8 +20623,40 @@ Drag to move · pull the right edge to change how long` },
     }, v ? 'Save' : 'Book it');
   }
   // From someone's Day: the job, open on that visit.
+  // A job card pops up over the page it was tapped on (the owner, 2026-11-29: "the job card to pop up where ever its
+  // clicked … if working in the crew tab on calendar the job card should simply pop up there"). At full size, when
+  // Boards isn't the page in front (or in the split); a phone keeps the job as a page of its own (PR.solo). Closing it
+  // puts Boards back as it was, so the board you had open isn't changed by a look at a job.
+  const popsJob = () => PR.pop || (wideMq.matches && splitOpen !== 'projects' && $('#projects').classList.contains('hidden'));
+  async function popJob(projectId, recordId, visitId) {
+    if (!PR.pop) PR.popBack = { open: PR.open, type: PR.type, view: PR.view, q: PR.q, home: PR.home, newing: PR.newing };
+    PR.pop = true;
+    const p = projById(projectId);
+    if (!PR.records.has(projectId)) { const list = await prCall('GET', `/projects/${projectId}/records`); if (list) PR.records.set(projectId, list); }
+    const r = recById(projectId, recordId);
+    if (!p || !r) { closePop(); return toast('That job is gone.'); }
+    Object.assign(PR, { open: projectId, home: false, newing: null, type: r.typeId, view: prType(p, r.typeId)?.views[0]?.id, q: '', panel: r.id, visit: visitId || null });
+    $('#projects').classList.remove('hidden');
+    renderProjects();
+    if (visitId) { await loadVisits(r, true); renderProjects(); }
+  }
+  function closePop() {
+    if (!PR.pop) return;
+    const b = PR.popBack || {};
+    PR.pop = false; PR.popBack = null;
+    Object.assign(PR, { open: b.open || null, type: b.type || null, view: b.view || null, q: b.q || '', home: !!b.home, newing: b.newing || null, panel: null, visit: null });
+    const root = $('#projects');
+    root.classList.remove('pj-pop');
+    root.classList.add('hidden');
+    root.replaceChildren();
+    markTabs();
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && PR.pop && !document.querySelector('.sheet-wrap:not(.hidden), #menu:not(.hidden)')) closePop(); });
+  // A tap on the dimmed page around it closes it too.
+  $('#projects')?.addEventListener('click', (e) => { if (PR.pop && (e.target.id === 'projects' || e.target.classList.contains('pj-main'))) closePop(); });
   async function openJob(projectId, recordId, visitId) {
     if (!projById(projectId)) return toast('That job is in a project you can’t open.');
+    if (popsJob()) return popJob(projectId, recordId, visitId);
     const back = !wideMq.matches ? toolOpen : null;
     await openProject(projectId);
     const r = recById(projectId, recordId);

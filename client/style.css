@@ -6209,3 +6209,9 @@ body.cb-dragging, body.cb-dragging * { cursor: grabbing !important; }
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 70%, #fff 30%), var(--accent) 65%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 2px 0 color-mix(in srgb, var(--accent) 55%, #000 25%); }
 .jw-visit small { color: rgba(255, 255, 255, .85); }
 @media (prefers-reduced-motion: reduce) { .mo-chip, .wk-chip { transition: none; } .mo-chip:hover, .wk-chip:hover { transform: none; } }
+/* A job card popped up over the page it was tapped on (the owner, 2026-11-29): the page stays behind, dimmed; only the card shows. */
+body.wide #projects.pj-pop { inset: 0; z-index: 50; background: rgba(20, 16, 40, .42); padding: 0; }
+#projects.pj-pop > :not(.pj-main) { display: none; }
+#projects.pj-pop .pj-main { flex: 1; align-items: center; justify-content: center; padding: 4vh 16px; }
+#projects.pj-pop .pj-main > .pj-body { display: none; }
+#projects.pj-pop .pj-main > .pj-panel { position: relative; inset: auto; background: var(--bg); backdrop-filter: none; width: min(760px, 100%); max-height: 100%; height: auto; border: 0; border-radius: 16px; box-shadow: 0 24px 60px -12px rgba(20, 10, 60, .45); z-index: auto; }
