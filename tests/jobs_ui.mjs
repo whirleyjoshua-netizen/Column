@@ -93,7 +93,7 @@ try {
   await jbTab('jobs'); // Jobs opens on Overview (PHASE5.md §1)
   ok(await A.until(`!!${TOOL(`.jb-row[data-job="${made.job.id}"]`)}`), 'Jobs lists the job on the flow');
   ok(await A.ev(`${TOOL(`.jb-row[data-job="${made.job.id}"]`)}.textContent.includes('Bin cleaning · 0/4') && ${TOOL(`.jb-row[data-job="${made.job.id}"] .jb-next`)}.textContent.includes('Add client info')`), 'with its flow, how far along, and a button for the step it’s at');
-  ok(await A.ev(`[...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Old job by hand') && r.textContent.includes('Not on a flow'))`), 'and a job not on a flow too');
+  ok(await A.ev(`[...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Old job by hand') && !r.textContent.includes('Not on a flow'))`), 'and a job added by hand: on its board’s flow by itself (no joining)');
   await shot('1-jobs');
   await A.type(TOOL('.jb-q'), 'old job');
   ok(await A.until(`document.querySelectorAll('#tool .jb-row').length === 1`), 'Find narrows the list');
@@ -454,7 +454,7 @@ try {
   ok(await A.ev(`!document.querySelector('#tool [data-jb=flows], #tool [data-jb=quotes], #tool [data-jb=invoices], #tool [data-jb=items]') && !document.querySelector('#tool [data-act=new-flow], #tool .jb-scard, #tool [data-flow]')`), 'but no Job Flows, Quotes, Invoices or Items sub-tab and nothing of the builder');
   await A.tap(TOOL('[data-act=new-job]'));
   await A.until(`!document.querySelector('#sheet').classList.contains('hidden')`);
-  ok(await A.ev(`[...document.querySelectorAll('#sheet select[aria-label=Flow] option')].map((o) => o.value).join() === ${JSON.stringify(',' + crew.id)}`), 'New job offers only the flow everyone may start (not the owners-and-admins ones), or no flow');
+  ok(await A.ev(`(() => { const sel = document.querySelector('#sheet select[aria-label=Flow]'); return !!sel && sel.disabled && sel.options.length === 1; })()`), 'New job shows the board’s flow, with nothing to pick (every job on the board runs it)');
   await A.ev(`document.querySelector('#sheet [aria-label=Close]').click(); true`);
   await A.tap(TOOL(`.jb-row[data-job="${crewJob.job.id}"] .jb-main`));
   ok(await A.until(`document.querySelector('#projects .jb-step[data-state=current]')?.textContent.includes('Crew check')`, 8000), '(setup) Sam opens the crew job at Crew check');
