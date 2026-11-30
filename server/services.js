@@ -6,7 +6,7 @@
 // POST /jobs (jobflows.js) asks jobParts() for the lines and checklist a job starts with.
 const MAX_SERVICES = 300, MAX_LINES = 30, MAX_STEPS = 40, MAX_PER_JOB = 10;
 
-export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, activeFlow }) {
+export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, activeFlow, checklistItems = () => null, checklistName = () => null }) {
   db.services ||= {};
   const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
   const mine = (ws, id) => { const s = db.services[id]; return s && s.wsId === ws.id ? s : null; };
@@ -23,6 +23,8 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
     return {
       id: s.id, name: s.name, description: s.description || '', icon: s.icon || '', lines, checklist: s.checklist, minutes: s.minutes,
       flowId: s.flowId || null, flowName: flow?.name || null, list: v?.body?.list || null, archived: !!s.archived,
+      // Its saved checklist (the Checklist tool): read from it, so changing the checklist changes what the service brings.
+      checklistId: s.checklistId || null, checklistName: s.checklistId ? checklistName(s.checklistId) : null, checklistItems: s.checklistId ? checklistItems(db.workspaces[s.wsId], s.checklistId) : null,
       ...(prices ? { total: lines.reduce((n, l) => n + (l.price || 0) * l.qty, 0) } : {}),
     };
   }
@@ -58,6 +60,11 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
       if (!Number.isInteger(n) || n < 0 || n > 1440) throw bad('A usual length is a whole number of minutes, up to a day (1440).');
       out.minutes = n;
     }
+    if (body.checklistId !== undefined) {
+      const id = body.checklistId ? String(body.checklistId) : null;
+      if (id && !checklistItems(ws, id)) throw bad('That checklist isn’t one of your team’s.');
+      out.checklistId = id;
+    }
     if (body.flowId !== undefined) {
       const id = body.flowId ? String(body.flowId) : null;
       const f = id && db.jobFlows?.[id];
@@ -84,7 +91,10 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
         if (!it || it.archived) throw bad(`“${s.name}” uses ${it ? `“${it.name}”, which was archived` : 'an item that was deleted'}. Fix the service in Jobs → Services.`);
         rows.push({ id: rid(6), desc: it.name, qty: l.qty, unit: it.unit || '', price: it.price, ...(it.taxable === false ? { taxable: false } : {}), from: 'item:' + it.id, service: s.id });
       }
-      for (const x of s.checklist) if (!steps.includes(x)) steps.push(x);
+      // Its own steps, then its saved checklist's (JOBCARD-ROUND.md), each step once.
+      const saved = s.checklistId ? checklistItems(ws, s.checklistId) : [];
+      if (s.checklistId && !saved) throw bad(`“${s.name}” uses a checklist that was removed. Pick another in Jobs → Services.`);
+      for (const x of [...s.checklist, ...saved]) if (!steps.includes(x)) steps.push(x);
     }
     return { serviceIds: list.map((s) => s.id), rows, steps, minutes: list.reduce((n, s) => n + (s.minutes || 0), 0) };
   }
