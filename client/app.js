@@ -4013,6 +4013,7 @@
   }
   function markTabs() {
     dockPageChanged();
+    setTimeout(renderPageTabs);
     setTimeout(shellMark);
     const jobs = !$('#projects').classList.contains('hidden') && splitOpen !== 'projects' && !$('#projects').classList.contains('pj-pop'); // a popped-up job isn't Boards
     const work = workOpen();
@@ -17328,20 +17329,43 @@ Drag to move · pull the right edge to change how long` },
   const BT = { chain: null, defaulted: false };
   const pjKind = (p) => p?.kind || (p?.types?.some((t) => t.key === 'jobs' || String(t.key || '').startsWith('trade_')) ? 'job' : 'project');
   const btState = () => (S.me ||= {}, S.me.boardTabs ||= { tabs: [], active: null });
-  // Only boards in this person's workspace (board access, BOARD-ACCESS.md) stay as tabs.
-  const btTabs = () => btState().tabs.filter((id) => projById(id) && !isProfileP(projById(id)) && boardAllowed(projById(id)));
-  const btActive = () => (btTabs().includes(btState().active) ? btState().active : btTabs()[0] || null);
-  // Saved straight away, one after another, so a reload right after closing a tab keeps it closed.
+  // Only boards in this person's workspace (board access, BOARD-ACCESS.md) stay as tabs. A tab can also be a page
+  // (the owner, 2026-11-29: "any page … saved as a boards tab … quick access while working especially with tools full
+  // page"): 'go:' and the app's own go key (tab:day, tool:inventory, pin:doc:<id>), opened with appGo, so each page's
+  // own checks decide what it shows. Pages it can't open any more stay saved but aren't shown.
+  const isPageTab = (id) => typeof id === 'string' && id.startsWith('go:');
+  function pageTab(id) {
+    const go = id.slice(3), i = go.indexOf(':'), kind = go.slice(0, i), k = go.slice(i + 1);
+    if (kind === 'pin') {
+      const [pk, pid] = pinParts(k), K = PIN_KINDS[pk];
+      if (!K || K.gone?.(pid)) return null;
+      return { go, icon: K.icon, name: K.label(pid) || K.name };
+    }
+    const bar = BAR_ITEMS[k], tool = TOOLS[k];
+    if (k === 'home') return { go, html: TAB_IC.home, name: 'Home' };
+    if (!bar && !tool) return null;
+    if (bar?.ok && !bar.ok()) return null;
+    return { go, html: TAB_IC[k], name: bar?.label || tool?.name || k };
+  }
+  const btBoardOk = (id) => projById(id) && !isProfileP(projById(id)) && boardAllowed(projById(id));
+  const btTabs = () => btState().tabs.filter((id) => (isPageTab(id) ? !!pageTab(id) : btBoardOk(id)));
+  const btBoards = () => btTabs().filter((id) => !isPageTab(id));
+  const btActive = () => (btBoards().includes(btState().active) ? btState().active : btBoards()[0] || null);
+  // Saved straight away, one after another, so a reload right after closing a tab keeps it closed. Pages that can't be
+  // shown right now are kept (a tool switched off for a while comes back with its tab).
   function btSave() {
-    const body = { tabs: btTabs(), active: btActive() };
+    const s = btState();
+    const body = { tabs: s.tabs.filter((id) => (isPageTab(id) ? true : btBoardOk(id))).slice(0, 20), active: btActive() };
     BT.chain = (BT.chain || Promise.resolve()).then(() => api('PUT', '/account/board-tabs', body)).catch(() => {});
   }
-  function btTouch(id) { const s = btState(); s.tabs = btTabs(); if (!s.tabs.includes(id)) s.tabs.push(id); s.active = id; btSave(); }
+  function btTouch(id) { const s = btState(); if (!s.tabs.includes(id)) s.tabs.push(id); s.active = id; btSave(); }
   function btClose(id) {
-    const s = btState(), list = btTabs(), i = list.indexOf(id);
-    s.tabs = list.filter((x) => x !== id);
+    const s = btState(), boards = btBoards(), i = boards.indexOf(id);
+    s.tabs = s.tabs.filter((x) => x !== id);
+    if (isPageTab(id)) { btSave(); renderPageTabs(); if (!$('#projects').classList.contains('hidden')) renderProjects(); return; }
     if (s.active === id || PR.open === id) {
-      s.active = s.tabs[Math.min(Math.max(i, 0), s.tabs.length - 1)] || null;
+      const left = btBoards();
+      s.active = left[Math.min(Math.max(i, 0), left.length - 1)] || null;
       btSave();
       if (s.active) return openProject(s.active);
       PR.open = null; PR.home = true;
@@ -17349,6 +17373,63 @@ Drag to move · pull the right edge to change how long` },
     }
     btSave();
     renderProjects();
+  }
+  // What's showing, as a tab: a doc, a campaign, a tool page, a Workspace page. Boards has its own + (a new board).
+  function btHereGo() {
+    if (!$('#projects').classList.contains('hidden') || !$('#settings').classList.contains('hidden')) return null;
+    if (DV.doc?.id) return 'pin:doc:' + DV.doc.id;
+    if (toolOpen) return (BAR_ITEMS[toolOpen] ? 'tab:' : 'tool:') + toolOpen;
+    if (S.tab === 'camps' && K.open) return 'pin:camp:' + K.open;
+    if (S.tab === 'home') return 'tab:home';
+    if (BAR_ITEMS[S.tab]?.view) return 'tab:' + S.tab;
+    return null;
+  }
+  function btAddHere() {
+    const go = btHereGo();
+    if (!go) return;
+    const id = 'go:' + go, s = btState();
+    if (s.tabs.includes(id)) return toast('It’s a tab already');
+    if (btTabs().length >= 20) return toast('That’s 20 tabs. Close one first.');
+    s.tabs.push(id);
+    btSave();
+    renderPageTabs();
+    toast(`${pageTab(id)?.name || 'This page'} is a tab now`);
+  }
+  // One tab of either kind, the same in Boards' row and in the row above every other page.
+  function btTabEl(id) {
+    if (isPageTab(id)) {
+      const t = pageTab(id), on = appOn(t.go);
+      return h('div', { class: 'bt-tab bt-page' + (on ? ' on' : ''), role: 'tab', 'aria-selected': String(on), 'data-page': t.go, title: t.name,
+        onclick: () => { if (!appOn(t.go)) { closeProjects(); appGo(t.go); setTimeout(renderPageTabs, 0); } },
+        onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); btClose(id); } } },
+        t.html ? h('span', { class: 'bt-ic', 'aria-hidden': 'true', html: t.html }) : h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, t.icon || '▦'), h('span', { class: 'bt-name' }, t.name),
+        h('button', { type: 'button', class: 'bt-x', 'aria-label': 'Close ' + t.name, title: 'Close tab', onclick: (e) => { e.stopPropagation(); btClose(id); } }, '×'));
+    }
+    const p = projById(id);
+    const boardsOn = !$('#projects').classList.contains('hidden');
+    const on = boardsOn && id === (PR.open || (PR.home || PR.newing ? null : btActive()));
+    return h('div', { class: 'bt-tab' + (on ? ' on' : ''), role: 'tab', 'aria-selected': String(on), 'data-board': id, title: p.name, onclick: () => { if (!boardsOn || PR.open !== id || PR.newing) openProject(id); },
+      onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); btClose(id); } } },
+      h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, p.icon || '🗂️'), h('span', { class: 'bt-name' }, p.name), p.private ? h('small', { class: 'bt-lock', title: 'Private' }, '🔒') : null,
+      h('button', { type: 'button', class: 'bt-x', 'aria-label': 'Close ' + p.name, title: 'Close tab', onclick: (e) => { e.stopPropagation(); btClose(id); } }, '×'));
+  }
+  // The row above every full-size page that isn't Boards: your tabs, and + This page. Boards draws its own (btStrip).
+  function renderPageTabs() {
+    const nav = $('#pageTabs');
+    if (!nav) return;
+    const show = S.token && document.body.classList.contains('wide') && $('#projects').classList.contains('hidden') && $('#settings').classList.contains('hidden') && toolOn('projects') && memberMay('projects');
+    nav.hidden = !show;
+    document.body.classList.toggle('tabs-on', !!show);
+    if (!show) return nav.replaceChildren();
+    const here = btHereGo(), saved = here && btState().tabs.includes('go:' + here);
+    nav.replaceChildren(
+      h('button', { type: 'button', class: 'bt-all', 'aria-label': 'Boards', title: 'Boards', html: TAB_IC.projects || '▦', onclick: () => showProjects() }),
+      ...btTabs().map(btTabEl),
+      ...(here && !saved ? [h('button', { type: 'button', class: 'bt-add bt-add-page', title: 'Keep this page as a tab', onclick: btAddHere }, '+ This page')] : []));
+    // Tool pages start under this row, not under Workspace's tabs (markTabs measures those first).
+    const r = nav.getBoundingClientRect(), top = $('#main').getBoundingClientRect().top;
+    document.body.style.setProperty('--tabs-in', (r.bottom - top) + 'px');
+    document.body.style.setProperty('--tabs-y', r.bottom + 'px');
   }
   async function btStart() {
     const id = btActive();
@@ -17429,14 +17510,7 @@ Drag to move · pull the right edge to change how long` },
       h('span', { class: 'app-ic bt-kind-ic' }, ic), h('span', { class: 'more-l' }, h('b', {}, name), h('small', {}, sub)), h('span', { class: 'more-chev', 'aria-hidden': 'true' }, '›'))))]);
   }
   function btStrip(lead) {
-    const tab = (id) => {
-      const p = projById(id);
-      const on = id === (PR.open || (PR.home || PR.newing ? null : btActive()));
-      return h('div', { class: 'bt-tab' + (on ? ' on' : ''), role: 'tab', 'aria-selected': String(on), 'data-board': id, title: p.name, onclick: () => { if (PR.open !== id || PR.newing) openProject(id); },
-        onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); btClose(id); } } },
-        h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, p.icon || '🗂️'), h('span', { class: 'bt-name' }, p.name), p.private ? h('small', { class: 'bt-lock', title: 'Private' }, '🔒') : null,
-        h('button', { type: 'button', class: 'bt-x', 'aria-label': 'Close ' + p.name, title: 'Close tab', onclick: (e) => { e.stopPropagation(); btClose(id); } }, '×'));
-    };
+    const tab = btTabEl;
     return h('div', { class: 'bt-strip', role: 'tablist', 'aria-label': 'Open boards' }, lead || null,
       h('button', { type: 'button', class: 'bt-all' + (PR.home ? ' on' : ''), 'aria-label': 'All boards', title: 'All boards', html: TAB_IC.projects || '▦', onclick: () => { PR.open = null; PR.newing = null; PR.home = true; renderProjects(); } }),
       ...btTabs().map(tab),

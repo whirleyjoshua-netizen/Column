@@ -576,10 +576,14 @@ const needsConfirm = (auth) => mailer.mode !== 'off' && !userOf(auth.ws.members.
 const meAccount = (ws, memberId) => {
   const mem = ws.members.find((x) => x.id === memberId);
   const u = userOf(mem);
-  return { email: u?.email || null, emailVerified: !!u?.emailVerified, pendingEmail: u?.pendingEmail || null, mail: mailer.mode !== 'off', bar: mem?.bar || null, calLayers: mem?.calLayers || [], boardTabs: { tabs: (mem?.boardTabs?.tabs || []).filter((id) => db.projects[id]?.wsId === ws.id), active: db.projects[mem?.boardTabs?.active]?.wsId === ws.id ? mem.boardTabs.active : null }, pins: mem?.pins || [], stars: mem?.docStars || [], feedTop: !!mem?.feedTop, twoStep: TS.on(u) };
+  return { email: u?.email || null, emailVerified: !!u?.emailVerified, pendingEmail: u?.pendingEmail || null, mail: mailer.mode !== 'off', bar: mem?.bar || null, calLayers: mem?.calLayers || [], boardTabs: { tabs: (mem?.boardTabs?.tabs || []).filter((id) => boardTabOk(ws, id)), active: boardTabOk(ws, mem?.boardTabs?.active) ? mem.boardTabs.active : null }, pins: mem?.pins || [], stars: mem?.docStars || [], feedTop: !!mem?.feedTop, twoStep: TS.on(u) };
 };
 // What each person keeps on their tab bar after Home and Day (theirs alone, in their order). Null: the usual three.
 const PIN_RE = /^(rec|proj|camp|chan|stack|doc|card):[A-Za-z0-9_-]{1,64}$/;
+// A page kept as a Boards tab (the owner, 2026-11-29: "any page … saved as a boards tab"): the app's own go keys.
+// Opening one still goes through that page's own checks; this is only where it's kept.
+const GO_TAB_RE = /^go:(?:(?:tab|tool):[a-z0-9_-]{1,40}|pin:(?:rec|proj|camp|chan|stack|doc|card):[A-Za-z0-9_-]{1,64})$/;
+const boardTabOk = (ws, id) => typeof id === 'string' && (db.projects[id]?.wsId === ws.id || GO_TAB_RE.test(id));
 const MAX_PINS = 12;
 const BAR_KEYS = ['column', 'chat', 'camps', 'agents', 'sidekick', 'docs', 'projects', 'bills', 'contacts', 'email', 'folders', 'meetings', 'map', 'signs', 'vault', 'news', 'whiteboard'];
 
@@ -12047,7 +12051,7 @@ async function api(req, res, url) {
     if (b === 'board-tabs' && !c && m === 'PUT') {
       const body = await readJson(req);
       if (!Array.isArray(body.tabs)) return send(res, 400, { error: 'That isn’t a list of boards.' });
-      const tabs = [...new Set(body.tabs.filter((id) => typeof id === 'string' && db.projects[id]?.wsId === ws.id))].slice(0, 20);
+      const tabs = [...new Set(body.tabs.filter((id) => boardTabOk(ws, id)))].slice(0, 20);
       me.boardTabs = { tabs, active: tabs.includes(body.active) ? body.active : tabs[0] || null };
       save();
       return send(res, 200, me.boardTabs);
