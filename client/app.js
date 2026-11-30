@@ -20768,7 +20768,8 @@ Drag to move · pull the right edge to change how long` },
     root.replaceChildren();
     markTabs();
   }
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && PR.pop && !document.querySelector('.sheet-wrap:not(.hidden), #menu:not(.hidden)')) closePop(); });
+  // Capture: it looks before a sheet's own Escape closes that sheet, so one Escape closes only the sheet on top.
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && PR.pop && !document.querySelector('.sheet-wrap:not(.hidden), #menu:not(.hidden)')) closePop(); }, true);
   // A tap on the dimmed page around it closes it too.
   $('#projects')?.addEventListener('click', (e) => { if (PR.pop && (e.target.id === 'projects' || e.target.classList.contains('pj-main'))) closePop(); });
   async function openJob(projectId, recordId, visitId) {
