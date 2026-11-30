@@ -111,7 +111,7 @@ try {
 
   // On Campaigns, the campaign pin opens there, and a feed opens beside it.
   await A.ev(`document.querySelector('#tabs [data-tab=work]').click(); true`);
-  await A.ev(`document.querySelector('#workTabs [data-tab=camps]')?.click(); true`);
+  await A.ev(`document.querySelector('#tabs [data-tab=camps]')?.click(); true`);
   ok(await A.until(`!document.querySelector('#campsWrap').classList.contains('hidden') && document.querySelector('#campsWrap').parentElement === document.querySelector('#main')`), 'Campaigns is the page');
   await pick('Spring');
   ok(await A.until(`document.querySelector('#campsWrap').parentElement === document.querySelector('#main') && !!document.querySelector('#camps [aria-label="Campaign options"]')`) && await A.ev(`document.querySelector('#split').classList.contains('hidden')`), 'a campaign pin while in Campaigns opens it there');
@@ -123,7 +123,7 @@ try {
   ok(await A.until(inSplit('#campsWrap')), 'the campaign in the split again, from Tasks');
   // Picking the page that's in the split (Campaigns) brings it back to the page.
   await A.ev(`document.querySelector('#tabs [data-tab=work]').click(); true`);
-  await A.ev(`document.querySelector('#workTabs [data-tab=camps]')?.click(); true`);
+  await A.ev(`document.querySelector('#tabs [data-tab=camps]')?.click(); true`);
   ok(await A.until(`document.querySelector('#split').classList.contains('hidden') && document.querySelector('#campsWrap').parentElement === document.querySelector('#main') && !document.querySelector('#campsWrap').classList.contains('hidden')`), 'Campaigns from the tabs takes it back from the split, as the page');
 
   // The job in the split, the Boards tab on the left: Boards comes back as the page.

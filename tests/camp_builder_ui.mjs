@@ -63,7 +63,7 @@ try {
   await A.ev(`document.querySelector('#tabs [data-tab=camps]').click(); true`);
   await A.tap(`[...document.querySelectorAll('#camps button')].find((b) => b.textContent === '+ New')`);
   ok(await A.until(`!!document.querySelector('#sheet .sheet.camp-builder .cb-grid')`), 'New campaign opens the builder');
-  await A.tap(`document.querySelector('#sheet .cb-kind[data-kind=campaign]')`); // + New asks Checklist or Campaign first (2026-11-27)
+  await A.ev(`document.querySelector('#sheet .cb-kind[data-kind=campaign]')?.click(); true`); // (+ New is a campaign now) (2026-11-27)
   await A.ev(`document.querySelector('#sheet details.cb-more').open = true; true`); // the job, people, logging and money are under More options
   ok(await A.ev(`(() => { const s = document.querySelector('#sheet .sheet').getBoundingClientRect(); const side = document.querySelector('#side')?.getBoundingClientRect(); return s.width > innerWidth * 0.6 && s.height >= innerHeight - 2 && (!side || !side.width || s.left >= side.right - 1); })()`), 'full size, beside the sidebar (not a bottom sheet)');
   ok(await A.ev(`(() => { const m = document.querySelector('#sheet .cb-main').getBoundingClientRect(), s = document.querySelector('#sheet .cb-sum').getBoundingClientRect(); return s.left >= m.right - 1 && s.width > 200; })()`), 'on a computer: the form, with the summary beside it');
@@ -133,7 +133,7 @@ try {
   await A.ev(`(() => { const b = [...document.querySelectorAll('#camps button')].find((x) => x.getAttribute('aria-label') === 'All campaigns' || x.textContent.includes('All campaigns')); b?.click(); return true; })()`);
   await A.tap(`[...document.querySelectorAll('#camps button')].find((b) => b.textContent === '+ New')`);
   await A.until(`!!document.querySelector('#sheet .camp-builder')`);
-  await A.tap(`document.querySelector('#sheet .cb-kind[data-kind=campaign]')`); // + New asks Checklist or Campaign first (2026-11-27)
+  await A.ev(`document.querySelector('#sheet .cb-kind[data-kind=campaign]')?.click(); true`); // (+ New is a campaign now) (2026-11-27)
   await A.ev(`document.querySelector('#sheet details.cb-more').open = true; true`);
   ok(await A.ev(`[...document.querySelectorAll('#sheet .cb-tabs button')].map((b) => b.textContent).join('|') === 'Summary|✦ Sidekick builds it'`), 'beside the form: Summary, or Sidekick builds it');
   await fill(`document.querySelector('#sheet .cb-budget')`, '900');

@@ -61,7 +61,7 @@ try {
   ok(await A.ev(`(() => { const l = document.querySelector('#side .side-logo').getBoundingClientRect(); return l.width >= 24 && l.width <= 40 && getComputedStyle(document.querySelector('#side .side-brand')).display !== 'none'; })()`), 'the Kloomie mark at the top');
   const tabs = await A.ev(`JSON.stringify([...document.querySelectorAll('#tabs > button[data-tab]')].filter((b) => b.offsetParent).map((b) => { const i = b.querySelector('.tab-ic').getBoundingClientRect(), st = getComputedStyle(b, '::before'), txt = st.content.replace(/^"|"$/g, ''), c = document.createElement('canvas').getContext('2d'); c.font = st.font; const br = b.getBoundingClientRect(); return { k: b.dataset.tab, s: txt, title: b.title, text: b.textContent, ic: Math.round(i.width), under: st.order === '1' && st.display === 'block', fits: c.measureText(txt).width <= br.width - 4 }; }))`);
   const T = JSON.parse(tabs);
-  ok(T.map((x) => x.s).join('|') === 'Home|Chat|Agents|Workspace|Apps', 'each place with its short name: ' + T.map((x) => x.s).join('|'));
+  ok(T.map((x) => x.s).join('|') === 'Home|Chat|Campaigns|Agents|Workspace|Apps', 'each place with its short name: ' + T.map((x) => x.s).join('|'));
   ok(T.every((x) => x.ic >= 20 && x.under && x.fits), 'a bigger icon, the name under it, fitting: ' + tabs);
   ok(T.find((x) => x.k === 'apps')?.title === 'Apps & Integrations' && T.find((x) => x.k === 'apps')?.text === 'Apps & Integrations', 'the full name on hover, and in its text');
   ok(await A.ev(`(() => { const b = document.querySelector('#settingsBtn'); return getComputedStyle(b, '::before').content === '"Settings"' && b.getBoundingClientRect().bottom > innerHeight - 90; })()`), 'Settings at the foot, named');
