@@ -352,7 +352,7 @@ try {
   await A.tap(`[...document.querySelectorAll('#projects .jb-step')].find((x) => x.textContent.includes('Send invoice'))`);
   ok(await A.until(`document.querySelector('#projects .jb-detail')?.textContent.includes('Send invoice')`) && await A.ev(`!document.querySelector('#projects .jb-detail [data-act=next]')`), 'a later step, picked, offers no Next even to an owner (only the step the job is at does)');
   await A.tap(`document.querySelector('#projects .jb-step[data-state=current]')`);
-  ok(await A.ev(`[...document.querySelectorAll('#projects .pj-tab')].map((x) => x.dataset.tab).join() === 'overview,client,work,finance,files,activity' && document.querySelector('#projects .jb-card').compareDocumentPosition(document.querySelector('#projects .pj-tabs')) & Node.DOCUMENT_POSITION_FOLLOWING`), 'the job window keeps its tabs (Overview, Client, Work, Finance, Files & notes, Activity), its flow above them');
+  ok(await A.ev(`[...document.querySelectorAll('#projects .pj-tab')].map((x) => x.dataset.tab).join() === 'overview,client,work,finance,files,activity' && document.querySelector('#projects .jc-next .jc-next-h') && document.querySelector('#projects .jc-next').compareDocumentPosition(document.querySelector('#projects .pj-tabs')) & Node.DOCUMENT_POSITION_FOLLOWING`), 'the job card keeps its tabs (Overview, Client, Work, Finance, Files & notes, Activity), its Next Step above them (JOBCARD-ROUND.md)');
   await shot('3-job');
   await A.tap(`document.querySelector('#projects .jb-detail [data-act=next]')`);
   ok(await A.until(`!document.querySelector('#sheet').classList.contains('hidden') && !!document.querySelector('#sheet input[type=date]')`), 'Next on “Book it” opens the visit sheet');
@@ -373,7 +373,7 @@ try {
   ok(await A.until(`[...document.querySelectorAll('#tool .jb-row')].some((r) => r.textContent.includes('Dana · 3 cans') && /Bin cleaning · [23]\\/4/.test(r.textContent))`, 8000), 'Jobs shows the new job and how far it has got');
   // Next from the list opens the job at its step.
   await A.tap(`document.querySelector('#tool .jb-row[data-job="${made.job.id}"] .jb-next')`);
-  ok(await A.until(`!!document.querySelector('#projects .jb-card') && document.querySelector('#projects .pj-tab.on')?.dataset.tab === 'client'`, 8000), 'Next on a job in the list opens it at its step (Add client info → the Client tab), its flow still in sight: ' + await A.ev(`[!!document.querySelector('#projects .jb-card'), document.querySelector('#projects .pj-tab.on')?.dataset.tab, [...document.querySelectorAll('#projects .pj-tab')].map((x) => x.dataset.tab).join(','), document.querySelector('#projects .pj-panel h2, #projects .pj-title')?.textContent].join(' | ')`));
+  ok(await A.until(`!!document.querySelector('#projects .jc-next .jc-next-h') && document.querySelector('#projects .pj-tab.on')?.dataset.tab === 'client'`, 8000), 'Next on a job in the list opens it at its step (Add client info → the Client tab), its Next Step still in sight: ' + await A.ev(`[!!document.querySelector('#projects .jc-next .jc-next-h'), document.querySelector('#projects .pj-tab.on')?.dataset.tab, [...document.querySelectorAll('#projects .pj-tab')].map((x) => x.dataset.tab).join(','), document.querySelector('#projects .pj-panel h2, #projects .pj-title')?.textContent].join(' | ')`));
 
   // Phase 4 (docs/jobflows/PHASE4.md): the builder's new steps and Files setting; a job with its Files and gear steps
   // (Next opens the gear sheet, Check out, the gear line, Check in); Pin to a chat; the Map's Jobs mode.
