@@ -51,42 +51,12 @@ try {
   const plusNew = `[...document.querySelectorAll('#camps .camp-h button')].find((b) => b.textContent.includes('New'))`;
   await A.until(`!!${plusNew}`);
 
-  // ---- + New: what are you making? ----
+  // ---- + New: a campaign, straight away (2026-11-29: a checklist is made in the Checklist tool, JOBCARD-ROUND.md) ----
   await A.ev(`${plusNew}.click(); true`);
-  ok(await A.until(`!!${Q('.cb-kinds')}`), '+ New asks what you’re making');
-  ok(JSON.stringify(await A.ev(`[...document.querySelectorAll('#sheet .cb-kind b')].map((x) => x.textContent)`)) === JSON.stringify(['Checklist', 'Campaign']), 'a Checklist or a Campaign');
+  ok(await A.until(`!!${Q('.cb-steps')} && !!${Q('.cb-name')}`), '+ New is a campaign: what it is and its steps');
+  ok(!(await A.ev(`!!${Q('.cb-kinds')}`)), 'no Checklist or Campaign choice');
   ok(!(await A.ev(`!!${Q('.cb-stages')}`)) && !(await A.ev(`!!${Q('.cb-stage-nav')}`)), 'one page: no stages, no Next');
-
-  // ---- a Checklist ----
-  await A.ev(`${Q('.cb-kind[data-kind=checklist]')}.click(); true`);
-  ok(await A.until(`!!${Q('.cb-cl-tasks')}`), 'a Checklist: its tasks, one per line');
-  ok(!(await A.ev(`!!${Q('.cb-steps')}`)) && !(await A.ev(`[...document.querySelectorAll('#sheet .cb-sec h3')].some((x) => x.textContent === 'What gets logged')`)), 'and none of a campaign’s parts');
-  ok(await A.ev(`/Make the checklist/.test(document.querySelector('#sheet .btns .primary-btn').textContent)`), 'its button says Make the checklist');
-  await A.ev(typeIn('.cb-name', 'Lee house: A/C repair'));
-  await A.ev(typeIn('.cb-cl-tasks', 'Check the filter\nReplace the capacitor\n\n  Test cooling  '));
-  await A.ev(typeIn('.cb-cl-due', '2030-05-01'));
-  await A.ev(`document.querySelector('#sheet .btns .primary-btn').click(); true`);
-  ok(await A.until(`!document.querySelector('#sheet .camp-builder')`, 8000), 'made');
-  let st = await api('GET', '/state');
-  const cl = st.campaigns.find((x) => x.name === 'Lee house: A/C repair');
-  ok(cl?.type === 'checklist', 'it’s a checklist');
-  const clGoals = st.goals.filter((g) => g.campaignId === cl?.id);
-  const clTasks = st.tasks.filter((x) => clGoals.some((g) => g.id === x.goalId));
-  ok(clGoals.length === 1, 'with one list of tasks');
-  ok(JSON.stringify(clTasks.map((x) => x.text).sort()) === JSON.stringify(['Check the filter', 'Replace the capacitor', 'Test cooling']), 'its tasks, blank lines left out: ' + JSON.stringify(clTasks.map((x) => x.text)));
-  ok(clTasks.every((x) => x.assigneeId === me && x.due === '2030-05-01'), 'each for whoever it’s for (you, unless you pick), due that day');
-  ok(!cl.channelId && !cl.stackId, 'with no feed or stack of its own (2026-11-27)');
-  ok(await A.until(`!!document.querySelector('#camps .cc-name')`) && !(await A.ev(`[...document.querySelectorAll('#camps button')].some((b) => /^(Files|Notes) ·/.test(b.textContent))`)), 'its page has no Files or Notes');
-  await A.ev(`document.querySelector('#camps .cc-edit')?.click(); true`);
-  ok(await A.until(`!!document.querySelector('#camps .cc-planner')`), 'and it opens to edit like any campaign');
-  await A.ev(`document.querySelector('#camps .cc-back')?.click(); true`);
-  ok(await A.until(`[...document.querySelectorAll('.camp-card')].some((x) => x.textContent.includes('Lee house') && !!x.querySelector('.cc-kind'))`), 'the list marks it a Checklist');
-
-  // ---- a Campaign ----
-  await A.ev(`${plusNew}.click(); true`);
-  await A.until(`!!${Q('.cb-kinds')}`);
-  await A.ev(`${Q('.cb-kind[data-kind=campaign]')}.click(); true`);
-  ok(await A.until(`!!${Q('.cb-steps')} && !!${Q('.cb-name')}`), 'a Campaign: what it is and its steps');
+  let st;
   const shown = await A.ev(`[...document.querySelectorAll('#sheet .cb-main > .cb-sec h3')].filter((x) => x.offsetParent).map((x) => x.textContent)`);
   ok(shown.includes('What it is') && shown.includes('Steps'), 'on the page: ' + JSON.stringify(shown));
   ok(await A.ev(`!!${Q('details.cb-more')} && !${Q('details.cb-more')}.open`), 'the rest under More options, closed');
