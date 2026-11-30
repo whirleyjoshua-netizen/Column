@@ -101,14 +101,17 @@ try {
   ok(await A.ev(`!!${TOOL('.jb-titlebar .jb-board-chip')} && ${TOOL('.jb-titlebar .jb-board-chip')}.textContent.includes(${JSON.stringify(hvac?.name || '')}) && !${TOOL('select[data-field=billing]')} && !${TOOL('input[data-field=stack]')}`), 'the builder’s top is one small row: icon, name, its board; no billing or files stack');
   ok(await A.ev(`[...document.querySelectorAll('#tool .fb-col')].map((c) => c.dataset.phase).join('|')`).then((x) => x.startsWith('New|Scheduled')), 'then the board’s phases');
   await shot('2-builder');
-  // A phase renamed on its column: the board shows it, and the steps that moved jobs there follow.
+  // A phase renamed on its column: the flow has it (its board shows it when published), and the steps that moved jobs
+  // there follow.
   await A.ev(`(() => { const i = document.querySelector('#tool .fb-colname[data-phase-name="Scheduled"]'); i.value = 'Booked'; i.dispatchEvent(new Event('change')); return true; })()`);
   ok(await A.until(`[...document.querySelectorAll('#tool .fb-col')].map((c) => c.dataset.phase).join('|').startsWith('New|Booked')`, 8000), 'renaming Scheduled to Booked on its column renames the phase');
-  const tNow = (await api('GET', '/state')).projects.find((p) => p.id === hvac.id).types[0];
-  ok(tNow.fields.find((f) => f.key === 'status').choices.some((c) => c.label === 'Booked'), 'the board has Booked now');
   ok(await A.ev(`[...document.querySelectorAll('#tool .fb-step .fb-to')].some((x) => x.textContent.includes('Booked'))`), 'and the step that moved jobs to Scheduled moves them to Booked');
   await A.tap(TOOL('[data-act=save]'));
   await A.until(`!${TOOL('.jb-titlebar')}`, 8000);
+  const stOf = async () => (await api('GET', '/state')).projects.find((p) => p.id === hvac.id).types[0].fields.find((f) => f.key === 'status').choices.map((c) => c.label);
+  const dr = (await api('GET', `/job-flows/${made.id}`)).draft;
+  ok(dr.columns?.map((c) => c.label).includes('Booked') && (await stOf()).includes('Scheduled'), 'saved: the flow has Booked; the board keeps Scheduled until it’s published');
+  ok((await api('POST', `/job-flows/${made.id}/publish`)).id === made.id && await until(async () => (await stOf()).includes('Booked') && !(await stOf()).includes('Scheduled')), 'published: the board’s column is Booked');
 
   // ---- billing: one setting, in Money → Brand & look ----
   await A.ev(`document.querySelector('#workTabs [data-tab=money]')?.click(); true`);
@@ -123,24 +126,13 @@ try {
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
   await jbTab('flows');
 
-  // ---- copy onto another board ----
-  const roof = await api('POST', '/projects', { template: 'trades', trades: ['roofing'], name: 'Roofing jobs' });
-  await A.ev(`location.reload(); true`).catch(() => {});
-  await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('[data-tab=work]')`, 15000);
-  await A.ev(`document.querySelector('[data-tab=work]').click(); true`);
-  await A.until(`!!document.querySelector('#workTabs [data-tab=jobs]')`);
-  await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
+  // ---- no copying onto another board: a board is switched to a flow from its ⚡ menu ----
   await jbTab('flows');
   await A.until(`!!${TOOL(`.jb-row[data-flow="${made.id}"]`)}`, 8000);
   await A.tap(TOOL(`.jb-row[data-flow="${made.id}"] [aria-label="Flow options"]`));
-  await A.tap(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent.includes('Copy onto another board'))`);
-  ok(await A.until(`!!document.querySelector('#sheet [data-field=copy-to]')`), 'Copy onto another board asks which');
-  ok(await A.ev(`[...document.querySelectorAll('#sheet [data-field=copy-to] option')].map((o) => o.textContent).join('|')`).then((x) => x.includes('Roofing') && !x.includes(hvac.name + ' · ')), 'it offers Roofing, not the flow’s own board');
-  await A.tap(btnText('#sheet', 'Copy it'));
-  ok(await A.until(`[...document.querySelectorAll('#tool .fb-col')].map((c) => c.dataset.phase).join('|').startsWith('Lead|')`, 10000), 'the copy opens on Roofing’s board');
-  let f2 = await api('GET', '/job-flows'); f2 = Array.isArray(f2) ? f2 : f2.flows || [];
-  const cp = f2.find((f) => f.draft?.list?.projectId === roof.id);
-  ok(!!cp && cp.draft.steps.every((s) => !s.stage || ['Lead', 'Measure booked', 'Measured', 'Quoted', 'Approved', 'Ordered', 'Scheduled', 'Installed', 'Invoiced', 'Paid'].includes(s.stage)), `the copy is on Roofing, with its phases (${cp?.draft?.steps.map((s) => s.stage || '').join('|')})`);
+  await A.until(`document.querySelectorAll('#menu button').length > 0`);
+  ok(await A.ev(`![...document.querySelectorAll('#menu button')].some((b) => b.textContent.includes('another board'))`), 'a flow’s ⋯ has no Copy onto another board');
+  await A.ev(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
   ok(!A.errors.length, 'no errors on the page: ' + A.errors.join(' | ').slice(0, 300));
 } catch (e) { ok(false, 'threw: ' + e.stack); console.log(srv.log.slice(-1500)); }
 try { A?.close(); } catch {}

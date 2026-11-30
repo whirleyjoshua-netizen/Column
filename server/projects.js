@@ -1422,6 +1422,50 @@ export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile =
     save();
     broadcast(p.wsId, { type: 'project', project: publicProject(p), projectId: p.id });
   }
+  // A board takes its job flow's columns (the owner, 2026-11-29: "the columns literal titles need to be what was
+  // created in the job flow builder … when switching the job flow … the current page should switch"). Each column of
+  // the board becomes the flow's column with the same id or, failing that, the same name: its jobs stay in it, under
+  // the flow's name. A job in a column the flow hasn't got goes to the flow's first column, so none is left without
+  // one. `dry` only says what would happen. cols: [{ id, label, color }], the flow's (jobflows.js cleanColumns).
+  function setStages(p, t, cols, { dry = false } = {}) {
+    const sf = stageField(t);
+    if (!sf || !cols?.length) return { moved: [], renamed: [], to: null };
+    const low = (s) => String(s || '').toLowerCase();
+    const next = cols.slice(0, 100).map((c, i) => ({ id: String(c.id), label: cleanText(c.label, 60), color: COLORS.includes(c.color) ? c.color : COLORS[i % COLORS.length] }));
+    const to = new Map(), renamed = [];
+    for (const o of sf.choices) {
+      const n = next.find((c) => c.id === o.id) || next.find((c) => low(c.label) === low(o.label));
+      if (!n) continue;
+      to.set(o.id, n.id);
+      if (n.label !== o.label) renamed.push([o.label, n.label]);
+    }
+    const moved = new Map();
+    const recs = Object.values(db.records).filter((r) => r.projectId === p.id && r.typeId === t.id);
+    for (const r of recs) {
+      const v = r.values[sf.id];
+      if (v == null || to.has(v)) continue;
+      const was = sf.choices.find((c) => c.id === v)?.label || '';
+      moved.set(was, (moved.get(was) || 0) + 1);
+    }
+    const out = { moved: [...moved].map(([from, n]) => ({ from, n })), renamed, to: next[0].label };
+    if (dry) return out;
+    for (const r of recs) {
+      const v = r.values[sf.id];
+      if (v != null) r.values[sf.id] = to.has(v) ? to.get(v) : next[0].id;
+    }
+    if (t.phaseFields) {
+      const pf = {};
+      for (const [k, l] of Object.entries(t.phaseFields)) if (to.has(k)) pf[to.get(k)] = [...(pf[to.get(k)] || []), ...l];
+      t.phaseFields = pf;
+    }
+    if (sf.default) sf.default = to.get(sf.default) || next[0].id; // where a new job starts
+    sf.choices = next;
+    if (renamed.length) try { onStageRenamed(p, t, renamed); } catch (e) { console.error('Flows didn’t follow a phase rename:', e.message); }
+    recordsChanged(p.id);
+    projectNews(p);
+    broadcast(p.wsId, { type: 'records:refresh', projectId: p.id });
+    return out;
+  }
   function recordNews(rec, event, by) {
     if (event === 'record.created') onMade(rec); // a job's chat, before anyone hears of the job (JOBCHAT.md §3, §8.13)
     onRecordNews?.(rec);
@@ -3165,5 +3209,5 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
     const t = p && typeOf(p, rec.typeId);
     return t ? quoteDoc({ rec, p, t, ws }, rec.share?.token || 'draft').data : null;
   }
-  return { quoteDataFor, quotePdfFor, recordGone, deletedNews: (rec, by) => hooksFire(rec, 'record.deleted', by), addPriceList, kindStepsAll, mayEditJob, onVisit: (rec, memberId) => !!visitorsOf(rec.id)?.has(memberId), seesRec, seesJob, reseeJob, reseeAll, reseeWs, isJobT, pricedWrite, rawFor, seesPrices, viewOf, FULL, isPriced, pricedIds, redactValues, jobRecord, announceRecord, publicRecordOf: (rec, view = null) => publicRecord(rec, view), typeOfP: (p, id) => typeOf(p, id), profileOf, moveLicensesOut, isProfile, autoSetClean, autoSetValues, autoUpdate, carryOver, dateField, dateOf, recName, importProject, cleanSpec, createRecord, publicRecord, updateRecord, route, v1, keyAuth, makeHook, publicHook, deliver, emit, quoteOf, quotePage, seesMsg, stateFor, sees, recordActivity, recordNews, words, fillFromProject, fromProjectOk, recordStory, priceList, recordAt, itemsTotals, shareRecord, TEMPLATES: Object.fromEntries(Object.entries(TEMPLATES).map(([k, t]) => [k, { name: t.name, icon: t.icon, about: t.about }])) };
+  return { setStages, stageField, publicProject: (p) => publicProject(p), quoteDataFor, quotePdfFor, recordGone, deletedNews: (rec, by) => hooksFire(rec, 'record.deleted', by), addPriceList, kindStepsAll, mayEditJob, onVisit: (rec, memberId) => !!visitorsOf(rec.id)?.has(memberId), seesRec, seesJob, reseeJob, reseeAll, reseeWs, isJobT, pricedWrite, rawFor, seesPrices, viewOf, FULL, isPriced, pricedIds, redactValues, jobRecord, announceRecord, publicRecordOf: (rec, view = null) => publicRecord(rec, view), typeOfP: (p, id) => typeOf(p, id), profileOf, moveLicensesOut, isProfile, autoSetClean, autoSetValues, autoUpdate, carryOver, dateField, dateOf, recName, importProject, cleanSpec, createRecord, publicRecord, updateRecord, route, v1, keyAuth, makeHook, publicHook, deliver, emit, quoteOf, quotePage, seesMsg, stateFor, sees, recordActivity, recordNews, words, fillFromProject, fromProjectOk, recordStory, priceList, recordAt, itemsTotals, shareRecord, TEMPLATES: Object.fromEntries(Object.entries(TEMPLATES).map(([k, t]) => [k, { name: t.name, icon: t.icon, about: t.about }])) };
 }

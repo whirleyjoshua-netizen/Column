@@ -1,9 +1,11 @@
-// A Job board's flow (Boards step 2, the owner 2026-11-29: "for the job board it should be a little menu that allows to
-// connect to job flow … from the job flows we create in the job flows tab … this transforms the current board/phase
-// settings to whatever the job flow request"; "SUPER SIMPLE"). One "⚡ Flow ▾" menu on a Job board: the flows on its
-// job list (pick one: + New job starts on it), Edit it, + Build a flow for this board (the flow builder on this list),
-// Use a flow from another board (copied onto this list; an empty board takes that flow's columns first). Members see
-// which flow it is, not the menu. Agreed with column-50 (the flow builder): a board's columns ARE its flows' phases.
+// A Job board's flow (the owner, 2026-11-29: "the job flow dictates whats on the boards tab … the columns literal titles
+// need to be what was created in the job flow builder.. all this "flow a job belong to" OR borrow flow from another
+// board" … is wrong a needs to go … when switching the job flow from the job flow icon on the boards page.. the current
+// page should switch (The titles and flow of the columns) … if users want to use multiple job flows on different boards
+// they can always open new tabs of boards"). One ⚡ ▾ on a Job board: every job flow of the team; picking one asks
+// first (its columns, where jobs go) and switches the board's columns to the flow's; + New job starts on it; Edit it;
+// + New job flow. Renaming a phase in the builder and publishing renames it on every board on the flow. Members see
+// which flow it is, not the menu.
 import * as FS from 'node:fs';
 import { spawn } from 'node:child_process';
 import WebSocket from '../server/node_modules/ws/index.js';
@@ -83,57 +85,73 @@ try {
   const flowBtn = `document.querySelector('#projects .pj-flow')?.getAttribute('aria-label')`;
   const menu = `[...document.querySelectorAll('#menu button')].map((b) => b.textContent.trim())`;
   const pickMenu = (txt) => A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent.includes(${JSON.stringify(txt)})).click(); true`);
+  const colsNow = `[...document.querySelectorAll('#projects .pj-col .pj-col-h b')].map((b) => b.textContent).join('|')`;
   await openBoard('Jobs');
-  ok(await A.until(`/Flow: None/.test(${flowBtn} || '')`, 8000), 'a Job board has one Flow button: ' + await A.ev(flowBtn));
-  ok(await A.ev(`(() => { const f = document.querySelector('#projects .pj-flow'), a = document.querySelector('#projects .bt-all'); return f.parentElement.classList.contains('bt-strip') && f.nextElementSibling === a && f.textContent.replace(/\\s+/g, '') === '⚡▾'; })()`), 'it’s just ⚡ ▾, left of All boards in the tab row');
+  ok(await A.until(`/Flow: Install/.test(${flowBtn} || '')`, 8000), 'the board a flow was built on is on it: ' + await A.ev(flowBtn));
+  ok(await A.ev(`(() => { const f = document.querySelector('#projects .pj-flow'), a = document.querySelector('#projects .bt-all'); return f.parentElement.classList.contains('bt-strip') && f.nextElementSibling === a && f.textContent.replace(/\\s+/g, '').endsWith('▾'); })()`), 'it’s the flow’s icon and ▾, left of All boards in the tab row');
   ok(await A.ev(`!document.querySelector('#projects .pj-top') && !document.querySelector('#projects .pj-types') && !!document.querySelector('#projects .pj-bar [aria-label="Project options"]') && !!document.querySelector('#projects .pj-bar .pj-close')`), 'no header row: a one-list board shows no list name, and ⋯ and ✕ are in the bar');
-  await A.ev(`document.querySelector('#projects .pj-flow').click(); true`);
-  ok(await A.until(`(${menu}).some((x) => x.includes('Install')) && !(${menu}).some((x) => x.includes('Gutter clean')) && (${menu}).some((x) => x.includes('Build a flow for this board')) && (${menu}).some((x) => x.includes('Use a flow from another board'))`), 'its menu: the flows on this board (only), + Build a flow for this board, Use a flow from another board: ' + await A.ev(`(${menu}).join(' | ')`));
-  await pickMenu('Install');
-  ok(await A.until(`/Flow: .*Install/.test(${flowBtn} || '')`), 'picking Install: the button says so');
-  ok((await ada('GET', '/projects')).find((p) => p.id === jobs.id)?.flowId === install.id, 'and the board keeps it');
   // + New job starts on it.
   await A.ev(`[...document.querySelectorAll('#projects .pj-bar .primary-btn')].find((b) => /New job/.test(b.textContent)).click(); true`);
   ok(await A.until(`document.querySelector('#sheet h2')?.textContent === 'New job' && document.querySelector('#sheet select[aria-label=Flow]')?.value === ${JSON.stringify(install.id)}`, 8000), '+ New job starts on Install');
   await A.ev(`(() => { const i = document.querySelector('#sheet input[placeholder]'); i.value = 'FL-JOB Burns home'; i.dispatchEvent(new Event('input')); document.querySelector('#sheet .btns .primary-btn').click(); return true; })()`);
   let made = null; for (let i = 0; i < 40 && !made; i++) { made = ((await ada('GET', '/jobs')).jobs || []).find((j) => /FL-JOB/.test(j.name || '')); if (!made) await sleep(200); }
   ok(made?.run?.flowId === install.id && made.projectId === jobs.id, 'the job is on the board, running Install: ' + JSON.stringify(made && { flow: made.run?.flowId, p: made.projectId }));
-  // Use a flow from another board, on a board with jobs: the columns stay.
+  await A.ev(`document.querySelector('#sheet').classList.add('hidden'); true`);
+
+  // The menu: every flow of the team, no borrowing.
   await openBoard('Jobs');
+  await A.until(`!!document.querySelector('#projects .pj-flow')`, 8000);
   await A.ev(`document.querySelector('#projects .pj-flow').click(); true`);
-  await A.until(`(${menu}).some((x) => x.includes('Use a flow from another board'))`);
-  await pickMenu('Use a flow from another board');
-  ok(await A.until(`[...document.querySelectorAll('#sheet [data-flow]')].map((b) => b.textContent).join('|').includes('Gutter clean')`), 'a short list of the other boards’ flows');
-  await A.ev(`document.querySelector('#sheet [data-flow="${gutter.id}"]').click(); true`);
-  ok(await A.until(`/Flow: .*Gutter clean/.test(${flowBtn} || '')`, 10000), 'picking one copies it onto this board and starts new jobs on it: ' + await A.ev(flowBtn));
-  ok(await A.ev(`[...document.querySelectorAll('#projects .pj-col .pj-col-h b')].map((b) => b.textContent).join('|')`) === 'New|Scheduled|In progress|Done', 'a board with jobs keeps its columns');
-  const flows = (await ada('GET', '/job-flows')).flows;
-  const nowFlow = (await ada('GET', '/projects')).find((p) => p.id === jobs.id).flowId;
-  const copy = flows.find((f) => f.id === nowFlow);
-  ok(copy && copy.id !== gutter.id && copy.version && copy.version.body.list.projectId === jobs.id, 'a published copy on this board’s list (the other board keeps its own)');
-  // An empty board takes the flow's columns.
-  await ada('POST', '/projects', { template: 'board', name: 'FL Empty', kind: 'job' });
-  await openBoard('FL Empty');
-  await A.ev(`document.querySelector('#projects .pj-flow').click(); true`);
-  await A.until(`(${menu}).some((x) => x.includes('Use a flow from another board'))`);
-  await pickMenu('Use a flow from another board');
-  await A.until(`!!document.querySelector('#sheet [data-flow="${gutter.id}"]')`);
-  await A.ev(`document.querySelector('#sheet [data-flow="${gutter.id}"]').click(); true`);
-  ok(await A.until(`[...document.querySelectorAll('#projects .pj-col .pj-col-h b')].map((b) => b.textContent).join('|') === 'Booked|Cleaned|Paid'`, 10000), 'an empty board takes that flow’s columns: ' + await A.ev(`[...document.querySelectorAll('#projects .pj-col .pj-col-h b')].map((b) => b.textContent).join('|')`));
-  ok(await A.until(`/Flow: Gutter clean$/.test(${flowBtn} || '') && !/copy/.test(${flowBtn})`), 'and runs it, under the same name (no “copy”): ' + await A.ev(flowBtn));
-  await A.shot('board-flow');
-  // + Build a flow for this board: the builder, on this board's list.
-  await A.ev(`document.querySelector('#projects .pj-flow').click(); true`);
-  await A.until(`(${menu}).some((x) => x.includes('Build a flow for this board'))`);
-  await pickMenu('Build a flow for this board');
-  ok(await A.until(`!!document.querySelector('#sheet select[aria-label="Job list"]') && /FL Empty/.test(document.querySelector('#sheet select[aria-label="Job list"]').selectedOptions[0]?.textContent || '')`, 8000), '+ Build a flow starts a new flow on this board');
-  await A.ev(`document.querySelector('#sheet .sheet-close, #sheet [aria-label=Close]')?.click(); document.querySelector('#sheet').classList.add('hidden'); true`);
-  // Edit it: the flow builder.
+  ok(await A.until(`(${menu}).some((x) => x.includes('Install')) && (${menu}).some((x) => x.includes('Gutter clean')) && (${menu}).some((x) => x.includes('New job flow'))`), 'its menu: every job flow (Install and Gutter clean, built on another board), + New job flow: ' + await A.ev(`(${menu}).join(' | ')`));
+  ok(await A.ev(`!(${menu}).some((x) => /another board|belong/i.test(x))`), 'no “Use a flow from another board”');
+  // Switch to Gutter clean: it asks first.
+  await pickMenu('Gutter clean');
+  ok(await A.until(`!document.querySelector('#sheet').classList.contains('hidden') && [...document.querySelectorAll('#sheet .pjs-col')].map((c) => c.querySelector('.pjs-name').textContent).join('|') === 'Booked|Cleaned|Paid'`, 8000), 'picking Gutter clean shows the columns the board will have');
+  ok(await A.ev(`/1 job in New goes to Booked/.test(document.querySelector('#sheet .pjs-move')?.textContent || '')`), 'and where its job goes: ' + await A.ev(`document.querySelector('#sheet .pjs-move')?.textContent`));
+  await sleep(500); await A.shot('switch-ask');
+  await A.ev(`document.querySelector('#sheet .btns .primary-btn').click(); true`);
+  ok(await A.until(`${colsNow} === 'Booked|Cleaned|Paid'`, 10000), 'Switch: the board’s columns are Gutter clean’s, the same page: ' + await A.ev(colsNow));
+  ok(await A.until(`/Flow: Gutter clean$/.test(${flowBtn} || '')`), 'the button says Gutter clean: ' + await A.ev(flowBtn));
+  ok(await A.until(`[...document.querySelectorAll('#projects .pj-col')][0]?.textContent.includes('FL-JOB Burns home')`, 8000), 'its job is in Booked');
+  ok((await ada('GET', '/job-flows')).flows.length === 2, 'nothing copied');
+  await sleep(400); await A.shot('switched');
+  // + New job on it starts on Gutter clean, on this board.
+  await A.ev(`[...document.querySelectorAll('#projects .pj-bar .primary-btn')].find((b) => /New job/.test(b.textContent)).click(); true`);
+  ok(await A.until(`document.querySelector('#sheet h2')?.textContent === 'New job' && document.querySelector('#sheet select[aria-label=Flow]')?.value === ${JSON.stringify(gutter.id)}`, 8000), '+ New job now starts on Gutter clean');
+  await A.ev(`(() => { const i = document.querySelector('#sheet input[placeholder]'); i.value = 'FL-GUT Dunn home'; i.dispatchEvent(new Event('input')); document.querySelector('#sheet .btns .primary-btn').click(); return true; })()`);
+  let g2 = null; for (let i = 0; i < 40 && !g2; i++) { g2 = ((await ada('GET', '/jobs')).jobs || []).find((j) => /FL-GUT/.test(j.name || '')); if (!g2) await sleep(200); }
+  ok(g2?.run?.flowId === gutter.id && g2.projectId === jobs.id, 'that job runs Gutter clean on Jobs: ' + JSON.stringify(g2 && { flow: g2.run?.flowId, p: g2.projectId }));
+  await A.ev(`document.querySelector('#sheet').classList.add('hidden'); true`);
+
+  // Edit it: rename a phase in the builder and publish: every board on it follows.
   await openBoard('Jobs');
+  await A.until(`!!document.querySelector('#projects .pj-flow')`, 8000);
   await A.ev(`document.querySelector('#projects .pj-flow').click(); true`);
   await A.until(`(${menu}).some((x) => x.includes('Edit'))`);
   await pickMenu('Edit');
-  ok(await A.until(`!document.querySelector('#tool').classList.contains('hidden') && !!document.querySelector('#tool .fb-board, #tool .jb-builder, #tool [data-jb=flows].on')`, 8000), 'Edit opens it in the flow builder');
+  ok(await A.until(`!!document.querySelector('#tool .fb-colname[data-phase-name="Cleaned"]')`, 8000), 'Edit opens Gutter clean in the flow builder, with its columns');
+  await A.ev(`(() => { const i = document.querySelector('#tool .fb-colname[data-phase-name="Cleaned"]'); i.value = 'Washed'; i.dispatchEvent(new Event('change')); return true; })()`);
+  await A.until(`!!document.querySelector('#tool .fb-col[data-phase="Washed"]')`, 5000);
+  await A.ev(`document.querySelector('#tool [data-act=publish]').click(); true`);
+  const stOf = async (id) => (await ada('GET', '/projects')).find((p) => p.id === id).types[0].fields.find((f) => f.key === 'stage').choices.map((c) => c.label).join('|');
+  let both = false; for (let i = 0; i < 40 && !both; i++) { both = (await stOf(jobs.id)) === 'Booked|Washed|Paid' && (await stOf(gut.id)) === 'Booked|Washed|Paid'; if (!both) await sleep(200); }
+  ok(both, 'published: Jobs and Gutters both say Washed: ' + await stOf(jobs.id) + ' / ' + await stOf(gut.id));
+  await openBoard('Jobs');
+  ok(await A.until(`${colsNow} === 'Booked|Washed|Paid'`, 8000), 'and the board shows it: ' + await A.ev(colsNow));
+
+  // Back to Install: its own columns come back.
+  await A.ev(`document.querySelector('#projects .pj-flow').click(); true`);
+  await A.until(`(${menu}).some((x) => x.includes('Install'))`);
+  await pickMenu('Install');
+  await A.until(`!document.querySelector('#sheet').classList.contains('hidden') && !!document.querySelector('#sheet .pjs-col')`, 8000);
+  ok(await A.ev(`/2 jobs .* go to New/.test(document.querySelector('#sheet .pjs-move')?.textContent || '')`), 'it says 2 jobs go to New: ' + await A.ev(`document.querySelector('#sheet .pjs-move')?.textContent`));
+  await A.ev(`document.querySelector('#sheet .btns .primary-btn').click(); true`);
+  ok(await A.until(`${colsNow} === 'New|Scheduled|In progress|Done'`, 10000), 'switched back to Install’s columns: ' + await A.ev(colsNow));
+  // + New job flow: the template gallery.
+  await A.ev(`document.querySelector('#projects .pj-flow').click(); true`);
+  await A.until(`(${menu}).some((x) => x.includes('New job flow'))`);
+  await pickMenu('New job flow');
+  ok(await A.until(`!document.querySelector('#tool').classList.contains('hidden') && !!document.querySelector('#tool .tg-fams, #tool .tg-q')`, 8000), '+ New job flow opens the templates');
   ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
   // A member: which flow it is, no menu.
   A = await tab(APP);
@@ -142,7 +160,8 @@ try {
   await A.ev(`localStorage.clear(); localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(samA.token)})); location.reload(); true`).catch(() => {});
   await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('[data-tab=work]')`, 15000);
   await openBoard('Jobs');
-  ok(await A.until(`/Flow: .*Gutter clean/.test(${flowBtn} || '') && document.querySelector('#projects .pj-flow').tagName !== 'BUTTON'`, 8000), 'Sam (a member) sees the flow, with no menu: ' + await A.ev(flowBtn));
+  ok(await A.until(`/Flow: Install/.test(${flowBtn} || '') && document.querySelector('#projects .pj-flow').tagName !== 'BUTTON'`, 8000), 'Sam (a member) sees the flow, with no menu: ' + await A.ev(flowBtn));
+  ok(await A.until(`${colsNow} === 'New|Scheduled|In progress|Done'`, 8000), 'and its columns');
   ok(A.errors.length === 0, 'no errors: ' + A.errors.slice(0, 3).join(' | '));
 } catch (e) { console.log('FAIL threw', e.stack || e); fails++; }
 finally { srv.kill(); chrome.kill(); }

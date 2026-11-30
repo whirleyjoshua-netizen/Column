@@ -6359,3 +6359,12 @@ body:not(.wide) .ld-speed-stats { grid-template-columns: repeat(2, minmax(0, 1fr
 body:not(.wide) .ld-wait-row { grid-template-columns: auto minmax(0, 1fr) auto; }
 body:not(.wide) .ld-wait-row > small, body:not(.wide) .ld-wait-row > a { display: none; }
 body:not(.wide) .ld-reply-form { grid-template-columns: 1fr; }
+
+/* Switching a board's job flow: the columns it will have, as a row of glossy chips (pjSwitchFlow). */
+.pjs-cols { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 12px; }
+.pjs-col { --c: #8a8a99; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+.pjs-col > .pjs-arrow { color: var(--muted, #8a8a99); font-weight: 400; margin-right: 2px; }
+.pjs-col[data-color=blue] { --c: #3b82f6; } .pjs-col[data-color=green] { --c: #22a06b; } .pjs-col[data-color=amber] { --c: #f59e0b; }
+.pjs-col[data-color=rose] { --c: #e5484d; } .pjs-col[data-color=violet] { --c: #7c5cff; } .pjs-col[data-color=teal] { --c: #14b8a6; }
+.pjs-name { display: inline-block; padding: 5px 11px; border-radius: 999px; background: linear-gradient(180deg, color-mix(in srgb, var(--c) 18%, #fff), color-mix(in srgb, var(--c) 30%, #fff)); color: color-mix(in srgb, var(--c) 70%, #111); box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 1px 2px rgba(0,0,0,.08), 0 3px 8px color-mix(in srgb, var(--c) 22%, transparent); }
+.pjs-move { margin: 0 0 6px; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, #f59e0b 12%, transparent); font-size: 13px; }
