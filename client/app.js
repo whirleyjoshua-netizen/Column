@@ -2040,13 +2040,18 @@
       h('b', {}, `${r.length} repl${r.length === 1 ? 'y' : 'ies'}`), ` · ${who} · `, h('span', { 'data-ago': last }, ago(last)));
   }
 
+  // A steady colour for a person, from their name.
+  const PERSON_COLORS = ['#6b4cf0', '#0e9f6e', '#e8590c', '#0b7bd8', '#c2255c', '#7048e8', '#2f9e44', '#d9480f', '#1c7ed6', '#ae3ec9'];
+  const personColor = (name) => { let n = 0; for (const ch of String(name || '')) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return PERSON_COLORS[n % PERSON_COLORS.length]; };
   function messageEl(it, view = '') {
     const mine = isMine(it);
     const atMe = mentionsMe(it);
     const links = linksIn(it.text);
     const text = links.length ? stripLinks(it.text) : it.text;
-    return h('article', { class: 'msg' + (mine ? ' mine' : '') + (atMe ? ' at-me' : '') },
-      h('div', { class: 'who', draggable: 'true', title: 'Drag into a pinned stack to keep it', ondragstart: (e) => { S.internalDrag = true; S.dragItem = { it, at: Date.now() }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', plainText(it.text)); }, ondragend: () => (S.internalDrag = false) }, `${mine ? 'You' : it.by} · ${it.device} · `, h('span', { 'data-ago': it.createdAt }, ago(it.createdAt)),
+    // Someone else's message has their initial in an orb of their own colour (shown on the Chat page, the owner 2026-11-29).
+    const av = mine ? null : h('span', { class: 'msg-av', 'aria-hidden': 'true', style: `--orb:${personColor(it.by)}` }, String(it.by || '?').trim().charAt(0).toUpperCase() || '?');
+    return h('article', { class: 'msg' + (mine ? ' mine' : '') + (atMe ? ' at-me' : '') }, av,
+      h('div', { class: 'who', draggable: 'true', title: 'Drag into a pinned stack to keep it', ondragstart: (e) => { S.internalDrag = true; S.dragItem = { it, at: Date.now() }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', plainText(it.text)); }, ondragend: () => (S.internalDrag = false) }, h('b', { class: 'who-n' }, mine ? 'You' : it.by), ` · ${it.device} · `, h('span', { 'data-ago': it.createdAt }, ago(it.createdAt)),
         it.editedAt ? h('span', { class: 'edited', title: 'Edited ' + new Date(it.editedAt).toLocaleString() }, ' · edited') : null),
       it.form ? formCardEl(it) : text ? h('div', { class: 'bubble', html: mentionify(linkify(text)) }) : null,
       links.length ? h('div', { class: 'links' }, links.map(linkEl)) : null,
