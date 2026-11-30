@@ -53,8 +53,7 @@ try {
 
   // ---- + New → Campaign offers the playbooks ----
   await A.ev(`${plusNew}.click(); true`);
-  await A.until(`!!${Q('.cb-kind[data-kind=campaign]')}`);
-  await A.ev(`${Q('.cb-kind[data-kind=campaign]')}.click(); true`);
+  await A.until(`!!${Q('.cb-main')}`); // + New is a campaign now (2026-11-29), no kind to pick
   ok(await A.until(`document.querySelectorAll('#sheet .pb-pick').length === 2`), 'Campaign offers two playbooks: ' + await A.ev(`[...document.querySelectorAll('#sheet .pb-pick b')].map((x) => x.textContent).join(', ')`));
   await A.ev(`${Q('.pb-pick[data-pb=marketing]')}.click(); true`);
   ok(await A.until(`(document.querySelector('#sheet h2')?.textContent || '').includes('Marketing playbook') && document.querySelectorAll('#sheet .pb-variant').length === 5`), 'Marketing asks what you want more of, with 5 answers');

@@ -55,7 +55,7 @@ const strip = () => A.ev(`(() => { const s = document.querySelector('#workTabs')
 const menuItems = () => A.ev(`[...document.querySelectorAll('#menu button')].map((b) => b.textContent)`);
 
 // The same short toolbar for everyone (2026-11-14; Day moved into Workspace as Tasks 2026-11-15; Chat into Tools 2026-11-20; Apps & Integrations 2026-11-20): Home, Agents, Workspace, Apps & Integrations.
-ok(await names() === 'Home,Chat,Agents,Workspace,Apps & Integrations', 'the toolbar is Home, Chat, Agents, Workspace, Apps & Integrations: ' + await names());
+ok(await names() === 'Home,Chat,Campaigns,Agents,Workspace,Apps & Integrations', 'the toolbar is Home, Chat, Campaigns (main menu, 2026-11-29), Agents, Workspace, Apps & Integrations: ' + await names());
 ok(!(await A.ev(`!!document.querySelector('#tabs .tabs-edit')`)), 'pins are not in the sidebar any more (2026-11-16: they are in Workspace)');
 ok(!(await A.ev(`!!document.querySelector('#toolsBtn')`)), 'no All tools button: Tools is a tab in Workspace');
 ok(!(await A.ev(`!!document.querySelector('.bar #devices, .bar .devices')`)), 'no device tags in the header (2026-11-16: who’s online is in Settings → Account)');
@@ -64,7 +64,7 @@ ok(await strip() === '', 'no Workspace strip until you are in Workspace');
 // Workspace: its tabs across the top at full size; it opens where you were last.
 await A.click('#tabs [data-tab=work]');
 ok(await A.until(`!document.querySelector('#day').classList.contains('hidden') && document.querySelector('#tool').classList.contains('hidden')`), 'Workspace opens on Tasks');
-ok(await strip() === 'Calendar*,Leads,Jobs,Boards,Money,Campaigns,Folders & Docs,Automations,Tools', 'the strip across the top: ' + await strip());
+ok(await strip() === 'Calendar*,Leads,Jobs,Boards,Money,Folders & Docs,Automations,Tools', 'the strip across the top: ' + await strip());
 await A.click('#workTabs [data-tab=contacts]');
 ok(await A.until(`!document.querySelector('#tool').classList.contains('hidden') && document.querySelector('#tool h2').textContent.includes('Leads')`), 'Contacts opens from the strip');
 ok((await tabs()).includes('Workspace*'), 'Workspace is lit in the toolbar');
@@ -75,9 +75,11 @@ await A.click('#workTabs [data-tab=projects]');
 ok(await A.until(`!document.querySelector('#projects').classList.contains('hidden') && document.querySelector('#tool').classList.contains('hidden')`), 'Projects opens (and Contacts closes)');
 ok(await A.until(`!!document.querySelector('#projects .bt-strip')`, 8000) && (await A.ev(`document.querySelector('#workTabs [data-tab=projects]')?.textContent.trim() === 'Boards'`)), 'Jobs is called Boards now (it opens on a board, with its tabs)');
 ok(await A.ev(`document.querySelector('#projects').getBoundingClientRect().top >= document.querySelector('#workTabs').getBoundingClientRect().bottom - 1`), 'Projects starts under the strip');
-await A.click('#workTabs [data-tab=camps]');
-ok(await A.until(`document.querySelector('#projects').classList.contains('hidden') && !document.querySelector('#campsWrap').classList.contains('hidden')`), 'Campaigns opens in Workspace');
-ok(await strip() === 'Calendar,Leads,Jobs,Boards,Money,Campaigns*,Folders & Docs,Automations,Tools', 'Campaigns is lit in the strip (Money is a tab, the owner 2026-11-29): ' + await strip());
+await A.click('#tabs [data-tab=camps]');
+ok(await A.until(`document.querySelector('#projects').classList.contains('hidden') && !document.querySelector('#campsWrap').classList.contains('hidden')`), 'Campaigns opens from the main menu (2026-11-29)');
+ok(await A.ev(`document.querySelector('#tabs [data-tab=camps]').classList.contains('on') && !document.querySelector('#tabs [data-tab=work]').classList.contains('on')`), 'Campaigns is lit in the menu, not Workspace');
+await A.click('#tabs [data-tab=work]');
+await A.until(`!!document.querySelector('#workTabs [data-tab=docs]') && !document.querySelector('#workTabs').hidden`);
 await A.click('#workTabs [data-tab=docs]');
 ok(await A.until(`document.querySelector('#tool h2')?.textContent.startsWith('Folders & Docs') && !document.querySelector('#tool').classList.contains('hidden')`), 'Folders & Docs opens');
 ok(await A.ev(`[...document.querySelectorAll('#tool .df-switch button')].map((b) => b.textContent).join() === 'Docs,Folders'`), 'with a Docs | Folders switch');
@@ -177,7 +179,7 @@ await sleep(600);
 await A.ev(`document.querySelector('#menuBtn').click(); true`);
 await sleep(400);
 ok(await A.ev(`[...document.querySelectorAll('#tabs button')].every((b) => b.scrollWidth <= b.clientWidth + 1)`), 'no tab label is cut off on a phone');
-ok(await A.ev(`(() => { const bs = [...document.querySelectorAll('#tabs button[data-tab]')].filter((b) => getComputedStyle(b).display !== 'none'); const d = document.querySelector('#side').getBoundingClientRect(); return bs.map((b) => b.dataset.tab).join() === 'home,chat,agents,work,day,contacts,jobs,projects,money,camps,docs,automations,tools,apps' && bs.every((b, i) => { const r = b.getBoundingClientRect(); return r.left >= d.left && r.right <= d.right + 1 && (!i || r.top > bs[i - 1].getBoundingClientRect().top); }); })()`), 'the drawer lists them one under another, Workspace’s tabs under it');
+ok(await A.ev(`(() => { const bs = [...document.querySelectorAll('#tabs button[data-tab]')].filter((b) => getComputedStyle(b).display !== 'none'); const d = document.querySelector('#side').getBoundingClientRect(); return bs.map((b) => b.dataset.tab).join() === 'home,chat,camps,agents,work,day,contacts,jobs,projects,money,docs,automations,tools,apps' && bs.every((b, i) => { const r = b.getBoundingClientRect(); return r.left >= d.left && r.right <= d.right + 1 && (!i || r.top > bs[i - 1].getBoundingClientRect().top); }); })()`), 'the drawer lists them one under another, Workspace’s tabs under it');
 await A.ev(`document.querySelector('#tabs [data-tab=contacts]').click(); true`);
 ok(await A.until(`!document.querySelector('#tool').classList.contains('hidden') && document.querySelector('#tool h2').textContent.includes('Leads')`), 'Contacts opens from the drawer');
 ok(await strip() === '', 'no strip on a phone');
