@@ -3761,10 +3761,11 @@
   // Chat moved into Tools (the owner, 2026-11-20): it opens in the split beside the page, like Stacks. And back in the
   // sidebar too (the owner, 2026-11-25: "move chat to the main left tab ... still ... open in the split screen through
   // tools"): the sidebar's Chat is the page, Tools → Chat the split.
-  const MAIN_TABS = ['chat', 'agents', 'work', 'apps'];
+  // Campaigns is in the main menu (the owner, 2026-11-29: "moved to main menu and out of workspaces"; JOBCARD-ROUND.md).
+  const MAIN_TABS = ['chat', 'camps', 'agents', 'work', 'apps'];
   // Tasks (the owner, 2026-11-15): what was Day is Workspace's first tab, and Workspace always opens on it.
   // Money (the owner, 2026-11-29): one tab, with the money pages this person is allowed as its sub-tabs.
-  const WORK_TABS = ['day', 'contacts', 'jobs', 'projects', 'money', 'camps', 'docs', 'automations', 'tools'];
+  const WORK_TABS = ['day', 'contacts', 'jobs', 'projects', 'money', 'docs', 'automations', 'tools'];
   // What Workspace → Tools lists. Stacks is a view (S.tab 'column'); the rest open in #tool. While one is open, Tools stays lit.
   const TOOL_PAGE = ['chat', 'column', 'whiteboard', 'templates', 'inventory', 'bills', 'analytics', 'email', 'meetings', 'map', 'vault'];
   const BAR_ITEMS = {
@@ -3810,7 +3811,7 @@
   const workOpen = () => {
     if (!$('#projects').classList.contains('hidden') && splitOpen !== 'projects') return 'projects';
     if (toolOpen) return WORK_TABS.find((k) => (BAR_ITEMS[k].on ? BAR_ITEMS[k].on() : toolOpen === k)) || null;
-    return S.tab === 'camps' || (S.tab === 'day' && !todoOn()) ? S.tab : S.tab === 'column' ? 'tools' : null;
+    return S.tab === 'day' && !todoOn() ? S.tab : S.tab === 'column' ? 'tools' : null;
   };
   const TAB_IC = {
     home: svg('<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>'),
@@ -4210,7 +4211,7 @@
     return [
       ['Workspace', WORK_TABS.filter((k) => k !== 'tools' && itemOk(k)).map(tab)],
       ['Tools', rows.map((k) => ({ go: 'tool:' + k, name: ROWS[k].name, ic: TAB_IC[k] || TAB_IC.tools }))],
-      ['More', [{ go: 'go:todo', name: 'To-do', ic: TAB_IC.todo }, itemOk('agents') ? tab('agents') : null, toolOn('sidekick') ? { go: 'go:sidekick', name: 'Sidekick', ic: TAB_IC.sidekick } : null, tab('apps'),
+      ['More', [{ go: 'go:todo', name: 'To-do', ic: TAB_IC.todo }, itemOk('camps') ? tab('camps') : null, itemOk('agents') ? tab('agents') : null, toolOn('sidekick') ? { go: 'go:sidekick', name: 'Sidekick', ic: TAB_IC.sidekick } : null, tab('apps'),
         { go: 'go:settings', name: 'Settings', ic: $('#gearBtn').innerHTML }, { go: 'go:help', name: 'Help', ic: HELP_IC }].filter(Boolean)],
       ['Pinned', pinsShown().map((x) => ({ go: 'pin:' + x.go, name: pinLabel(x) || PIN_KINDS[pinParts(x.go)[0]].name, emoji: PIN_KINDS[pinParts(x.go)[0]].icon }))],
     ];
@@ -6654,7 +6655,7 @@ Drag to move · pull the right edge to change how long` },
   function overviewView() {
     const needs = needsYou();
     const ICON = { sign: '✓', stuck: '⏳', role: '👤', late: '!', nobody: '?', checkin: '🩺', approve: '✋', review: '🎯', learned: '✎', agent: '👥' };
-    const live = S.campaigns.filter((c) => c.status === 'active').sort((a, b) => (a.end || '9999') < (b.end || '9999') ? -1 : 1);
+    const live = S.campaigns.filter((c) => c.status === 'active' && c.type !== 'checklist').sort((a, b) => (a.end || '9999') < (b.end || '9999') ? -1 : 1);
     const mains = live.filter((c) => !c.parentId || !live.some((x) => x.id === c.parentId));
     const row = (c, sub) => {
       const hl = campHealth(c);
@@ -8131,6 +8132,8 @@ Drag to move · pull the right edge to change how long` },
   }
 
   function openCampaign(id, opts) {
+    // A checklist opens in the Checklist tool (column-fe, JOBCARD-ROUND.md), once it's there.
+    if (id && campById(id)?.type === 'checklist' && typeof openChecklist === 'function') return openChecklist(id);
     // Another campaign opens on its Plan (the tab sticks only while you stay in one campaign).
     if (id && id !== K.open) K.ctab = 'plan';
     // And to be read (the owner, 2026-11-27): Edit is a button away. One just made opens to be worked on.
@@ -8180,7 +8183,8 @@ Drag to move · pull the right edge to change how long` },
     // Sub-campaigns sit under their main campaign's card; on their own when the main one isn't shown.
     // "Assigned to me" only applies while its switch shows, so a remembered choice can't hide every campaign.
     const mineOn = K.mine && S.campaigns.some((c) => c.assigneeId);
-    const shownAll = [...S.campaigns].filter((c) => !mineOn || c.assigneeId === S.me?.memberId).sort((a, b) => (a.end || '9999') < (b.end || '9999') ? -1 : 1);
+    // Checklists are the Checklist tool's (column-fe, JOBCARD-ROUND.md): Campaigns lists campaigns.
+    const shownAll = [...S.campaigns].filter((c) => c.type !== 'checklist' && (!mineOn || c.assigneeId === S.me?.memberId)).sort((a, b) => (a.end || '9999') < (b.end || '9999') ? -1 : 1);
     const all = shownAll.filter((c) => !parentOf(c) || !shownAll.includes(parentOf(c)));
     const subRows = (c) => {
       const subs = shownAll.filter((x) => x.parentId === c.id);
@@ -11907,7 +11911,8 @@ Drag to move · pull the right edge to change how long` },
       steps: [], // new campaigns: { title, stage }
       // What it is (the owner, 2026-11-27): a Checklist or a Campaign; a new one asks first. A checklist's tasks, one
       // per line, for one person, due one day.
-      type: c ? (c.type === 'checklist' ? 'checklist' : 'campaign') : main || seed ? 'campaign' : null,
+      // + New makes a campaign (a checklist is made in the Checklist tool, 2026-11-29); one made before as a checklist edits as one.
+      type: 'campaign',
       clTasks: '', clWho: S.me?.memberId || '', clDue: '',
       ...(seed || {}),
     };
@@ -12179,7 +12184,7 @@ Drag to move · pull the right edge to change how long` },
     // A Checklist is a name, its tasks, who and when, maybe a job. A Campaign is what it is, where it starts from and
     // its steps, with the rest (the job, people and roles, logging, money, launch) under More options, open when
     // changing one that's made. ----
-    const kinds = isNew && !main && !seed ? h('div', { class: 'cb-kinds', role: 'radiogroup', 'aria-label': 'What are you making?' }) : null;
+    const kinds = null; // no Checklist or Campaign choice any more: + New is a campaign
     const drawKinds = () => kinds?.replaceChildren(...[['checklist', 'Checklist', 'A list of tasks to tick off: a job’s punch list, an opening routine, a move.'], ['campaign', 'Campaign', 'A push toward a goal, in steps: marketing, growing, a launch.']].map(([k, l, sub]) =>
       h('button', { type: 'button', role: 'radio', class: 'cb-kind' + (D.type === k ? ' on' : ''), 'data-kind': k, 'aria-checked': String(D.type === k), onclick: () => { D.type = k; drawMain(); } }, h('b', {}, l), h('small', {}, sub))));
     const clName = h('input', { class: 'cb-name', maxlength: 80, placeholder: 'Lee house: A/C repair, Opening the shop…', value: D.name });
@@ -12217,8 +12222,6 @@ Drag to move · pull the right edge to change how long` },
     sheet(c ? `Campaign · ${c.name}` : main ? `New sub-campaign of ${main.name}` : 'New campaign', [
       h('div', { class: 'cb-grid' }, mainBox, sideBox),
     ], async () => {
-      if (!D.type) throw new Error('Pick Checklist or Campaign first.');
-      if (D.type === 'checklist') return makeChecklist();
       const body = {
         name: D.name, brief: D.brief, audience: D.audience, strategy: D.strategy, start: D.start || null, end: D.end || null, budget: D.budget.trim() || null, follows: D.follows || null, color: D.color,
         assigneeId: D.assigneeId || null, recordId: D.recordId || null, cast: D.cast.filter((r) => r.name.trim()),
@@ -12247,20 +12250,7 @@ Drag to move · pull the right edge to change how long` },
       if (isNew && D.board) { K.ctab = tabNow; renderCamps(); }
     }, c ? 'Save' : 'Make the campaign');
     // A checklist: the campaign (for whoever it's for, who runs it), one list, and a task for each line.
-    async function makeChecklist() {
-      const lines = D.clTasks.split('\n').map((x) => x.trim()).filter(Boolean);
-      if (!D.name.trim()) throw new Error('Give it a name.');
-      if (!lines.length) throw new Error('Add its tasks, one per line.');
-      if (lines.length > 200) throw new Error('A checklist holds up to 200 tasks.');
-      const saved = await api('POST', '/campaigns', { name: D.name.trim(), type: 'checklist', color: D.color, start: todayKey(), assigneeId: D.clWho || null, recordId: D.recordId || null });
-      S.campaigns = [...S.campaigns.filter((x) => x.id !== saved.id), saved];
-      const g = await api('POST', '/goals', { campaignId: saved.id, title: 'Tasks', kind: 'tasks' });
-      if (!S.goals.some((x) => x.id === g.id)) S.goals.push(g);
-      for (const [i, text] of lines.entries()) {
-        try { upsertTask(await api('POST', '/tasks', { goalId: g.id, text, order: i, assigneeId: D.clWho || null, due: D.clDue || null })); } catch (e) { toast(e.message); }
-      }
-      openCampaign(saved.id);
-    }
+
     drawMain();
     // Full size, beside the sidebar like a page (as the automation builder is). The sidebar still goes places; with
     // unsaved changes it stays and says so.
