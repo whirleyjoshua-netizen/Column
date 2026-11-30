@@ -4031,11 +4031,11 @@ body.wide .setx-cards .access-sec .srow { border-bottom: 1px solid var(--line); 
 /* Full size (2026-11-20, the owner: "that window that pops up at the bottom i don't like… split page flow like
    tools"): every pop-up form opens as a panel on the right, like a tool in the split, and the page beside it stays
    usable. The builders and new-item pages keep their own full layout; a phone keeps the pop-up from the bottom. */
-body.wide .sheet-wrap:not(:has(.auto-builder, .camp-builder, .page-form, .delete-lock)) {
+body.wide .sheet-wrap:not(:has(.auto-builder, .camp-builder, .page-form, .delete-lock, .sheet-center)) {
   left: auto; right: var(--skd-w, 0px); top: 0; bottom: 0; width: clamp(400px, 38vw, 640px);
   background: transparent; align-items: stretch; justify-content: stretch; animation: none; pointer-events: none;
 }
-body.wide .sheet-wrap:not(:has(.auto-builder, .camp-builder, .page-form, .delete-lock)) > .sheet {
+body.wide .sheet-wrap:not(:has(.auto-builder, .camp-builder, .page-form, .delete-lock, .sheet-center)) > .sheet {
   pointer-events: auto; max-width: none; width: 100%; max-height: none; height: 100%; border-radius: 0; border: 0;
   border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(15, 18, 30, 0.08); padding: 16px 20px 28px; animation: side-in 0.16s ease-out;
 }
@@ -6432,3 +6432,7 @@ body:not(.wide) .ld-reply-form { grid-template-columns: 1fr; }
 /* ---------- Pages kept as Boards tabs (column-e1, 2026-11-29; only on the Boards page) ---------- */
 .bt-page .bt-ic { display: inline-grid; place-items: center; width: 16px; height: 16px; }
 .bt-page .bt-ic svg { width: 16px; height: 16px; }
+
+/* A short question in the middle of the page, as tall as what's in it (sheet(…, { center: true }); the owner, 2026-11-29). */
+body.wide .sheet-wrap:has(> .sheet-center) { inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(23, 21, 31, .28); }
+body.wide .sheet-wrap > .sheet.sheet-center { width: min(560px, 100%); max-width: 560px; height: auto; max-height: min(80vh, 720px); overflow-y: auto; border-radius: 18px; border: 1px solid var(--line); padding: 18px 22px 20px; animation: pop .16s ease-out; }

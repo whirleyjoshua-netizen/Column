@@ -11806,7 +11806,9 @@ Drag to move · pull the right edge to change how long` },
   }
 
   // ----- sheets: campaign details, goal, outcomes, report -----
-  function sheet(title, body, onSave, saveLabel = 'Save') {
+  // opts.center: a short question that opens in the middle of the page, as tall as what's in it (the owner, 2026-11-29,
+  // on "Switch the board to": "make the size of the popup fit the content … pop up right in the middle of the page").
+  function sheet(title, body, onSave, saveLabel = 'Save', opts = {}) {
     const wrap = $('#sheet');
     const err = h('p', { class: 'err' });
     const save = async () => {
@@ -11820,7 +11822,7 @@ Drag to move · pull the right edge to change how long` },
     };
     wrap.innerHTML = '';
     wrap.onclick = (e) => { if (e.target === wrap) closeSheet(); };
-    wrap.append(h('div', { class: 'sheet' },
+    wrap.append(h('div', { class: 'sheet' + (opts.center ? ' sheet-center' : '') },
       h('h2', {}, title, h('button', { class: 'icon-btn', html: I.close, 'aria-label': 'Close', onclick: closeSheet })),
       ...body, err,
       // A sheet that only shows something (or has its own buttons) has no Save.
@@ -17479,7 +17481,7 @@ Drag to move · pull the right edge to change how long` },
       if (list) PR.records.set(p.id, list);
       renderProjects();
       toast(`${p.name} is on ${f.name} now`);
-    }, 'Switch');
+    }, 'Switch', { center: true });
   }
   function newBoardSheet() {
     sheet('New board', [h('div', { class: 'new-list bt-kinds' }, BT_KINDS.map(([k, ic, name, sub]) => h('button', { type: 'button', class: 'more-row bt-kind', 'data-kind': k, onclick: () => { closeSheet(); setTimeout(() => pjNewOpen(null, { kind: k }), 30); } },

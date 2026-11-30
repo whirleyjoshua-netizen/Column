@@ -108,6 +108,8 @@ try {
   await pickMenu('Gutter clean');
   ok(await A.until(`!document.querySelector('#sheet').classList.contains('hidden') && [...document.querySelectorAll('#sheet .pjs-col')].map((c) => c.querySelector('.pjs-name').textContent).join('|') === 'Booked|Cleaned|Paid'`, 8000), 'picking Gutter clean shows the columns the board will have');
   ok(await A.ev(`/1 job in New goes to Booked/.test(document.querySelector('#sheet .pjs-move')?.textContent || '')`), 'and where its job goes: ' + await A.ev(`document.querySelector('#sheet .pjs-move')?.textContent`));
+  // The owner, 2026-11-29: "make the size of the popup fit the content … pop up right in the middle of the page".
+  ok(await A.ev(`(() => { const r = document.querySelector('#sheet .sheet').getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2; return r.height < innerHeight * 0.7 && Math.abs(cx - innerWidth / 2) < 40 && Math.abs(cy - innerHeight / 2) < 60; })()`), 'it’s in the middle of the page, as tall as what’s in it');
   await sleep(500); await A.shot('switch-ask');
   await A.ev(`document.querySelector('#sheet .btns .primary-btn').click(); true`);
   ok(await A.until(`${colsNow} === 'Booked|Cleaned|Paid'`, 10000), 'Switch: the board’s columns are Gutter clean’s, the same page: ' + await A.ev(colsNow));
