@@ -1,9 +1,8 @@
-// Any page kept as a Boards tab (the owner, 2026-11-29: "I want any page to be able to open and saved as a boards tab
-// … like how we can pin things … quick access while working especially with tools full page"). At full size, Rico's
-// Boards tabs (his boards and the pages he kept) run across the top of every page, not just Boards. On Jobs he taps
-// + This page: Jobs is a tab. On Calendar, the Jobs tab takes him back to Jobs, lit; he keeps Calendar too. A board's
-// tab opens the board, and Boards' own row has his page tabs. ✕ closes one, and a reload keeps what's left. The server
-// keeps only boards in his team and the app's own page keys.
+// Pages kept as Boards tabs, only on the Boards page (the owner, 2026-11-29: "I want any page to be able to open and
+// saved as a boards tab", then "revert page tabs. i dont like it. have that be only in the boards page"). On Boards, +
+// offers a new board or a page as a tab: Rico adds Jobs and Calendar, and they sit in Boards' row beside his board.
+// Tapping Jobs opens Jobs; no tab row shows there or on any other page. ✕ closes one, and a reload keeps what's left.
+// The server keeps only boards in his team and the app's own page keys.
 import * as FS from 'node:fs';
 import WebSocket from '../server/node_modules/ws/index.js';
 import { spawn } from 'node:child_process';
@@ -62,38 +61,35 @@ try {
   const load = async () => { await A.ev(`localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(a.token)})); location.reload(); true`).catch(() => {}); await A.until(`!document.querySelector('#app').classList.contains('hidden') && !!document.querySelector('#workTabs [data-tab=jobs], [data-tab=work]')`, 20000); await sleep(800); };
   await load();
   const work = async (k) => { await A.ev(`(document.querySelector('#workTabs [data-tab=${k}]') || (document.querySelector('[data-tab=work]').click(), document.querySelector('#workTabs [data-tab=${k}]'))).click(); true`); await sleep(400); await A.ev(`document.querySelector('#workTabs [data-tab=${k}]')?.click(); true`); await sleep(500); };
-  const row = `document.querySelector('#pageTabs')`;
-  await work('jobs');
-  ok(await A.until(`!${row}.hidden && !!${row}.querySelector('.bt-tab[data-board="${board.id}"]')`), 'on Jobs, his tabs run across the top: his board');
-  ok(await A.until(`!!${row}.querySelector('.bt-add-page')`), 'with + This page');
-  if (process.env.SHOTS) { const sh = await A.cmd('Page.captureScreenshot', { format: 'png' }); FS.writeFileSync(process.env.SHOTS + '/tabs-jobs.png', Buffer.from(sh.result.data, 'base64')); }
-  ok(await A.ev(`(() => { const b = ${row}.querySelector('.bt-add-page').getBoundingClientRect(); return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('#pageTabs') === ${row}; })()`), 'the row is on top, not under the Jobs page');
-  await A.tap(`${row}.querySelector('.bt-add-page')`);
-  ok(await A.until(`!!${row}.querySelector('.bt-page[data-page="tab:jobs"].on') && !${row}.querySelector('.bt-add-page')`), 'Jobs is a tab now, lit, and + This page goes');
-  let me = (await api('GET', '/state')).body;
-  const tabsNow = async () => ((await api('GET', '/account')).body?.boardTabs?.tabs || me.me?.boardTabs?.tabs || []);
+  const strip = `document.querySelector('#projects .bt-strip')`;
+  const addPage = async (name) => {
+    await A.tap(`${strip}.querySelector('.bt-add')`);
+    await A.until(`[...document.querySelectorAll('#menu button')].some((b) => b.textContent.trim().endsWith(${JSON.stringify(name)}))`);
+    await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent.trim().endsWith(${JSON.stringify(name)})).click(); true`);
+  };
+  await work('projects');
+  ok(await A.until(`!document.querySelector('#projects').classList.contains('hidden') && !!${strip}?.querySelector('.bt-tab[data-board="${board.id}"]')`), 'Boards, with his board’s tab');
+  await A.tap(`${strip}.querySelector('.bt-add')`);
+  ok(await A.until(`(() => { const t = [...document.querySelectorAll('#menu button')].map((b) => b.textContent); return t.some((x) => /New board/.test(x)) && t.some((x) => /Calendar$/.test(x.trim())) && t.some((x) => /Jobs$/.test(x.trim())); })()`), '+ offers a new board, or a page as a tab (Calendar, Jobs…)');
+  await A.ev(`document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); true`); await sleep(200);
+  await addPage('Jobs');
+  ok(await A.until(`!!${strip}.querySelector('.bt-page[data-page="tab:jobs"]')`), 'Jobs is a tab on Boards now');
+  await addPage('Calendar');
+  ok(await A.until(`!!${strip}.querySelector('.bt-page[data-page="tab:day"]')`), 'and Calendar');
   await sleep(500);
-  ok((await tabsNow()).includes('go:tab:jobs'), 'kept on his account');
-
+  await A.tap(`${strip}.querySelector('.bt-page[data-page="tab:jobs"]')`);
+  ok(await A.until(`!!document.querySelector('#tool:not(.hidden) [data-jb]') && document.querySelector('#projects').classList.contains('hidden')`), 'tapping the Jobs tab opens Jobs');
+  ok(await A.ev(`!document.querySelector('#pageTabs') && ![...document.querySelectorAll('.bt-strip')].some((x) => x.offsetParent)`), 'no tab row on Jobs (only on Boards)');
   await work('day');
-  ok(await A.until(`!document.querySelector('#day').classList.contains('hidden') && !!${row}.querySelector('.bt-page[data-page="tab:jobs"]:not(.on)')`), 'on Calendar, the Jobs tab is there, not lit');
-  await A.tap(`${row}.querySelector('.bt-add-page')`);
-  ok(await A.until(`!!${row}.querySelector('.bt-page[data-page="tab:day"].on')`), 'he keeps Calendar too');
-  await A.tap(`${row}.querySelector('.bt-page[data-page="tab:jobs"]')`);
-  ok(await A.until(`!!document.querySelector('#tool:not(.hidden) [data-jb]') && !!${row}.querySelector('.bt-page[data-page="tab:jobs"].on')`), 'tapping the Jobs tab opens Jobs, lit');
-  await A.tap(`${row}.querySelector('.bt-tab[data-board="${board.id}"]')`);
-  ok(await A.until(`!document.querySelector('#projects').classList.contains('hidden') && ${row}.hidden`), 'his board’s tab opens the board (Boards has its own row)');
-  ok(await A.until(`!!document.querySelector('#projects .bt-strip .bt-page[data-page="tab:jobs"]') && !!document.querySelector('#projects .bt-strip .bt-page[data-page="tab:day"]')`), 'and Boards’ row has his page tabs too');
-  await A.tap(`document.querySelector('#projects .bt-strip .bt-page[data-page="tab:day"]')`);
-  ok(await A.until(`!document.querySelector('#day').classList.contains('hidden') && document.querySelector('#projects').classList.contains('hidden')`), 'Calendar’s tab, from Boards, opens Calendar');
-
-  // ✕ closes one; a reload keeps the rest.
-  await A.ev(`${row}.querySelector('.bt-page[data-page="tab:jobs"] .bt-x').click(); true`);
-  ok(await A.until(`!${row}.querySelector('.bt-page[data-page="tab:jobs"]')`), '✕ closes the Jobs tab');
+  ok(await A.until(`!document.querySelector('#day').classList.contains('hidden')`) && await A.ev(`![...document.querySelectorAll('.bt-strip')].some((x) => x.offsetParent)`), 'nor on Calendar');
+  await work('projects');
+  await A.until(`!!${strip}?.querySelector('.bt-page[data-page="tab:jobs"]')`);
+  await A.ev(`${strip}.querySelector('.bt-page[data-page="tab:jobs"] .bt-x').click(); true`);
+  ok(await A.until(`!${strip}.querySelector('.bt-page[data-page="tab:jobs"]')`), '✕ closes the Jobs tab');
   await sleep(600);
   await load();
-  await work('day');
-  ok(await A.until(`!!${row}.querySelector('.bt-page[data-page="tab:day"]') && !${row}.querySelector('.bt-page[data-page="tab:jobs"]') && !!${row}.querySelector('.bt-tab[data-board="${board.id}"]')`), 'after a reload: Calendar and the board are still tabs, Jobs isn’t');
+  await work('projects');
+  ok(await A.until(`!!${strip}?.querySelector('.bt-page[data-page="tab:day"]') && !${strip}.querySelector('.bt-page[data-page="tab:jobs"]') && !!${strip}.querySelector('.bt-tab[data-board="${board.id}"]')`), 'after a reload: Calendar and the board are still tabs, Jobs isn’t');
   ok(A.errors.length === 0, 'no errors on the page' + (A.errors.length ? ': ' + A.errors.join(' | ').slice(0, 300) : ''));
 } catch (e) {
   ok(false, 'threw ' + e.stack);

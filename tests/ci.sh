@@ -5,7 +5,10 @@
 # Browser tests (Chrome, the desktop app) and the ones that share a server still run with tests/run.sh on a Mac.
 set -u
 cd "$(dirname "$0")"
-WORK="${1:-${RUNNER_TEMP:-/tmp}/kloomie-ci}"
+# Each local run gets its own folder: two sessions running this at once each clear their tests' data folders, and in
+# one shared folder they cleared each other's mid-test (2026-11-29). GitHub's RUNNER_TEMP is already one per job.
+WORK="${1:-${RUNNER_TEMP:+$RUNNER_TEMP/kloomie-ci}}"
+[ -n "$WORK" ] || WORK="$(mktemp -d "${TMPDIR:-/tmp}/kloomie-ci.XXXXXX")"
 mkdir -p "$WORK"
 TESTS="admin agents alerts apiwide assets audit_access audit_agents audit_agents2 audit_agents3 audit_auth audit_batch10
   audit_batch7 audit_billing audit_billing2 audit_critical audit_dates audit_misc audit_money audit_oauth audit_quote

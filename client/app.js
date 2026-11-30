@@ -2040,13 +2040,18 @@
       h('b', {}, `${r.length} repl${r.length === 1 ? 'y' : 'ies'}`), ` · ${who} · `, h('span', { 'data-ago': last }, ago(last)));
   }
 
+  // A steady colour for a person, from their name.
+  const PERSON_COLORS = ['#6b4cf0', '#0e9f6e', '#e8590c', '#0b7bd8', '#c2255c', '#7048e8', '#2f9e44', '#d9480f', '#1c7ed6', '#ae3ec9'];
+  const personColor = (name) => { let n = 0; for (const ch of String(name || '')) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return PERSON_COLORS[n % PERSON_COLORS.length]; };
   function messageEl(it, view = '') {
     const mine = isMine(it);
     const atMe = mentionsMe(it);
     const links = linksIn(it.text);
     const text = links.length ? stripLinks(it.text) : it.text;
-    return h('article', { class: 'msg' + (mine ? ' mine' : '') + (atMe ? ' at-me' : '') },
-      h('div', { class: 'who', draggable: 'true', title: 'Drag into a pinned stack to keep it', ondragstart: (e) => { S.internalDrag = true; S.dragItem = { it, at: Date.now() }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', plainText(it.text)); }, ondragend: () => (S.internalDrag = false) }, `${mine ? 'You' : it.by} · ${it.device} · `, h('span', { 'data-ago': it.createdAt }, ago(it.createdAt)),
+    // Someone else's message has their initial in an orb of their own colour (shown on the Chat page, the owner 2026-11-29).
+    const av = mine ? null : h('span', { class: 'msg-av', 'aria-hidden': 'true', style: `--orb:${personColor(it.by)}` }, String(it.by || '?').trim().charAt(0).toUpperCase() || '?');
+    return h('article', { class: 'msg' + (mine ? ' mine' : '') + (atMe ? ' at-me' : '') }, av,
+      h('div', { class: 'who', draggable: 'true', title: 'Drag into a pinned stack to keep it', ondragstart: (e) => { S.internalDrag = true; S.dragItem = { it, at: Date.now() }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', plainText(it.text)); }, ondragend: () => (S.internalDrag = false) }, h('b', { class: 'who-n' }, mine ? 'You' : it.by), ` · ${it.device} · `, h('span', { 'data-ago': it.createdAt }, ago(it.createdAt)),
         it.editedAt ? h('span', { class: 'edited', title: 'Edited ' + new Date(it.editedAt).toLocaleString() }, ' · edited') : null),
       it.form ? formCardEl(it) : text ? h('div', { class: 'bubble', html: mentionify(linkify(text)) }) : null,
       links.length ? h('div', { class: 'links' }, links.map(linkEl)) : null,
@@ -4008,7 +4013,6 @@
   }
   function markTabs() {
     dockPageChanged();
-    setTimeout(renderPageTabs);
     setTimeout(shellMark);
     const jobs = !$('#projects').classList.contains('hidden') && splitOpen !== 'projects' && !$('#projects').classList.contains('pj-pop'); // a popped-up job isn't Boards
     const work = workOpen();
@@ -17357,7 +17361,7 @@ Drag to move · pull the right edge to change how long` },
   function btClose(id) {
     const s = btState(), boards = btBoards(), i = boards.indexOf(id);
     s.tabs = s.tabs.filter((x) => x !== id);
-    if (isPageTab(id)) { btSave(); renderPageTabs(); if (!$('#projects').classList.contains('hidden')) renderProjects(); return; }
+    if (isPageTab(id)) { btSave(); renderProjects(); return; }
     if (s.active === id || PR.open === id) {
       const left = btBoards();
       s.active = left[Math.min(Math.max(i, 0), left.length - 1)] || null;
@@ -17369,33 +17373,30 @@ Drag to move · pull the right edge to change how long` },
     btSave();
     renderProjects();
   }
-  // What's showing, as a tab: a doc, a campaign, a tool page, a Workspace page. Boards has its own + (a new board).
-  function btHereGo() {
-    if (!$('#projects').classList.contains('hidden') || !$('#settings').classList.contains('hidden')) return null;
-    if (DV.doc?.id) return 'pin:doc:' + DV.doc.id;
-    if (toolOpen) return (BAR_ITEMS[toolOpen] ? 'tab:' : 'tool:') + toolOpen;
-    if (S.tab === 'camps' && K.open) return 'pin:camp:' + K.open;
-    if (S.tab === 'home') return 'tab:home';
-    if (BAR_ITEMS[S.tab]?.view) return 'tab:' + S.tab;
-    return null;
-  }
-  function btAddHere() {
-    const go = btHereGo();
-    if (!go) return;
+  // Pages that can be a tab (the owner, 2026-11-29: page tabs only on the Boards page): from Boards' + menu.
+  const BT_PAGES = ['tab:home', 'tab:day', 'tab:jobs', 'tab:contacts', 'tab:money', 'tab:camps', 'tab:docs', 'tab:chat', 'tab:automations', 'tab:agents', 'tool:inventory', 'tool:map', 'tool:whiteboard', 'tool:cards', 'tool:signs', 'tool:meetings', 'tool:vault'];
+  function btAddPage(go) {
     const id = 'go:' + go, s = btState();
     if (s.tabs.includes(id)) return toast('It’s a tab already');
     if (btTabs().length >= 20) return toast('That’s 20 tabs. Close one first.');
     s.tabs.push(id);
     btSave();
-    renderPageTabs();
-    toast(`${pageTab(id)?.name || 'This page'} is a tab now`);
+    renderProjects();
+    toast(`${pageTab(id)?.name || 'That page'} is a tab now`);
   }
-  // One tab of either kind, the same in Boards' row and in the row above every other page.
+  // Boards' +: a new board, or a page kept as a tab.
+  function btAddMenu(anchor) {
+    const have = new Set(btState().tabs);
+    const pages = BT_PAGES.map((go) => ({ go, t: pageTab('go:' + go) })).filter((x) => x.t && !have.has('go:' + x.go));
+    openMenu(anchor, [{ label: '🗂️ New board…', run: newBoardSheet },
+      ...(pages.length ? [{ head: 'A page as a tab' }, ...pages.map(({ go, t }) => ({ label: `${t.icon || '▦'} ${t.name}`.replace(/^▦ /, ''), run: () => btAddPage(go) }))] : [])]);
+  }
+  // One tab of either kind, in Boards' row.
   function btTabEl(id) {
     if (isPageTab(id)) {
       const t = pageTab(id), on = appOn(t.go);
       return h('div', { class: 'bt-tab bt-page' + (on ? ' on' : ''), role: 'tab', 'aria-selected': String(on), 'data-page': t.go, title: t.name,
-        onclick: () => { if (!appOn(t.go)) { closeProjects(); appGo(t.go); setTimeout(renderPageTabs, 0); } },
+        onclick: () => { closeProjects(); appGo(t.go); },
         onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); btClose(id); } } },
         t.html ? h('span', { class: 'bt-ic', 'aria-hidden': 'true', html: t.html }) : h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, t.icon || '▦'), h('span', { class: 'bt-name' }, t.name),
         h('button', { type: 'button', class: 'bt-x', 'aria-label': 'Close ' + t.name, title: 'Close tab', onclick: (e) => { e.stopPropagation(); btClose(id); } }, '×'));
@@ -17407,24 +17408,6 @@ Drag to move · pull the right edge to change how long` },
       onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); btClose(id); } } },
       h('span', { class: 'bt-ic', 'aria-hidden': 'true' }, p.icon || '🗂️'), h('span', { class: 'bt-name' }, p.name), p.private ? h('small', { class: 'bt-lock', title: 'Private' }, '🔒') : null,
       h('button', { type: 'button', class: 'bt-x', 'aria-label': 'Close ' + p.name, title: 'Close tab', onclick: (e) => { e.stopPropagation(); btClose(id); } }, '×'));
-  }
-  // The row above every full-size page that isn't Boards: your tabs, and + This page. Boards draws its own (btStrip).
-  function renderPageTabs() {
-    const nav = $('#pageTabs');
-    if (!nav) return;
-    const show = S.token && document.body.classList.contains('wide') && $('#projects').classList.contains('hidden') && $('#settings').classList.contains('hidden') && toolOn('projects') && memberMay('projects');
-    nav.hidden = !show;
-    document.body.classList.toggle('tabs-on', !!show);
-    if (!show) return nav.replaceChildren();
-    const here = btHereGo(), saved = here && btState().tabs.includes('go:' + here);
-    nav.replaceChildren(
-      h('button', { type: 'button', class: 'bt-all', 'aria-label': 'Boards', title: 'Boards', html: TAB_IC.projects || '▦', onclick: () => showProjects() }),
-      ...btTabs().map(btTabEl),
-      ...(here && !saved ? [h('button', { type: 'button', class: 'bt-add bt-add-page', title: 'Keep this page as a tab', onclick: btAddHere }, '+ This page')] : []));
-    // Tool pages start under this row, not under Workspace's tabs (markTabs measures those first).
-    const r = nav.getBoundingClientRect(), top = $('#main').getBoundingClientRect().top;
-    document.body.style.setProperty('--tabs-in', (r.bottom - top) + 'px');
-    document.body.style.setProperty('--tabs-y', r.bottom + 'px');
   }
   async function btStart() {
     const id = btActive();
@@ -17507,7 +17490,7 @@ Drag to move · pull the right edge to change how long` },
     return h('div', { class: 'bt-strip', role: 'tablist', 'aria-label': 'Open boards' }, lead || null,
       h('button', { type: 'button', class: 'bt-all' + (PR.home ? ' on' : ''), 'aria-label': 'All boards', title: 'All boards', html: TAB_IC.projects || '▦', onclick: () => { PR.open = null; PR.newing = null; PR.home = true; renderProjects(); } }),
       ...btTabs().map(tab),
-      h('button', { type: 'button', class: 'bt-add', 'aria-label': 'New board', title: 'New board', onclick: newBoardSheet }, '+'));
+      h('button', { type: 'button', class: 'bt-add', 'aria-label': 'New board or a page as a tab', title: 'New board, or a page as a tab', onclick: (e) => btAddMenu(e.currentTarget) }, '+'));
   }
   function closeProjects() {
     if (splitOpen === 'projects') return; // a pinned board beside the page stays until its ✕

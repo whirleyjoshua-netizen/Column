@@ -6374,14 +6374,61 @@ body:not(.wide) .ld-reply-form { grid-template-columns: 1fr; }
 .pjs-col[data-color=rose] { --c: #e5484d; } .pjs-col[data-color=violet] { --c: #7c5cff; } .pjs-col[data-color=teal] { --c: #14b8a6; }
 .pjs-name { display: inline-block; padding: 5px 11px; border-radius: 999px; background: linear-gradient(180deg, color-mix(in srgb, var(--c) 18%, #fff), color-mix(in srgb, var(--c) 30%, #fff)); color: color-mix(in srgb, var(--c) 70%, #111); box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 1px 2px rgba(0,0,0,.08), 0 3px 8px color-mix(in srgb, var(--c) 22%, transparent); }
 .pjs-move { margin: 0 0 6px; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, #f59e0b 12%, transparent); font-size: 13px; }
-/* ---------- Your tabs above every full-size page (column-e1, 2026-11-29: "any page … saved as a boards tab") ----------
-   The same tabs as Boards' row (.bt-strip, .bt-tab), so boards and the pages you kept sit side by side. */
-.page-tabs[hidden] { display: none; }
-.page-tabs { padding: 6px 14px 0; }
-.page-tabs .bt-tab { min-height: 34px; padding: 5px 6px 5px 12px; font-size: 13px; }
+/* ---------- The Chat page, in the app's glossy theme (the owner, 2026-11-29: "add some style to the chat page look and
+   tabs and text … use the theme of the rest and give it some vibes"). Scoped to .chat (the page and the split). ---------- */
+.msg-av { display: none; }
+.chat .ch-side { background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 92%, #fff) 0%, var(--panel) 100%); border-right: 1px solid var(--line); padding: 10px 8px 18px; }
+.chat .ch-side-head { padding: 6px 6px 10px 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--accent); }
+.chat .ch-row { min-height: 34px; padding: 6px 8px 6px 8px; border-radius: 11px; font-size: 14px; color: var(--text); margin: 1px 0; transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease; }
+.chat .ch-row .hash { width: 22px; height: 22px; display: inline-grid; place-items: center; border-radius: 7px; background: var(--accent-soft); color: var(--accent); opacity: 1; font-weight: 700; font-size: 12px; }
+.chat .ch-row:hover { background: var(--face, var(--card)); box-shadow: var(--lift); transform: translateY(-1px); color: var(--text); }
+.chat .ch-row.on { background: var(--gloss); color: #fff; font-weight: 650; box-shadow: var(--gloss-edge), var(--gloss-glow); text-shadow: 0 1px 1px rgba(40, 15, 140, .3); }
+.chat .ch-row.on .hash { background: rgba(255, 255, 255, 0.22); color: #fff; }
+.chat .ch-row.on .ch-more { color: #fff; }
+.chat .ch-row.unread:not(.on)::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--gloss); box-shadow: 0 0 0 3px var(--accent-soft); flex: none; }
+.chat .ch-folder { font-size: 12.5px; font-weight: 700; color: var(--muted); margin-top: 12px; }
+.chat .ch-empty { font-style: italic; }
+/* The main side: a soft glow behind the conversation. */
+.chat .ch-main { background:
+  radial-gradient(60% 40% at 100% 0%, color-mix(in srgb, var(--accent) 10%, transparent) 0%, transparent 70%),
+  radial-gradient(50% 35% at 0% 100%, color-mix(in srgb, #0b7bd8 7%, transparent) 0%, transparent 70%), var(--bg); }
+.chat .ch-head { height: 54px; padding: 0 14px; gap: 10px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--card) 80%, transparent); backdrop-filter: blur(8px); }
+.chat .ch-title { font-size: 17px; font-weight: 750; letter-spacing: -0.01em; display: flex; align-items: center; gap: 9px; padding-left: 0; }
+.chat .ch-title .hash { width: 30px; height: 30px; display: inline-grid; place-items: center; border-radius: 10px; background: var(--gloss); color: #fff; font-weight: 800; font-size: 15px; margin: 0; box-shadow: var(--gloss-edge), 0 4px 10px -4px rgba(90, 53, 230, .55); }
+.chat .ch-head .icon-btn, .chat .ch-search { border-radius: 10px; background: var(--face, var(--card)); box-shadow: var(--press); }
+.chat .ch-pins { padding: 8px 14px; gap: 8px; background: color-mix(in srgb, var(--card) 55%, transparent); }
+.chat .ch-pins .cp { background: var(--face, var(--card)); box-shadow: var(--lift); border-color: transparent; }
+.chat .ch-pins .cp-add { border-style: dashed; border-radius: 999px; padding: 4px 12px; }
+/* All · Chat · Files: a pill with a glossy key for the one showing. */
+.chat .ch-tabs { padding: 8px 14px; gap: 0; border-bottom: 1px solid var(--line); }
+.chat .ch-tabs { background: transparent; }
+.chat .ch-tabs > .ch-tab:first-child { border-top-left-radius: 999px; border-bottom-left-radius: 999px; }
+.chat .ch-tabs > .ch-tab:last-child { border-top-right-radius: 999px; border-bottom-right-radius: 999px; }
+.chat .ch-tab { padding: 6px 16px; font-size: 13px; font-weight: 600; color: var(--muted); background: var(--face, var(--card)); box-shadow: 0 0 0 1px var(--line); border-radius: 0; }
+.chat .ch-tab:hover { color: var(--text); background: var(--card-hover); }
+.chat .ch-tab.on { background: var(--gloss); color: #fff; box-shadow: var(--gloss-edge), var(--gloss-glow); position: relative; z-index: 1; border-radius: 999px; }
+/* Messages: yours glossy, theirs raised cards with their orb. */
+.chat .msg { max-width: min(76%, 640px); }
+.chat .msg:not(.mine) { padding-left: 40px; }
+.chat .msg-av { display: grid; place-items: center; position: absolute; left: 0; bottom: 2px; width: 30px; height: 30px; border-radius: 50%; color: #fff; font-weight: 750; font-size: 13px;
+  background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.75) 0 8%, color-mix(in srgb, var(--orb) 55%, #fff) 22%, var(--orb) 60%, color-mix(in srgb, var(--orb) 70%, #000) 100%);
+  box-shadow: 0 5px 12px -4px color-mix(in srgb, var(--orb) 60%, transparent), inset 0 -2px 4px rgba(0, 0, 0, 0.18); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25); }
+.chat .msg .who { font-size: 11.5px; margin: 0 8px 3px; color: var(--muted); }
+.chat .msg .who .who-n { color: var(--text); font-weight: 700; }
+.chat .msg.mine .who .who-n { color: var(--accent); }
+.chat .bubble { padding: 9px 14px; border-radius: 18px; font-size: 14.5px; line-height: 1.45; border: 0; background: var(--face, var(--card)); box-shadow: var(--lift); }
+.chat .msg:not(.mine) .bubble { border-bottom-left-radius: 6px; }
+.chat .msg.mine .bubble { background: var(--gloss); color: #fff; border-bottom-right-radius: 6px; box-shadow: var(--gloss-edge), var(--gloss-glow); text-shadow: 0 1px 1px rgba(40, 15, 140, .25); }
+.chat .msg.at-me:not(.mine) .bubble { box-shadow: var(--lift), 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+/* The box to write in: a raised pill that floats over the bottom. */
+.chat .composer-wrap { border-top: 0; padding: 6px 14px 12px; background: transparent; }
+.chat .composer { border-top: 0; padding: 6px; gap: 6px; border-radius: 22px; background: var(--face, var(--card)); box-shadow: var(--lift); align-items: center; }
+.chat .composer textarea { border: 0; background: transparent; box-shadow: none; font-size: 14.5px; padding: 8px 10px; }
+.chat .composer textarea:focus { outline: none; }
+.chat .composer:focus-within { box-shadow: var(--lift-hi); }
+.chat .composer .add { background: var(--gloss); color: #fff; border: 0; box-shadow: var(--gloss-edge), 0 4px 10px -4px rgba(90, 53, 230, .5); }
+.chat .composer .add:hover { color: #fff; filter: brightness(1.08); }
+.chat .composer .add + .add, .chat .composer .add.link, .chat .composer button:not(.add) { background: var(--face, var(--card)); color: var(--muted); box-shadow: var(--press); }
+/* ---------- Pages kept as Boards tabs (column-e1, 2026-11-29; only on the Boards page) ---------- */
 .bt-page .bt-ic { display: inline-grid; place-items: center; width: 16px; height: 16px; }
 .bt-page .bt-ic svg { width: 16px; height: 16px; }
-.bt-add.bt-add-page { width: auto; height: 30px; padding: 0 10px; font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--accent); }
-/* Tool pages start under your tabs when they're showing (they sit over the page below the tabs). */
-body.wide.tabs-on .settings.tool { top: var(--tabs-in, 120px); }
-body.wide.tabs-on.work-on .settings.tool { top: var(--tabs-in, 120px); }
