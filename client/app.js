@@ -19117,6 +19117,105 @@ Drag to move · pull the right edge to change how long` },
   // Each record opens on the tab it was last on here (the last 60 kept), a new one on its Overview.
   PR.tabOf = store.get('pjTabs', {});
   PR.finTab = store.get('pjFinTab', 'materials');
+  // ----- the job card's head (docs/plans/JOBCARD-ROUND.md; the owner's image, 2026-11-29) -----
+  // head(title): the job's bubble, its name and its stage (moved the way a board drag moves it). meta: what kind of job,
+  // its day, its files, and + for more. client: who it's for, with Message, and what the current step wants. next: on a
+  // board with a flow, "Next Step n of N" and Mark Complete (the step's own action), Schedule, Add Note; on a board
+  // with no flow, Move to the next column, Schedule, Add Note.
+  const JC_IC = {
+    cal: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
+    folder: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+    chat: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z"/></svg>',
+    check: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    bolt: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>',
+    person: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0z"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+    tab_overview: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>',
+    tab_client: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0z"/></svg>',
+    tab_work: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0 5 5L12 19a2.1 2.1 0 0 1-3-3z"/><path d="M14.7 6.3L17 4l3 3-2.3 2.3"/></svg>',
+    tab_finance: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v18M16.5 7.5c0-1.7-2-3-4.5-3s-4.5 1.3-4.5 3 2 2.7 4.5 3 4.5 1.3 4.5 3-2 3-4.5 3-4.5-1.3-4.5-3"/></svg>',
+    tab_files: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7-7l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7L10 17.9a1.7 1.7 0 0 1-2.3-2.3l7.9-7.9"/></svg>',
+    tab_activity: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>',
+  };
+  function jcNoteSheet(r) {
+    const note = h('textarea', { rows: 4, class: 'jc-note', placeholder: 'What happened, what’s next…' });
+    sheet('Add a note', [h('label', {}, 'Note', note)], async () => {
+      if (!note.value.trim()) throw new Error('Write the note.');
+      PR.logs.set(r.id, await api('POST', `/records/${r.id}/log`, { kind: 'note', note: note.value.trim() }));
+      renderProjects();
+      toast('Note added');
+    }, 'Add note', { center: true });
+  }
+  function jobCardHead(p, t, r, { custFields, goTab }) {
+    const sf = jbStageField(t);
+    const cur = sf?.choices.find((c) => c.id === r.values[sf.id]);
+    const run = JB.runs.get(r.id) || null;
+    const tile = (cls, ic, b, small, run, attrs = {}) => h('button', { type: 'button', class: 'jc-act kl-tile ' + cls, onclick: run, ...attrs },
+      h('span', { class: 'jc-act-ic', html: ic }), h('span', { class: 'jc-act-l' }, h('b', {}, b), small ? h('small', {}, small) : null), h('span', { class: 'jc-act-go', html: JC_IC.chev, 'aria-hidden': 'true' }));
+    const schedule = () => visitSheet(p, t, r, null, {});
+    // The stage: the board's columns; picking one moves the job as a board drag does.
+    const pill = sf ? h('label', { class: 'jc-pill', style: `--c:${PF_COLOR[cur?.color] || 'var(--accent)'}`, title: 'Move it to another stage' },
+      h('i', { class: 'jc-dot', 'aria-hidden': 'true' }),
+      h('select', { class: 'jc-stage', 'aria-label': 'Stage', onchange: (e) => prSet(p, r, sf, e.target.value || null) },
+        cur ? null : h('option', { value: '' }, 'No stage'), sf.choices.map((c) => h('option', { value: c.id, selected: c.id === cur?.id }, c.label)))) : null;
+    const head = (title) => h('div', { class: 'jc-head' }, h('span', { class: 'jc-orb', 'aria-hidden': 'true' }, t.icon || '🧰'), title, pill);
+    // What, when, files.
+    const day = (() => { const f = t.fields.find((x) => x.key === 'scheduled' && x.type === 'date'); const v = f && r.values[f.id]; return v ? keyDate(v).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : null; })();
+    const nFiles = r.stackId ? S.items.filter((x) => x.stackId === r.stackId && !x.parentId && x.type !== 'message').length : 0;
+    const meta = h('div', { class: 'jc-meta kl-tile' },
+      h('span', { class: 'jc-m' }, h('span', { class: 'jc-m-ic', 'aria-hidden': 'true' }, t.icon || '🧰'), h('span', {}, t.singular || t.name)),
+      h('button', { type: 'button', class: 'jc-m', 'data-act': 'jc-day', title: day ? 'The next visit' : 'Book a visit', onclick: schedule }, h('span', { class: 'jc-m-ic', html: JC_IC.cal }), h('span', {}, day || 'No date yet')),
+      h('button', { type: 'button', class: 'jc-m', 'data-act': 'jc-files', onclick: () => (r.stackId || amAdmin() ? jbFiles(r) : goTab('files')) }, h('span', { class: 'jc-m-ic', html: JC_IC.folder }), h('span', {}, `Files (${nFiles})`)),
+      h('span', { style: 'flex:1' }),
+      h('button', { type: 'button', class: 'jc-plus', 'aria-label': 'Add to this job', title: 'Add to this job', onclick: (e) => openMenu(e.currentTarget, [
+        { label: '📅 Book a visit', run: schedule },
+        { label: '📝 Add a note', run: () => jcNoteSheet(r) },
+        { label: '📁 Add files', run: () => jbFiles(r) },
+        custFields.length ? null : null,
+      ].filter(Boolean)) }, '+'));
+    // Who it's for.
+    const cf = custFields[0];
+    const cid = cf && r.values[cf.id];
+    const c = cid && (r.people?.[cid] || (S.contacts || []).find((x) => x.id === cid));
+    const step = run?.steps?.find((x) => x.state === 'current') || null;
+    // What the current step is waiting for (column-50's run: current.missing), else a custom step's own words.
+    const want = step ? (run.current?.missing || (step.kind === 'custom' ? step.text : null) || null) : null;
+    const client = c || want ? h('div', { class: 'jc-client' },
+      c ? h('div', { class: 'jc-client-row' },
+        h('span', { class: 'jc-avatar', html: JC_IC.person, 'aria-hidden': 'true' }),
+        h('button', { type: 'button', class: 'jc-who', onclick: () => goTab('client') }, h('b', {}, c.name || c.company || 'Client'), h('small', {}, ['Client', c.phone].filter(Boolean).join(' · '))),
+        h('button', { type: 'button', class: 'btn small jc-msg', 'data-act': 'jc-message', onclick: () => { const full = (S.contacts || []).find((x) => x.id === cid); full ? contactSheet(full) : goTab('client'); } }, h('span', { html: JC_IC.chat, 'aria-hidden': 'true' }), 'Message')) : null,
+      want ? h('p', { class: 'jc-want' }, want) : null) : null;
+    // What's next.
+    let next = null;
+    if (run && run.steps?.length) {
+      const total = run.total || run.steps.length, done = run.done ?? run.steps.filter((x) => x.state === 'done' || x.state === 'skipped').length;
+      const n = Math.min(done + 1, total), last = !!step && done === total - 1;
+      const may = step && jbMayNext(step);
+      const primary = run.status === 'done' || !step
+        ? tile('jc-primary is-done', JC_IC.check, 'Every step done', run.flowName || 'The flow is finished', null, { disabled: true })
+        : tile('jc-primary', JC_IC.check, may ? (last ? 'Mark complete' : JB_NEXT[step.kind] || 'Mark complete') : step.name, may ? (last ? 'Finish this job' : step.name) : (step.who?.name ? `Waiting on ${step.who.name}` : 'Waiting'), may ? () => jbAction(p, t, r, step) : () => goTab('overview'), { 'data-act': 'jc-next', 'data-step': step.id });
+      next = h('div', { class: 'jc-next' },
+        h('div', { class: 'jc-next-h' }, h('span', { class: 'jc-bolt', html: JC_IC.bolt, 'aria-hidden': 'true' }), h('b', {}, 'Next Step'), h('span', { style: 'flex:1' }),
+          h('small', { class: 'jc-count' }, run.status === 'done' ? `${total} of ${total}` : `${n} of ${total}`),
+          h('span', { class: 'jc-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': done }, h('i', { style: `width:${Math.round((done / Math.max(total, 1)) * 100)}%` }))),
+        h('div', { class: 'jc-acts' }, primary, tile('', JC_IC.cal, 'Schedule', 'Pick a date', schedule, { 'data-act': 'jc-schedule' }), tile('', JC_IC.chat, 'Add Note', 'Share an update', () => jcNoteSheet(r), { 'data-act': 'jc-note' })));
+    } else if (!jbIsJobList(t) || !JB.runs.has(r.id) || !run) {
+      // No flow on this board (or not loaded yet): move along the board's columns, book it, note it.
+      const i = sf ? sf.choices.findIndex((x) => x.id === cur?.id) : -1, to = sf ? sf.choices[i + 1] : null;
+      next = h('div', { class: 'jc-next jc-plain' },
+        h('div', { class: 'jc-acts' },
+          to ? tile('jc-primary', JC_IC.check, `Move to ${to.label}`, cur ? `From ${cur.label}` : 'Its first stage', () => prSet(p, r, sf, to.id), { 'data-act': 'jc-move' }) : null,
+          tile('', JC_IC.cal, 'Schedule', 'Pick a date', schedule, { 'data-act': 'jc-schedule' }), tile('', JC_IC.chat, 'Add Note', 'Share an update', () => jcNoteSheet(r), { 'data-act': 'jc-note' })));
+    }
+    return { head, meta, client, next };
+  }
+  // The tabs under the head, each with its icon (the image's bar).
+  function jcTabs(bar) {
+    bar.classList.add('jc-tabs');
+    for (const b of bar.querySelectorAll('.pj-tab')) { const ic = JC_IC['tab_' + b.dataset.tab]; if (ic) b.prepend(h('span', { class: 'jc-tab-ic', html: ic, 'aria-hidden': 'true' })); }
+    return bar;
+  }
   function prPanel(p, id) {
     const r = recById(p.id, id);
     if (!r) { PR.panel = null; return null; }
@@ -19213,13 +19312,15 @@ Drag to move · pull the right edge to change how long` },
       el.dataset.pf = f.key;
       return el;
     };
-    const rest = fields.filter((f) => !top.includes(f) && !inPhase.has(f.id) && forFlow(f));
+    const rest = fields.filter((f) => !top.includes(f) && !inPhase.has(f.id) && forFlow(f) && !(jbIsJobList(t) && f === jbStageField(t)));
     const phaseBox = pw.want.length ? h('div', { class: 'pf-box', 'data-phase': pw.stage },
       h('div', { class: 'pf-boxh' }, h('b', {}, `${pw.stage}: what to fill in`), (() => { const n = pw.want.filter((x) => x.req && (r.values[x.f.id] == null || r.values[x.f.id] === '' || (Array.isArray(r.values[x.f.id]) && !r.values[x.f.id].length))).length; return n ? h('small', { class: 'pf-left' }, `${n} required left`) : h('small', { class: 'muted' }, 'All set'); })()),
       h('div', { class: 'pj-fields' }, pw.want.map(phaseRow))) : null;
+    // A job card's head already shows who it's for and its stage, so its Overview doesn't repeat them.
+    const jcCard = jbIsJobList(t), stageF = jcCard ? jbStageField(t) : null;
     const overview = () => [
       status,
-      ...custFields.map(clientLine),
+      ...(jcCard ? [] : custFields.map(clientLine)),
       phaseBox,
       itemFields.length && !job ? quoteActions(p, t, r) : null,
       top.length ? h('div', { class: 'pj-fields' }, top.map(fieldRow)) : null,
@@ -19270,11 +19371,27 @@ Drag to move · pull the right edge to change how long` },
     ];
     // Activity: log a call, email, meeting or note, and the timeline.
     const activity = () => [prActivity(p, t, r, 'buttons'), prActivity(p, t, r, 'timeline')];
+    // ----- a job's card (the owner, 2026-11-29: "this image is spot on"; docs/plans/JOBCARD-ROUND.md): the name with
+    // its stage, a line of what it is, when and its files, who it's for, the next step with what to do, then the tabs. -----
+    const recMenuBtn = h('button', { class: 'icon-btn', 'aria-label': 'Record options', html: I.more, onclick: (e) => openMenu(e.currentTarget, [pinRow('rec:' + r.id, recName(t, r)), { label: 'Share to chat…', run: () => shareMenu(e.target, linkToken('record', r.id)) }, t.scan ? { label: 'New label (the old one stops working)…', run: async () => { try { await api('POST', `/records/${r.id}/tag`); prLabels(p, t, [r.id]); } catch (er) { toast(er.message); } } } : null, { label: `Delete this ${(t.singular || 'record').toLowerCase()}`, danger: true, run: async () => { const y = await prCall('DELETE', '/records/' + r.id); if (y) { PR.records.set(p.id, prRecs(p.id).filter((x) => x.id !== r.id)); PR.panel = null; renderProjects(); if (y.trashed) recordTrashed(p, t, r); } } }].filter(Boolean)) });
+    const closeBtn = h('button', { class: 'icon-btn', 'aria-label': 'Close', title: PR.solo ? 'Back' : 'Close', html: PR.solo ? I.back : I.close, onclick: () => { PR.panel = null; PR.visit = null; renderProjects(); } });
+    const jc = jbIsJobList(t) ? jobCardHead(p, t, r, { custFields, goTab }) : null;
     const body = { overview, client, work, finance, files, activity }[tab]();
+    if (jc) {
+      // The flow's steps and the visit bar sit on the Overview; the head keeps the next step in sight on every tab.
+      if (tab === 'overview') body.unshift(custFields.length ? prVisitBar(p, t, r) : null, jbRunCard(p, t, r));
+      return h('aside', { class: 'pj-panel jc' + (itemFields.length || richFields.length ? ' wide' : '') + (tabBar ? ' tabbed' : ''), 'data-id': r.id, 'data-tab': tab },
+        h('div', { class: 'pj-panel-h jc-tools' }, h('span', { style: 'flex:1' }), recMenuBtn, closeBtn),
+        jc.head(title), jc.meta, jc.client, jc.next,
+        tabBar ? jcTabs(tabBar) : null,
+        h('div', { class: 'pj-tab-body', role: tabBar ? 'tabpanel' : null }, ...body.filter(Boolean)),
+        h('small', { class: 'pj-meta' }, `Added by ${r.by} · ${ago(r.createdAt)}${r.updatedAt > r.createdAt + 1000 ? ` · changed ${ago(r.updatedAt)}` : ''}${r.extId ? ` · from another app (${r.extId})` : ''}`),
+        jobSoloBar(p, t, r));
+    }
     return h('aside', { class: 'pj-panel' + (itemFields.length || richFields.length ? ' wide' : '') + (tabBar ? ' tabbed' : ''), 'data-id': r.id, 'data-tab': tab },
       h('div', { class: 'pj-panel-h' }, h('small', {}, `${t.icon || ''} ${t.singular || t.name}`), h('span', { style: 'flex:1' }),
-        h('button', { class: 'icon-btn', 'aria-label': 'Record options', html: I.more, onclick: (e) => openMenu(e.currentTarget, [pinRow('rec:' + r.id, recName(t, r)), { label: 'Share to chat…', run: () => shareMenu(e.target, linkToken('record', r.id)) }, t.scan ? { label: 'New label (the old one stops working)…', run: async () => { try { await api('POST', `/records/${r.id}/tag`); prLabels(p, t, [r.id]); } catch (er) { toast(er.message); } } } : null, { label: `Delete this ${(t.singular || 'record').toLowerCase()}`, danger: true, run: async () => { const y = await prCall('DELETE', '/records/' + r.id); if (y) { PR.records.set(p.id, prRecs(p.id).filter((x) => x.id !== r.id)); PR.panel = null; renderProjects(); if (y.trashed) recordTrashed(p, t, r); } } }].filter(Boolean)) }),
-        h('button', { class: 'icon-btn', 'aria-label': 'Close', title: PR.solo ? 'Back' : 'Close', html: PR.solo ? I.back : I.close, onclick: () => { PR.panel = null; PR.visit = null; renderProjects(); } })),
+        recMenuBtn,
+        closeBtn),
       title,
       t.scan ? assetBar(p, t, r) : null,
       custFields.length ? prVisitBar(p, t, r) : null,
