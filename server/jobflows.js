@@ -6,7 +6,7 @@
 // sent or paid, its tasks, a Done button). A run is never a campaign to anyone: it lives behind the job.
 import crypto from 'node:crypto';
 import { TRADES, FAMILIES, tradeType } from './trades.js';
-import { TEMPLATES } from './projects.js';
+import { TEMPLATES, openIssues, jobHooks } from './projects.js';
 
 export const STEP_KINDS = ['client', 'details', 'book', 'remind', 'omw', 'work', 'signoff', 'quote', 'invoice', 'payment', 'review', 'tasks', 'campaign', 'gearOut', 'gearIn', 'custom'];
 // Steps Kloomie does by itself (PHASE3.md §1): who they're for doesn't matter.
@@ -429,7 +429,9 @@ export function jobFlowsModule(ctx) {
         const items = cl?.items || [];
         const ticked = fieldBy(t, (f) => f.type === 'checklist') ? items.length > 0 && items.every((i) => i.done || i.skip) : !!g.marked; // a step not needed counts (tests/job_tasks.mjs)
         const photos = !s.settings?.photos || filled(v(fieldBy(t, (f) => f.key === 'after') || fieldBy(t, (f) => f.type === 'files')));
-        return ticked && photos;
+        // An issue not yet dispo'd holds the work open while it isn't finished; once finished, a new issue doesn't roll it
+        // back (forward only, no rollback: tests/job_issues.mjs).
+        return ticked && photos && (!!g.finished || !openIssues(rec).length);
       }
       case 'signoff': {
         const sig = v(fieldBy(t, (f) => f.type === 'signature'));
@@ -745,6 +747,30 @@ export function jobFlowsModule(ctx) {
   function stepAt(c, stepId) { return stepGoals(c).find((g) => g.step?.id === stepId) || null; }
   const currentGoal = (c) => stepGoals(c).find((g) => !metNow(g)) || null;
   function note(rec, text, by) { PJ.recordActivity(rec.id, { kind: 'note', note: text, by }); }
+  // A new quote (PHASE2.md §1.3), one rule for the route and for a change order's extra work (projects.js, through
+  // jobHooks): the last answer goes to the timeline, the old link is turned off, and the quote step is open again,
+  // until the run has an invoice.
+  function requoteJob(ws, rec, auth) {
+    if (!isAdmin(auth)) return { error: 'Only owners and admins send a new quote.', status: 403 };
+    const run = activeRun(rec.id);
+    const g = run && stepGoals(run).find((x) => x.step?.kind === 'quote');
+    if (!g) return { error: 'This job’s flow has no quote step.', status: 404 };
+    if (runInvoices(run, rec).length) return { error: 'This job has an invoice. Void the invoice first to send a new quote.', status: 409 };
+    const a = rec.answer;
+    if (a) note(rec, `New quote. The last one was ${a.act === 'accept' ? 'accepted' : 'declined'} by ${a.name || 'the customer'}${a.reason ? ': ' + a.reason : ''}`, auth.member);
+    else note(rec, 'New quote', auth.member);
+    rec.answer = null;
+    rec.share = null;
+    rec.quoteLook = null; // a New quote takes the settings as they are now (PHASE3B.md §3)
+    if (g.skipped) Object.assign(g, { skipped: false, skipReason: null, skippedById: null, skippedAt: null });
+    rec.updatedAt = Date.now();
+    save();
+    PJ.recordNews(rec, 'record.updated', auth.member);
+    tell(run);
+    settle(ws, auth);
+    return { ok: true };
+  }
+  jobHooks.requote = requoteJob;
 
   // ---------- the Jobs list ----------
   function jobsList(ws, auth, q = {}) {
@@ -1380,7 +1406,7 @@ export function jobFlowsModule(ctx) {
             rec.serviceIds = sv.serviceIds;
             const lf = itemsField(t), kf = fieldBy(t, (f) => f.type === 'checklist');
             if (lf && sv.rows.length) rec.values[lf.id] = { rows: sv.rows, taxRate: 0 };
-            if (kf && sv.steps.length) rec.values[kf.id] = { items: sv.steps.map((text) => ({ id: rid(6), text, done: false })) };
+            if (kf && sv.steps.length) rec.values[kf.id] = { items: sv.steps.map((text) => ({ id: rid(6), text, done: false, svc: sv.stepSvc?.[text.trim().toLowerCase()] || sv.serviceIds, ...(sv.stepTools?.[text.trim().toLowerCase()]?.tools?.length ? { tools: sv.stepTools[text.trim().toLowerCase()].tools } : {}), ...(sv.stepTools?.[text.trim().toLowerCase()]?.docs?.length ? { docs: sv.stepTools[text.trim().toLowerCase()].docs } : {}) })) };
           }
           if (flow) run = buildRun(ws, auth, rec, flow, version); });
         if (made.held) return send(res, made.held.status, made.held.body);
@@ -1505,23 +1531,9 @@ export function jobFlowsModule(ctx) {
       // New quote (PHASE2.md §1.3): the last answer goes to the timeline, the old link is turned off, and the quote
       // step is open again, until the run has an invoice.
       if (c === 'requote' && m === 'POST' && !d) {
-        if (!admin) return send(res, 403, { error: 'Only owners and admins send a new quote.' });
+        const out = requoteJob(ws, rec, auth);
+        if (out.error) return send(res, out.status, { error: out.error });
         const run = activeRun(rec.id);
-        const g = run && stepGoals(run).find((x) => x.step?.kind === 'quote');
-        if (!g) return send(res, 404, { error: 'This job’s flow has no quote step.' });
-        if (runInvoices(run, rec).length) return send(res, 409, { error: 'This job has an invoice. Void the invoice first to send a new quote.' });
-        const a = rec.answer;
-        if (a) note(rec, `New quote. The last one was ${a.act === 'accept' ? 'accepted' : 'declined'} by ${a.name || 'the customer'}${a.reason ? ': ' + a.reason : ''}`, auth.member);
-        else note(rec, 'New quote', auth.member);
-        rec.answer = null;
-        rec.share = null;
-        rec.quoteLook = null; // a New quote takes the settings as they are now (PHASE3B.md §3)
-        if (g.skipped) Object.assign(g, { skipped: false, skipReason: null, skippedById: null, skippedAt: null });
-        rec.updatedAt = Date.now();
-        save();
-        PJ.recordNews(rec, 'record.updated', auth.member);
-        tell(run);
-        settle(ws, auth);
         return send(res, 200, { run: runView(ws, auth, run) });
       }
       if (c === 'steps' && d && e === 'gear' && m === 'GET') {

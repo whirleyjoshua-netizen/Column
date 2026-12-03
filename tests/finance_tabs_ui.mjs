@@ -85,8 +85,8 @@ try {
   await toMoney('invoices');
   ok(await A.until(`!!document.querySelector('#tool [data-act=new-invoice]')`, 8000), 'Money → Invoices has + New invoice');
   await A.ev(`document.querySelector('#tool [data-act=new-invoice]').click(); true`);
-  await A.until(`[...document.querySelectorAll('#sheet .pj-pick-row')].some((b) => /Ann Olsen/.test(b.textContent))`, 8000);
-  await A.ev(`[...document.querySelectorAll('#sheet .pj-pick-row')].find((b) => /Ann Olsen/.test(b.textContent)).click(); true`);
+  await A.until(`[...document.querySelectorAll('.pp .pj-pick-row')].some((b) => /Ann Olsen/.test(b.textContent))`, 8000);
+  await A.ev(`[...document.querySelectorAll('.pp .pj-pick-row')].find((b) => /Ann Olsen/.test(b.textContent)).click(); true`);
   // It opens in the invoice builder: a title and a line typed in.
   ok(await A.until(`!!document.querySelector('#tool .ib [data-ib=title]')`, 8000), 'the new invoice opens in the invoice builder');
   await A.ev(`(() => { const i = document.querySelector('#tool .ib [data-ib=title]'); i.value = 'Service call'; i.dispatchEvent(new Event('change')); return true; })()`);
@@ -102,8 +102,8 @@ try {
   await toMoney('quotes');
   ok(await A.until(`!!document.querySelector('#tool [data-act=new-quote]')`, 8000), 'Money → Quotes has + New quote');
   await A.ev(`document.querySelector('#tool [data-act=new-quote]').click(); true`);
-  await A.until(`[...document.querySelectorAll('#sheet .pj-pick-row')].some((b) => /Ann Olsen/.test(b.textContent))`, 8000);
-  await A.ev(`[...document.querySelectorAll('#sheet .pj-pick-row')].find((b) => /Ann Olsen/.test(b.textContent)).click(); true`);
+  await A.until(`[...document.querySelectorAll('.pp .pj-pick-row')].some((b) => /Ann Olsen/.test(b.textContent))`, 8000);
+  await A.ev(`[...document.querySelectorAll('.pp .pj-pick-row')].find((b) => /Ann Olsen/.test(b.textContent)).click(); true`);
   ok(await A.until(`!!document.querySelector('#tool .qb .pj-items') && document.querySelector('#tool .qb-who b')?.textContent === 'Ann Olsen'`, 10000), 'it makes a job for Ann and opens it in the quote builder');
   // A member with only Invoices sees only that one.
   await A.ev(`localStorage.setItem('column.token', JSON.stringify(${JSON.stringify(priya.token)})); location.reload(); true`).catch(() => {});

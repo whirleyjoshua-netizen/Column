@@ -63,20 +63,20 @@ try {
   // Making a service.
   await A.tap(TOOL('[data-jb=services]'));
   await A.tap(TOOL('[data-act=new-service]'));
-  ok(await A.until(`!!document.querySelector('#sheet input[name=svcname]')`), '+ New service opens the editor');
+  ok(await A.until(`!!document.querySelector('#svcEd input[name=svcname]')`), '+ New service opens the editor, a card like the job card');
   const type = (sel, v) => A.ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-  await type('#sheet input[name=svcname]', 'AC tune-up');
-  await type('#sheet input[name=svcicon]', '❄️');
-  await A.until(`[...document.querySelectorAll('#sheet .svc-add option')].length >= 3`);
-  await A.pick(`document.querySelector('#sheet .svc-add')`, labour.id);
-  await A.pick(`document.querySelector('#sheet .svc-add')`, filter.id);
-  await type('#sheet .svc-line[data-item="' + filter.id + '"] .svc-qty', '2');
-  ok(await A.until(`document.querySelector('#sheet .svc-total')?.textContent === '$177.00'`), 'its lines come from Items and add up: 1 × $129 + 2 × $24 = ' + await A.ev(`document.querySelector('#sheet .svc-total')?.textContent`));
-  await type('#sheet textarea[name=svcsteps]', 'Check refrigerant\nReplace filter');
-  await type('#sheet input[name=svchrs]', '1');
-  await type('#sheet input[name=svcmins]', '30');
-  await A.pick(`document.querySelector('#sheet select[name=svcflow]')`, flow.id);
-  await A.tap(`document.querySelector('#sheet .btns .primary-btn')`);
+  await type('#svcEd input[name=svcname]', 'AC tune-up');
+  await type('#svcEd input[name=svcicon]', '❄️');
+  await A.until(`[...document.querySelectorAll('#svcEd .svc-add option')].length >= 3`);
+  await A.pick(`document.querySelector('#svcEd .svc-add')`, labour.id);
+  await A.pick(`document.querySelector('#svcEd .svc-add')`, filter.id);
+  await type('#svcEd .svc-line[data-item="' + filter.id + '"] .svc-qty', '2');
+  ok(await A.until(`document.querySelector('#svcEd .svc-total')?.textContent === '$177.00'`), 'its lines come from Items and add up: 1 × $129 + 2 × $24 = ' + await A.ev(`document.querySelector('#svcEd .svc-total')?.textContent`));
+  await type('#svcEd textarea[name=svcsteps]', 'Check refrigerant\nReplace filter');
+  await type('#svcEd input[name=svchrs]', '1');
+  await type('#svcEd input[name=svcmins]', '30');
+  await A.pick(`document.querySelector('#svcEd select[name=svcflow]')`, flow.id);
+  await A.tap(`document.querySelector('#svcEd [data-act=svc-save]')`);
   ok(await A.until(`!!document.querySelector('#tool .svc-card') && /AC tune-up/.test(document.querySelector('#tool .svc-card').textContent) && /\\$177\\.00/.test(document.querySelector('#tool .svc-card').textContent) && /1 h 30 min/.test(document.querySelector('#tool .svc-card').textContent)`), 'the service shows as a card: name, $177, 1 h 30 min');
   const svc = (await rico('GET', '/services')).services[0];
   ok(svc?.flowId === flow.id && svc.checklist.length === 2 && svc.minutes === 90, 'saved with its checklist, length and flow');
@@ -84,17 +84,17 @@ try {
   // A service whose item doesn't exist yet (the owner, 2026-11-29: "turn the service into an item from that page so they
   // wouldn't have to leave and go make an item in the money page"): + New item makes it in Items and puts it on the service.
   await A.tap(TOOL('[data-act=new-service]'));
-  await A.until(`!!document.querySelector('#sheet input[name=svcname]')`);
-  await type('#sheet input[name=svcname]', 'Duct cleaning');
-  await A.tap(`document.querySelector('#sheet [data-act=svc-new-item]')`);
-  ok(await A.until(`document.querySelector('#sheet input[name=niname]')?.value === 'Duct cleaning'`), '+ New item starts with the service’s name (a service with no lines yet)');
-  await type('#sheet input[name=niprice]', '249.50');
-  await type('#sheet input[name=niunit]', 'job');
-  await A.tap(`document.querySelector('#sheet [data-act=svc-make-item]')`);
-  ok(await A.until(`document.querySelectorAll('#sheet .svc-line').length === 1 && document.querySelector('#sheet .svc-total')?.textContent === '$249.50'`), 'Add item puts it on the service: $249.50');
+  await A.until(`!!document.querySelector('#svcEd input[name=svcname]')`);
+  await type('#svcEd input[name=svcname]', 'Duct cleaning');
+  await A.tap(`document.querySelector('#svcEd [data-act=svc-new-item]')`);
+  ok(await A.until(`document.querySelector('#svcEd input[name=niname]')?.value === 'Duct cleaning'`), '+ New item starts with the service’s name (a service with no lines yet)');
+  await type('#svcEd input[name=niprice]', '249.50');
+  await type('#svcEd input[name=niunit]', 'job');
+  await A.tap(`document.querySelector('#svcEd [data-act=svc-make-item]')`);
+  ok(await A.until(`document.querySelectorAll('#svcEd .svc-line').length === 1 && document.querySelector('#svcEd .svc-total')?.textContent === '$249.50'`), 'Add item puts it on the service: $249.50');
   const madeItem = (await rico('GET', '/job-items')).items?.find((x) => x.name === 'Duct cleaning');
   ok(madeItem?.price === 24950 && madeItem.unit === 'job', 'and it’s in Money → Items at $249.50 a job');
-  await A.tap(`document.querySelector('#sheet .btns .primary-btn')`);
+  await A.tap(`document.querySelector('#svcEd [data-act=svc-save]')`);
   ok(await A.until(`[...document.querySelectorAll('#tool .svc-card')].some((c) => /Duct cleaning/.test(c.textContent) && /\\$249\\.50/.test(c.textContent))`), 'the service saves with it');
   ok((await rico('GET', '/services')).services.find((x) => x.name === 'Duct cleaning')?.lines[0]?.itemId === madeItem?.id, 'its line is that item');
 

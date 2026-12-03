@@ -106,9 +106,9 @@ try {
   ok(await A.ev(`!document.querySelector('#projects .pj-blank-hint')`), 'the blank-board note goes once a job is on it');
   // A real click (2026-11-19: a page-wide .empty style had made this button unclickable).
   await A.tap(`[...document.querySelectorAll('#projects .pj-cust .linkish')].find((b) => b.textContent === 'Pick a customer')`);
-  ok(await A.until(`!!document.querySelector('#sheet .pj-pick-row.new')`), 'Pick a customer opens Contacts to choose from (a real click)');
+  ok(await A.until(`!!document.querySelector('.pp .pj-pick-row.new')`), 'Pick a customer opens Contacts to choose from (a real click)');
   await A.ev(`(() => { const q = document.querySelector('#sheet input[type=search]'); q.value = 'Pat Lee'; q.dispatchEvent(new Event('input')); })()`);
-  await A.tap(`document.querySelector('#sheet .pj-pick-row.new')`);
+  await A.tap(`document.querySelector('.pp .pj-pick-row.new')`);
   await A.until(`document.querySelector('#sheet h3, #sheet .sheet-title, #sheet')?.textContent.includes('New contact') && !!document.querySelector('#sheet input[type=tel]')`);
   await A.ev(`(() => { const i = document.querySelector('#sheet input[type=tel]'); i.value = '555-0100'; })()`);
   await A.tap(`document.querySelector('#sheet .primary-btn')`);

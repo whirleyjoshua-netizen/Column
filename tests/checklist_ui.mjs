@@ -60,38 +60,42 @@ try {
   await A.ev(`document.querySelector('#tabs [data-tab=tools]').click(); true`);
   ok(await A.until(`!!document.querySelector('#menu [data-tool=checklist], #tool [data-tool=checklist]')`), 'Tools lists Checklist');
   await A.ev(`document.querySelector('#menu [data-tool=checklist], #tool [data-tool=checklist]').closest('button').click(); true`);
-  ok(await A.until(`[...document.querySelectorAll('#tool [data-cls]')].map((b) => b.dataset.cls).join() === 'saved,running'`), 'it has Saved and Running');
-  await A.tap(TOOL('[data-act=new-checklist]'));
-  await A.until(`!!document.querySelector('#sheet input[name=clsname]')`);
-  await type('#sheet input[name=clsname]', 'Truck check');
-  for (const x of ['Oil', 'Tires', 'Lights']) { await type('#sheet input[name=clsnew]', x); await enter('#sheet input[name=clsnew]'); }
-  ok(await A.until(`document.querySelectorAll('#sheet .cls-ed-row').length === 3`), 'items are added one by one');
-  await A.tap(`document.querySelectorAll('#sheet .cls-ed-row')[1].querySelector('[aria-label="Move up"]')`);
-  ok(await A.ev(`[...document.querySelectorAll('#sheet .cls-ed-row input')].map((i) => i.value).join() === 'Tires,Oil,Lights'`), 'and moved (Tires up)');
-  await A.tap(`document.querySelector('#sheet .btns .primary-btn')`);
-  ok(await A.until(`[...document.querySelectorAll('#tool .cls-card')].some((c) => /Truck check/.test(c.textContent) && /3 items/.test(c.textContent))`), 'the saved checklist shows as a card');
+  // It opens in the split, like the other tools (the owner, 2026-12-02), drawn in the job card's checklist look.
+  const CL = (sel) => `document.querySelector('#split ${sel}')`;
+  ok(await A.until(`[...document.querySelectorAll('#split [data-cls]')].map((b) => b.dataset.cls).join() === 'saved,running' && document.body.classList.contains('split-on')`), 'Checklist opens in the split, with Saved and Running');
+  await A.tap(CL('[data-act=new-checklist]'));
+  // The builder is a page in the tool, the job card's rows: name at the top, Add a step at the foot, Save.
+  await A.until(`!!document.querySelector('#split .clb input[name=clsname]')`);
+  await type('#split input[name=clsname]', 'Truck check');
+  for (const x of ['Oil', 'Tires', 'Lights']) { await type('#split input[name=clsnew]', x); await enter('#split input[name=clsnew]'); await A.until(`!!document.querySelector('#split input[name=clsnew]') && document.querySelector('#split input[name=clsnew]').value === ''`, 3000); }
+  ok(await A.until(`document.querySelectorAll('#split .clb-row').length === 3 && /3 steps/.test(document.querySelector('#split .clb-count')?.textContent || '')`), 'steps are added one by one, as the job card’s rows');
+  await A.tap(`document.querySelectorAll('#split .clb-row')[1].querySelector('[aria-label="Move up"]')`);
+  ok(await A.until(`[...document.querySelectorAll('#split .clb-row .jcw-text')].map((i) => i.textContent).join() === 'Tires,Oil,Lights'`, 3000), 'and moved (Tires up)');
+  await A.tap(CL('[data-act=cls-save]'));
+  ok(await A.until(`[...document.querySelectorAll('#split .cls-card')].some((c) => /Truck check/.test(c.textContent) && /3 steps/.test(c.textContent))`), 'the saved checklist shows as a card');
   const cl = (await rico('GET', '/checklists')).checklists.find((x) => x.name === 'Truck check');
   ok(cl?.items.map((x) => x.text).join() === 'Tires,Oil,Lights', 'saved in that order');
 
   // Start it, tick it.
-  await A.tap(TOOL(`.cls-card[data-checklist="${cl.id}"] [data-act=cls-start]`));
+  await A.tap(CL(`.cls-card[data-checklist="${cl.id}"] [data-act=cls-start]`));
   await A.until(`!!document.querySelector('#sheet select[name=clswho]')`);
   await A.tap(`document.querySelector('#sheet .btns .primary-btn')`);
-  ok(await A.until(`document.querySelectorAll('#tool .cls-item').length === 3 && /0 of 3 done/.test(document.querySelector('#tool .cls-head')?.textContent || '')`), 'Start opens the running checklist: 0 of 3 done');
-  await A.tap(`document.querySelector('#tool .cls-item input[type=checkbox]')`);
-  ok(await A.until(`/1 of 3 done/.test(document.querySelector('#tool .cls-head')?.textContent || '')`), 'ticking one: 1 of 3 done');
+  ok(await A.until(`document.querySelectorAll('#split .cls-item').length === 3 && /0/3/.test(document.querySelector('#split .clt-runview .jcw-prog')?.textContent || '')`), 'Start opens the running checklist: 0/3');
+  await A.tap(`document.querySelector('#split .cls-item .jcw-hit')`);
+  ok(await A.until(`/1/3/.test(document.querySelector('#split .clt-runview .jcw-prog')?.textContent || '')`), 'ticking one: 1/3');
   const s2 = await rico('GET', '/state');
   const run = s2.campaigns.find((c) => c.type === 'checklist' && c.name === 'Truck check');
   ok(!!run && s2.tasks.filter((x) => s2.goals.some((g) => g.campaignId === run.id && g.id === x.goalId) && x.done).length === 1, 'the task is done on the server');
-  await A.tap(`document.querySelector('#tool .jb-back')`);
-  ok(await A.until(`!!document.querySelector('#tool tr.cls-tr[data-run="${run?.id}"]') && document.querySelector('#tool tr.cls-tr[data-run="${run?.id}"]').textContent.includes('1/3')`), 'Running lists it with 1/3');
+  await A.tap(`document.querySelector('#split .jb-back')`);
+  ok(await A.until(`!!document.querySelector('#split .cls-tr[data-run="${run?.id}"]') && document.querySelector('#split .cls-tr[data-run="${run?.id}"]').textContent.includes('1/3')`), 'Running lists it with 1/3');
 
   // Add it to a job.
-  await A.tap(TOOL('[data-cls=saved]'));
-  await A.tap(TOOL(`.cls-card[data-checklist="${cl.id}"] [data-act=cls-apply]`));
-  await A.until(`!!document.querySelector('#sheet select[name=clsapplyjob] option')`, 8000);
-  await A.pick(`document.querySelector('#sheet select[name=clsapplyjob]')`, job.id);
-  await A.tap(`document.querySelector('#sheet .btns .primary-btn')`);
+  await A.tap(CL('[data-cls=saved]'));
+  await A.tap(CL(`.cls-card[data-checklist="${cl.id}"] [data-act=cls-apply]`));
+  // + To a job is a small list beside the button now (pickPop), not a sheet.
+  ok(await A.until(`!!document.querySelector('.pp .pj-pick-row') && !document.querySelector('#sheet:not(.hidden) .sheet')`, 8000), '+ To a job opens a small list beside the button');
+  // The test team has one job, so it is the first row.
+  await A.tap(`[...document.querySelectorAll('.pp .pj-pick-row')][0]`);
   await sleep(800);
   const jr = (await rico('GET', `/projects/${p.id}/records`)).find((r) => r.id === job.id);
   ok(['Tires', 'Oil', 'Lights'].every((x) => (jr?.values[checkF]?.items || []).some((i) => i.text === x)), '+ To a job puts its items on the job’s Checklist');
@@ -100,18 +104,24 @@ try {
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
   await A.tap(TOOL('[data-jb=services]'));
   await A.tap(TOOL('[data-act=new-service]'));
-  await A.until(`!!document.querySelector('#sheet select[name=svccl] option[value="${cl.id}"]')`, 8000);
-  await type('#sheet input[name=svcname]', 'AC tune-up');
-  await A.pick(`document.querySelector('#sheet .svc-add')`, item.id);
-  await A.pick(`document.querySelector('#sheet select[name=svccl]')`, cl.id);
-  ok(await A.until(`document.querySelectorAll('#sheet .svc-cl-peek li').length === 3`), 'picking a saved checklist shows its items');
-  await A.tap(`document.querySelector('#sheet [data-act=svc-new-cl]')`);
-  await A.until(`!!document.querySelector('#sheet textarea[name=nclitems]')`);
-  ok(await A.ev(`document.querySelector('#sheet input[name=nclname]').value === 'AC tune-up'`), '+ New checklist starts with the service’s name');
-  await A.ev(`(() => { const e = document.querySelector('#sheet textarea[name=nclitems]'); e.value = 'Check refrigerant\\nClean coils'; return true; })()`);
-  await A.tap(`document.querySelector('#sheet [data-act=svc-make-cl]')`);
-  ok(await A.until(`document.querySelector('#sheet select[name=svccl]')?.selectedOptions[0]?.textContent.startsWith('AC tune-up')`), 'and it’s saved and picked');
-  await A.tap(`document.querySelector('#sheet .btns .primary-btn')`);
+  // The service editor is a card now (the owner, 2026-12-02): its checklist is picked from a small list of the saved ones,
+  // or made right there (name and steps), saved into the Checklist tool and picked.
+  await A.until(`!!document.querySelector('#svcEd input[name=svcname]')`, 8000);
+  await type('#svcEd input[name=svcname]', 'AC tune-up');
+  await A.pick(`document.querySelector('#svcEd .svc-add')`, item.id);
+  await A.tap(`document.querySelector('#svcEd [data-act=svc-pick-cl]')`);
+  await A.until(`[...document.querySelectorAll('.pp .pp-row')].some((b) => /Truck check/.test(b.textContent))`, 8000);
+  await A.tap(`[...document.querySelectorAll('.pp .pp-row')].find((b) => /Truck check/.test(b.textContent))`);
+  ok(await A.until(`document.querySelectorAll('#svcEd .svc-cl-peek li').length === 3`), 'picking a saved checklist shows its steps, as a little checklist card');
+  await A.tap(`document.querySelector('#svcEd [data-act=svc-pick-cl]')`);
+  await A.until(`[...document.querySelectorAll('.pp .pp-row')].some((b) => /Create one here/.test(b.textContent))`);
+  await A.tap(`[...document.querySelectorAll('.pp .pp-row')].find((b) => /Create one here/.test(b.textContent))`);
+  await A.until(`!!document.querySelector('#svcEd input[name=nclitems]')`);
+  ok(await A.ev(`document.querySelector('#svcEd input[name=nclname]').value === 'AC tune-up'`), 'Create one here starts with the service’s name');
+  for (const t of ['Check refrigerant', 'Clean coils']) { await type('#svcEd input[name=nclitems]', t); await A.ev(`document.querySelector('#svcEd input[name=nclitems]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) || true`); }
+  await A.tap(`document.querySelector('#svcEd [data-act=svc-make-cl]')`);
+  ok(await A.until(`/AC tune-up/.test(document.querySelector('#svcEd .sve-cl-card b')?.textContent || '') && document.querySelectorAll('#svcEd .svc-cl-peek li').length === 2`), 'and it’s saved and picked');
+  await A.tap(`document.querySelector('#svcEd [data-act=svc-save]')`);
   ok(await A.until(`[...document.querySelectorAll('#tool .svc-card')].some((c) => /AC tune-up/.test(c.textContent) && /2 steps · AC tune-up/.test(c.textContent))`), 'the service card says its checklist');
   const svc = (await rico('GET', '/services')).services.find((x) => x.name === 'AC tune-up');
   ok(svc?.checklistItems?.join() === 'Check refrigerant,Clean coils', 'the service carries it');

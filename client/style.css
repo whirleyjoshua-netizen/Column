@@ -6492,11 +6492,27 @@ body.wide .sheet-wrap > .sheet.sheet-center { width: min(560px, 100%); max-width
 button.jc-m { cursor: pointer; } button.jc-m:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .jc-m + .jc-m { border-left: 1px solid var(--line); border-radius: 0 10px 10px 0; }
 .jc-m-ic { display: inline-grid; place-items: center; color: var(--muted); font-size: 16px; }
+.jc-sched.is-set .jc-act-l b { font-weight: 800; white-space: normal; }
+.jc-sched.is-set .jc-act-ic { color: var(--accent); }
 .jc-plus { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 1px solid #e6e0fa; background: var(--face) #fff; color: var(--accent); font-size: 22px; line-height: 1; cursor: pointer; box-shadow: 0 1px 0 #e7e1fb; }
 .jc-client { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 16px; background: color-mix(in srgb, var(--accent) 6%, #fbfaff); }
 .jc-client-row { display: flex; align-items: center; gap: 12px; }
 .jc-avatar { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #e8e2fd; color: #5b3fe0; }
 .jc-who { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; color: var(--text); font: inherit; }
+.jc-svc-orb { font-size: 22px; }
+.jc-avatar svg { width: 22px; height: 22px; }
+.jc-chips { flex-wrap: wrap; gap: 6px; }
+.jc-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid #e6e0fa; border-radius: 999px; background: #fff; color: var(--text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jc-chip:hover { border-color: var(--accent); }
+.jc-flash { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 12px; transition: outline-color .6s; }
+.jc-addclient { width: 100%; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.jc-addclient .jc-who b { color: var(--accent); }
+.jc-client.is-empty { border: 1.5px dashed color-mix(in srgb, var(--accent) 35%, transparent); }
+.jc-client.is-empty:hover { background: color-mix(in srgb, var(--accent) 10%, #fbfaff); }
+.jc-where { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--accent) 12%, transparent); }
+.jc-pin { flex: none; display: inline-grid; color: var(--accent); }
+.jc-addr { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jc-map { flex: none; display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
 .jc-who b { font-size: 16px; } .jc-who small { color: var(--muted); font-size: 13px; }
 .jc-msg { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 6px 14px; }
 .jc-want { margin: 0; font-size: 14px; color: var(--text); }
@@ -6525,6 +6541,1139 @@ button.jc-m { cursor: pointer; } button.jc-m:hover { background: color-mix(in sr
 .jc-tab-ic { display: inline-grid; color: var(--muted); }
 .jc-tabs .pj-tab.on { color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); }
 .jc-tabs .pj-tab.on .jc-tab-ic { color: var(--accent); }
+.jc-acts.jc-one { grid-template-columns: 1fr; }
+/* The four tiles: Schedule, Time, Feed, Docs. Even widths, each in its own colour (--tc). */
+.jc-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.jc-q { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 8px; align-items: center; min-height: 46px; padding: 6px 10px; border-radius: 14px; text-align: left; cursor: pointer; font: inherit; color: var(--text); }
+.jc-q-ic { grid-row: 1 / span 2; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.jc-q-ic svg { width: 16px; height: 16px; }
+.jc-q b { font-size: 13.5px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jc-q small { font-size: 11.5px; line-height: 1.2; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jc-q-schedule.is-set b { font-weight: 800; }
+.jc-q-time.on .jc-q-ic { color: #fff; background: var(--gloss, var(--accent)); }
+.jc-q-time.on small { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.jc-q-n { position: absolute; top: 6px; right: 8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; color: #fff; background: var(--accent); }
+.jc-q-n.at { background: var(--danger, #e5484d); }
+/* Overview: the bubbles on the left, the quick-action rail on the right (the owner, 2026-11-30). */
+.jc-split { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 12px; align-items: start; }
+.jc-left { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.jcr { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 16px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 12%, var(--line)); box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 12px 26px -18px color-mix(in srgb, var(--accent) 50%, transparent); }
+.jcr-field { display: flex; flex-direction: column; gap: 5px; }
+.jcr-l { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding-left: 2px; }
+.jc-assign { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 0 10px 0 6px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); background: color-mix(in srgb, var(--accent) 4%, var(--card)); text-align: left; cursor: pointer; font: inherit; color: var(--text); transition: border-color .15s, box-shadow .15s; }
+.jc-assign:hover { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
+.jc-assign:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jc-assign-ic { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #e8e2fd; color: #5b3fe0; }
+.jc-assign-ic svg { width: 16px; height: 16px; }
+.jc-assign-v { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.jc-assign-chev { flex: none; display: inline-grid; color: var(--muted); transform: rotate(90deg); }
+.jcr-acts { display: flex; flex-direction: column; gap: 6px; }
+.jcr-btn { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 12px 0 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+.jcr-btn:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 5%, var(--card)); color: var(--accent); }
+.jcr-btn:focus-visible, .jcr-go:focus-visible, .jcr-sw:focus-visible, .jcdep-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jcr-ic { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.jcr-ic svg { width: 16px; height: 16px; }
+.jcr-bill { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); }
+.jcr-switch { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
+.jcr-sw { min-height: 30px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; transition: background .15s, color .15s, box-shadow .15s; }
+.jcr-sw.on { background: var(--card); color: var(--accent); box-shadow: 0 1px 2px rgba(15, 23, 42, .1); }
+.jcr-go { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border: 0; border-radius: 12px; background: var(--gloss, var(--accent)); color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: var(--gloss-edge, inset 0 1px 0 rgba(255, 255, 255, .4)), 0 10px 20px -12px rgba(91, 63, 224, .7); transition: transform .15s, box-shadow .15s; }
+.jcr-go:hover { transform: translateY(-1px); }
+.jcr-go .jcr-ic { background: rgba(255, 255, 255, .2); color: #fff; }
+/* Sign-off in the rail: signed, it turns green and says who. */
+.jcr-two { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.jcr-two small { font-size: 11.5px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jcr-signed { border-color: color-mix(in srgb, #16a34a 30%, var(--line)); background: color-mix(in srgb, #16a34a 6%, var(--card)); }
+.jcr-signed .jcr-ic { color: #fff; background: #16a34a; }
+/* Contact's menu: call, text, email, each with the number or address it uses. */
+.jcc-row { display: flex; align-items: center; gap: 10px; min-width: 210px; padding: 2px 0; }
+.jcc-ic { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.jcc-ic svg { width: 16px; height: 16px; }
+.jcc-t { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.jcc-t b { font-size: 14px; font-weight: 600; } .jcc-t small { font-size: 12px; color: var(--muted); }
+.jcc-row.off { opacity: .5; }
+.jcc-more { font-size: 13px; color: var(--accent); font-weight: 600; }
+/* The rail's badge (a mockup, 2026-11-30): whoever is assigned, a square photo or their initials on their colour. Then
+   Assigned to; the quote and the sign-off sit at the rail's foot. */
+.jcr-badge { position: relative; flex: none; align-self: center; width: 116px; height: 116px; margin: 2px 0 2px; padding: 0; border: 0; border-radius: 18px; overflow: hidden; cursor: pointer; display: grid; place-items: center;
+  background: radial-gradient(circle at 30% 22%, hsl(var(--h) 85% 82%) 0%, hsl(var(--h) 70% 62%) 45%, hsl(var(--h) 62% 44%) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -10px 24px rgba(0, 0, 0, .12), 0 12px 24px -14px hsl(var(--h) 60% 35% / .7); transition: transform .15s ease, box-shadow .15s ease; }
+.jcr-badge:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -10px 24px rgba(0, 0, 0, .12), 0 16px 30px -14px hsl(var(--h) 60% 35% / .8); }
+.jcr-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.jcr-badge-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.jcr-badge-in { font-size: 38px; font-weight: 800; letter-spacing: -.02em; color: #fff; text-shadow: 0 2px 10px rgba(0, 0, 0, .18); }
+.jcr-badge-in svg { width: 40px; height: 40px; }
+.jcr-badge.none { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 6%, var(--card)) 0 10px, color-mix(in srgb, var(--accent) 10%, var(--card)) 10px 20px); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 25%, transparent); }
+.jcr-badge.none .jcr-badge-in { color: color-mix(in srgb, var(--accent) 55%, transparent); text-shadow: none; }
+.jcr-badge-tag { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); white-space: nowrap; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: #fff; background: rgba(15, 10, 40, .32); backdrop-filter: blur(6px); }
+.jcr-badge.none .jcr-badge-tag { color: var(--accent); background: var(--card); }
+.jcr > .jcr-bill { margin-top: auto; }
+.jcr > .jcr-badge { margin-top: auto; } /* the rail's spare height splits above the badge and above the quote, so the badge and Assigned to sit centred in the top part */
+.jcr > .jcr-btn { justify-content: flex-start; }
+@media (prefers-reduced-motion: reduce) { .jcr-badge { transition: none; } }
+body:not(.wide) .pj-panel.jc .jcr-badge { display: none; } /* not on a phone (the owner, 2026-11-30); Assigned to stays */
+/* A job card's own sign-off page (jcSignPage): it takes the content's place above the tabs. Same parts as the sheet
+   (.so-doc, .so-consent, the pad), laid out as a page: the form, who's signing, the consent, a wide pad, Save. */
+.jcs { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 20px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 60%, transparent), 0 2px 4px rgba(15, 23, 42, .05), 0 18px 36px -20px color-mix(in srgb, var(--accent) 45%, rgba(15, 23, 42, .3)); animation: jcs-in .22s ease; }
+@keyframes jcs-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.jcs-h { display: flex; align-items: flex-start; gap: 14px; }
+.jcs-back { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 12px 0 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.jcs-back span { display: inline-grid; transform: rotate(180deg); color: var(--muted); }
+.jcs-back:hover { border-color: var(--accent); color: var(--accent); }
+.jcs-ht { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.jcs-ht b { font-size: 19px; font-weight: 800; letter-spacing: -.01em; } .jcs-ht small { font-size: 13px; color: var(--muted); }
+.jcs-body { display: flex; flex-direction: column; gap: 14px; }
+.jcs-doc .so-doc { max-height: 280px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 3%, var(--card)); }
+.jcs-who { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.jcs-who label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.jcs-consent { padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.jcs-pad { display: flex; flex-direction: column; gap: 6px; }
+.jcs-pad .pj-sig { width: 100%; height: 200px; border-radius: 16px; border: 2px dashed color-mix(in srgb, var(--accent) 30%, var(--line)); background: #fff; touch-action: none; cursor: crosshair; }
+.jcs-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 4px; border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); }
+.jcs-cancel { min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.jcs-cancel:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.jcs-save { min-width: 190px; padding: 0 18px; }
+.jcs-save:disabled { opacity: .6; cursor: default; transform: none; }
+.jcs-err { margin: 0; color: var(--danger, #e5484d); font-size: 13.5px; font-weight: 600; }
+.jcs-err:empty { display: none; }
+body:not(.wide) .jcs-who { grid-template-columns: 1fr; }
+@media (prefers-reduced-motion: reduce) { .jcs { animation: none; } }
+.jcr-bill[data-mode=invoice] .jcr-go { background: linear-gradient(180deg, #22c55e, #16a34a); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 10px 20px -12px rgba(22, 163, 74, .8); }
+/* Finance: collect a deposit when the quote is accepted (a shell for now). */
+.jcdep { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: 16px; background: color-mix(in srgb, var(--accent) 4%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 12%, var(--line)); }
+.jcdep-h { display: flex; align-items: center; gap: 12px; }
+.jcdep-t { flex: 1; display: flex; flex-direction: column; } .jcdep-t b { font-size: 15px; } .jcdep-t small { font-size: 13px; color: var(--muted); }
+.jcdep-toggle { flex: none; position: relative; width: 46px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--muted) 35%, transparent); cursor: pointer; transition: background .2s; }
+.jcdep-toggle i { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform .2s; }
+.jcdep.on .jcdep-toggle { background: var(--accent); }
+.jcdep.on .jcdep-toggle i { transform: translateX(18px); }
+.jcdep-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.jcdep-field { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); font-size: 14px; color: var(--muted); }
+.jcdep-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
+.jc-main .jcdep-field input.jcdep-amt { width: 72px; min-height: 0; height: auto; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; font-size: 16px; font-weight: 700; color: var(--text); outline: none; }
+.jcdep-pre { font-weight: 700; color: var(--text); }
+.jcdep-unit { width: 180px; }
+body:not(.wide) .jc-split { grid-template-columns: 1fr; }
+@media (prefers-reduced-motion: reduce) { .jcdep-toggle, .jcdep-toggle i, .jcr-go { transition: none; } }
+/* A job card: the open tab's content sits above the tab bar (.jc-main), and nothing goes under the bar. */
+.jc-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* ---- Work tab (jcWork): sub-tabs, the services strip, the checklist as the centrepiece, tasks, documentation ---- */
+.jcw-seg { display: inline-flex; align-self: flex-start; gap: 2px; padding: 4px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 7%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 12%, var(--line)); }
+.jcw-seg-b { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background .18s ease, color .18s ease, box-shadow .18s ease; }
+.jcw-seg-b:hover { color: var(--text); }
+.jcw-seg-b.on { color: var(--accent); background: var(--card); box-shadow: 0 1px 2px rgba(15, 23, 42, .08), 0 4px 12px -6px color-mix(in srgb, var(--accent) 45%, transparent); }
+.jcw-seg-b:focus-visible, .jcw-hit:focus-visible, .jcw-add:focus-visible, .jcw-chip-x:focus-visible, .jcw-more-b:focus-visible, .jcw-slot:focus-visible, .jcw-note:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Services: one slim line, chips and a quiet + at the end. */
+.jcw-svcs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.jcw-svcs-l { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-right: 2px; }
+.jcw-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 10px; border-radius: 999px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); font-size: 13px; font-weight: 600; color: var(--text); box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 10%, transparent); }
+.jcw-chip-x { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--muted); cursor: pointer; transition: background .15s, color .15s; }
+.jcw-chip-x:hover { background: color-mix(in srgb, var(--danger, #e5484d) 14%, transparent); color: var(--danger, #e5484d); }
+.jcw-add { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px 0 9px; border-radius: 999px; border: 1px dashed color-mix(in srgb, var(--accent) 40%, transparent); background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .15s, border-color .15s; }
+.jcw-add:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); border-style: solid; }
+/* The checklist: the page's hero. */
+.jcw-hero { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 18px 18px 14px; border-radius: 22px; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, var(--card)) 0%, var(--card) 120px); border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 60%, transparent), 0 2px 4px rgba(15, 23, 42, .05), 0 18px 36px -20px color-mix(in srgb, var(--accent) 45%, rgba(15, 23, 42, .3)); }
+.jcw-hero-h { display: flex; align-items: center; gap: 14px; }
+.jcw-hero-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.jcw-hero-t b { font-size: 19px; font-weight: 800; letter-spacing: -.01em; color: var(--text); }
+.jcw-hero-t small { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jcw-ring { position: relative; flex: none; display: grid; place-items: center; width: 64px; height: 64px; }
+.jcw-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.jcw-ring-bg { fill: none; stroke: color-mix(in srgb, var(--accent) 12%, transparent); stroke-width: 6; }
+.jcw-ring-fg { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; transition: stroke-dashoffset .45s cubic-bezier(.2, .8, .2, 1); }
+.jcw-ring b { position: relative; font-size: 18px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+.jcw-ring b small { font-size: 11px; font-weight: 600; color: var(--muted); }
+.jcw-ring.full .jcw-ring-fg { stroke: #16a34a; }
+.jcw-ring.full i { position: relative; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #16a34a; color: #fff; }
+.jcw-ring.full i svg { position: static; transform: none; width: 18px; height: 18px; }
+.jcw-bar { height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 10%, transparent); overflow: hidden; display: none; }
+.jcw-bar i { display: block; height: 100%; background: var(--gloss, var(--accent)); border-radius: 999px; transition: width .45s cubic-bezier(.2, .8, .2, 1); }
+.jcw-group { display: flex; flex-direction: column; gap: 6px; }
+.jcw-group-h { display: flex; align-items: center; gap: 8px; padding: 6px 2px 0; font-size: 12.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.jcw-group-h small { margin-left: auto; font-weight: 600; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.jcw-group.complete .jcw-group-h small { color: #16a34a; }
+.jcw-group-ic { font-size: 14px; text-transform: none; }
+.jcw-rows { display: flex; flex-direction: column; gap: 6px; }
+/* A step: a big, friendly row; the whole row ticks it. */
+.jcw-row { position: relative; display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 0 6px 0 0; border-radius: 14px; background: var(--card); border: 1px solid color-mix(in srgb, var(--line) 90%, transparent); box-shadow: 0 1px 2px rgba(15, 23, 42, .04); transition: background .2s ease, border-color .2s ease, box-shadow .2s ease; }
+.jcw-row:hover { border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); box-shadow: 0 6px 16px -10px color-mix(in srgb, var(--accent) 45%, transparent); }
+.jcw-hit { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 6px 8px 14px; border: 0; background: none; text-align: left; font: inherit; color: var(--text); cursor: pointer; border-radius: 14px; }
+.jcw-hit:disabled { cursor: default; }
+.jcw-box { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 35%, var(--line)); background: var(--card); color: transparent; transition: background .2s ease, border-color .2s ease, color .2s ease, transform .2s ease; }
+.jcw-hit:hover .jcw-box { border-color: var(--accent); }
+.jcw-text { font-size: 15px; line-height: 1.35; transition: color .2s ease; }
+.jcw-meta { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.jcw-meta.late { color: var(--danger, #e5484d); font-weight: 600; }
+.jcw-row.done { background: color-mix(in srgb, #16a34a 5%, var(--card)); border-color: color-mix(in srgb, #16a34a 18%, var(--line)); }
+.jcw-row.done .jcw-box { background: #16a34a; border-color: #16a34a; color: #fff; }
+.jcw-row.done .jcw-text { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.jcw-row.pop .jcw-box { animation: jcw-pop .28s ease; }
+@keyframes jcw-pop { 0% { transform: scale(.8); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+.jcw-row.skip { opacity: .6; }
+.jcw-row.skip .jcw-box { border-style: dashed; }
+.jcw-row.skip .jcw-text { font-style: italic; }
+.jcw-more-b { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; opacity: .55; transition: opacity .15s, background .15s; }
+.jcw-row:hover .jcw-more-b, .jcw-more-b:focus-visible { opacity: 1; }
+.jcw-more-b:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--text); }
+.jcw-edit { flex: 1; min-height: 50px; margin: 0; padding: 0 14px; border: 0; border-radius: 14px; background: transparent; font: inherit; font-size: 15px; color: var(--text); outline: 2px solid var(--accent); }
+.jcw-add-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; border-radius: 14px; border: 1.5px dashed color-mix(in srgb, var(--accent) 28%, transparent); cursor: text; transition: border-color .15s, background .15s; }
+.jcw-add-row:focus-within { border-style: solid; border-color: var(--accent); background: var(--card); }
+.jcw-add-ic { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); flex: none; }
+.jc-main .jcw-add-row input.jcw-add-step { flex: 1; min-width: 0; height: auto; min-height: 0; border: 0; border-radius: 0; background: none; box-shadow: none; padding: 0; font: inherit; font-size: 15px; color: var(--text); outline: none; }
+.jcw-add-step { flex: 1; min-width: 0; border: 0; background: none; padding: 0; font: inherit; font-size: 15px; color: var(--text); outline: none; box-shadow: none; }
+.jcw-hero.all-done { border-color: color-mix(in srgb, #16a34a 30%, var(--line)); background: linear-gradient(180deg, color-mix(in srgb, #16a34a 7%, var(--card)) 0%, var(--card) 120px); }
+/* No service yet: a warm empty state. */
+.jcw-empty { align-items: center; text-align: center; gap: 8px; padding: 30px 20px 26px; }
+.jcw-empty-orb { display: grid; place-items: center; width: 64px; height: 64px; margin-bottom: 4px; border-radius: 50%; color: var(--accent); background: radial-gradient(circle at 32% 28%, #fff 0 10%, color-mix(in srgb, var(--accent) 14%, #fff) 45%, color-mix(in srgb, var(--accent) 24%, #fff) 100%); box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--accent) 60%, transparent); }
+.jcw-empty b { font-size: 17px; font-weight: 800; }
+.jcw-empty p { margin: 0 0 6px; max-width: 300px; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.jcw-empty-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border-radius: 999px; }
+/* Tasks: quieter, under the hero. */
+.jc-main .jcw-more { display: flex; flex-direction: column; gap: 10px; padding: 0; margin: 0; }
+.jcw-tasks, .jcw-camps { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 18px; background: color-mix(in srgb, var(--accent) 3%, var(--card)); border: 1px solid var(--line); }
+.jcw-sec-h { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.jc-main .jcw-sec-h h4 { margin: 0; font-size: 14px; font-weight: 700; text-transform: none; letter-spacing: 0; color: var(--text); }
+.jcw-sec-h > small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.jcw-tasks .jcw-rows, .jcw-tasks .jcw-row { width: 100%; box-sizing: border-box; }
+.jcw-tasks .jcw-row { min-height: 46px; }
+.jcw-tasks .jcw-hit { min-height: 46px; }
+.jcw-tasks .jcw-text { font-size: 14px; }
+.jcw-quiet { margin: 0; font-size: 13px; color: var(--muted); }
+.jcw-camp { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); font: inherit; font-size: 14px; color: var(--text); cursor: pointer; }
+.jcw-camp small { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Finishing the work: Before you leave, the sign-off and an issue, then Mark work complete. */
+.jcw-finish { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 20px; background: color-mix(in srgb, var(--accent) 4%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); }
+.jc-main .jcw-finish .jcw-sec-h h4 { margin: 0; font-size: 15px; font-weight: 700; text-transform: none; letter-spacing: 0; color: var(--text); }
+.jcw-finish .jcw-sec-h > small { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.jcw-rem { min-height: 44px; } .jcw-rem .jcw-hit { min-height: 44px; } .jcw-rem .jcw-text { font-size: 14px; }
+.jcw-add-rem { min-height: 42px; }
+.jcw-finish-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+.jcw-finish-acts .jcr-btn { justify-content: flex-start; }
+.jcw-complete { min-height: 54px; justify-content: center; font-size: 15px; }
+.jcw-complete .jcr-two { align-items: flex-start; } .jcw-complete .jcr-two small { color: rgba(255, 255, 255, .85); font-weight: 600; }
+.jcw-complete:disabled { cursor: default; transform: none; filter: saturate(.35); opacity: .6; }
+.jcw-complete-done { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 8px 0 12px; border-radius: 14px; background: color-mix(in srgb, #16a34a 9%, var(--card)); border: 1px solid color-mix(in srgb, #16a34a 30%, var(--line)); }
+.jcw-complete-ic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #16a34a; color: #fff; flex: none; }
+.jcw-complete-done .jcr-two { flex: 1; } .jcw-complete-done b { font-size: 15px; color: #15803d; }
+.jcw-finish.is-done .jcw-rem { opacity: .7; }
+body:not(.wide) .jcw-finish-acts { grid-template-columns: 1fr; }
+/* Documentation (bare for now). */
+.jcw-docs { display: flex; flex-direction: column; gap: 12px; }
+.jcw-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.jcw-slot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 132px; padding: 16px 10px; border-radius: 18px; border: 1.5px dashed color-mix(in srgb, var(--accent) 30%, var(--line)); background: color-mix(in srgb, var(--accent) 3%, var(--card)); font: inherit; color: var(--text); cursor: pointer; transition: border-color .15s, background .15s; }
+.jcw-slot:hover { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--card)); }
+.jcw-slot-ic { display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 4px; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.jcw-slot b { font-size: 14.5px; }
+.jcw-slot small { font-size: 12px; color: var(--muted); text-align: center; }
+.jcw-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.jcw-pic { flex: none; width: 72px; height: 72px; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; cursor: pointer; background: var(--card); }
+.jcw-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.jcw-note { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font: inherit; font-size: 13.5px; font-weight: 600; color: var(--text); cursor: pointer; }
+.jcw-note:hover { border-color: var(--accent); color: var(--accent); }
+body:not(.wide) .jcw-slots { grid-template-columns: 1fr; }
+body:not(.wide) .jcw-slot { min-height: 72px; flex-direction: row; justify-content: flex-start; gap: 12px; }
+body:not(.wide) .jcw-slot small { text-align: left; }
+@media (prefers-reduced-motion: reduce) { .jcw-row, .jcw-box, .jcw-ring-fg, .jcw-bar i, .jcw-seg-b { transition: none; } .jcw-row.pop .jcw-box { animation: none; } }
+/* ---- Overview: Job details (jcDetails), the job's own answers and notes, each edited in place ---- */
+.jcd { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 16px; background: color-mix(in srgb, var(--accent) 4%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 10%, var(--line)); }
+.jcd-h { display: flex; align-items: center; gap: 12px; }
+.jcd-orb { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #e8e2fd; color: #5b3fe0; }
+.jcd-orb svg { width: 20px; height: 20px; }
+.jcd-ht { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.jcd-ht b { font-size: 16px; } .jcd-ht small { font-size: 13px; color: var(--muted); }
+.jcd-rows { display: flex; flex-direction: column; border-radius: 12px; background: var(--card); border: 1px solid var(--line); overflow: hidden; }
+.jcd-row { display: grid; grid-template-columns: minmax(120px, 38%) minmax(0, 1fr); align-items: center; gap: 10px; min-height: 46px; padding: 4px 6px 4px 12px; }
+.jcd-row + .jcd-row { border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); }
+.jcd-row.phase { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.jcd-l { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; color: var(--muted); }
+.jcd-l > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jcd-ic { flex: none; width: 18px; display: inline-grid; place-items: center; font-size: 13px; opacity: .8; }
+.jcd-tag { flex: none; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); white-space: nowrap; }
+.jcd-row.need .jcd-tag { color: #b45309; background: #fef3c7; }
+.jcd-v { min-width: 0; min-height: 38px; display: flex; align-items: center; padding: 4px 10px; border-radius: 10px; font-size: 14px; font-weight: 500; color: var(--text); cursor: pointer; transition: background .15s; overflow-wrap: anywhere; }
+.jcd-v:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.jcd-v:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.jcd-v.long { white-space: pre-wrap; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; padding-top: 8px; padding-bottom: 8px; }
+.jcd-add { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-weight: 600; font-size: 13px; }
+.jcd-add::before { content: '+'; font-size: 15px; line-height: 1; }
+.jcd-row .pj-input, .jcd-row .pj-long-in { width: 100%; box-sizing: border-box; }
+.jcd-more { align-self: center; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 999px; cursor: pointer; }
+.jcd-more:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+body:not(.wide) .jcd-row { grid-template-columns: 1fr; gap: 2px; padding: 8px 6px 8px 12px; }
+/* Job details, collapsible: the whole header toggles it. */
+.jcd-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; border-radius: 12px; }
+.jcd-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.jcd-chev { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin-left: auto; border-radius: 50%; color: var(--muted); transform: rotate(90deg); transition: transform .2s ease, background .15s; }
+.jcd-toggle:hover .jcd-chev { background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--accent); }
+.jcd.open .jcd-chev { transform: rotate(-90deg); }
+.jcd:not(.open) { gap: 0; }
+.jcd-needs { color: #b45309; background: #fef3c7; }
+/* The client and service boxes keep their own card, so they stand out on the floating card's background (the owner,
+   2026-11-30: "keep the columns around the contact/client and around the services"). The empty "+ Add" states stay dashed. */
+.pj-panel.jc .jc-client:not(.is-empty), .pj-panel.jc .jcd { background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -18px color-mix(in srgb, var(--accent) 45%, transparent); }
+.pj-panel.jc .jc-client.is-empty { background: color-mix(in srgb, var(--accent) 3%, var(--card)); }
+@media (prefers-reduced-motion: reduce) { .jcd-chev { transition: none; } }
+/* Overview's left column (the owner's sketch, 2026-11-30): one box, who it's for | what's being done; the live map;
+   the quick-flow row. */
+.jcx-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0; }
+.jcx-who, .jcx-what { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.jcx-who { padding-right: 16px; }
+.jcx-what { padding-left: 16px; border-left: 1px solid color-mix(in srgb, var(--accent) 12%, var(--line)); }
+.jcx-addr { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; color: var(--text); line-height: 1.4; }
+.jcx-addr .jc-pin { flex: none; margin-top: 1px; }
+.jcx-svc, .jcx-who.jcx-empty { display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; border-radius: 12px; }
+.jcx-svc .jc-who, .jcx-who.jcx-empty .jc-who { pointer-events: none; }
+.jcx-empty .jc-who b { color: var(--accent); }
+.jcx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pj-panel.jc .jcx .jcd-line { padding: 10px 0 0; border: 0; border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); background: none; box-shadow: none; border-radius: 0; }
+.jcx .jcd-line .jcd-orb { width: 32px; height: 32px; } .jcx .jcd-line .jcd-orb svg { width: 16px; height: 16px; }
+.jcx .jcd-line .jcd-ht b { font-size: 14px; } .jcx .jcd-line .jcd-ht small { font-size: 12px; }
+.jcx .jcd-line .jcd-chev { width: 26px; height: 26px; }
+.jc-map { position: relative; min-height: 220px; border-radius: 16px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); background: color-mix(in srgb, var(--accent) 5%, var(--card)); box-shadow: 0 10px 24px -18px color-mix(in srgb, var(--accent) 45%, transparent); }
+.jc-map-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.jc-map-none { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 20px; text-align: center; }
+.jc-map-none b { font-size: 15px; } .jc-map-none small { max-width: 300px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.jc-map-ic { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 4px; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.jcf { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.jcf-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 58px; padding: 6px 4px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: none; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+.jcf-btn:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 5%, var(--card)); color: var(--accent); }
+.jcf-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jcf-btn[aria-disabled=true] { opacity: .5; }
+.jcf-ic { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.jcf-ic svg { width: 17px; height: 17px; }
+body:not(.wide) .jcx-cols { grid-template-columns: 1fr; gap: 12px; }
+body:not(.wide) .jcx-who { padding-right: 0; }
+body:not(.wide) .jcx-what { padding-left: 0; border-left: 0; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); }
+body:not(.wide) .jc-quick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 body:not(.wide) .jc-acts { grid-template-columns: 1fr; }
 body:not(.wide) .jc-head .pj-title { font-size: 19px; }
 #projects .pj-panel.jc .jc-pill > select.jc-stage { width: auto; max-width: 170px; min-width: 0; height: auto; padding: 0 16px 0 0; border: 0; border-radius: 0; box-shadow: none; background-color: transparent; color: inherit; }
+/* column-b9 (the owner, 2026-11-30): on a wide screen a job card floats in the middle of the page, off the edges, and
+   its content scales with the card: one design width, zoomed up a step on bigger screens (--jcz), so the type, tiles
+   and spacing grow together instead of leaving white space. The Overview's left column (client, service, Job details)
+   runs down beside a sticky rail, so there's no gap under the bubbles. */
+body.wide #projects .pj-panel.jc { --jcz: 1; zoom: var(--jcz); width: min(860px, calc((100vw - 48px) / var(--jcz))); max-height: calc(92vh / var(--jcz)); padding: 16px 20px 18px; gap: 14px; }
+@media (min-width: 1440px) and (min-height: 760px) { body.wide #projects .pj-panel.jc { --jcz: 1.08; } }
+@media (min-width: 1700px) and (min-height: 880px) { body.wide #projects .pj-panel.jc { --jcz: 1.16; } }
+@media (min-width: 2100px) and (min-height: 1080px) { body.wide #projects .pj-panel.jc { --jcz: 1.28; } }
+body.wide #projects:not(.pj-pop):not(.pj-solo) .pj-panel.jc { position: fixed; inset: 4vh 0 auto; margin: 0 auto; height: auto; z-index: 61; border: 0; border-radius: 18px; background: var(--bg); box-shadow: 0 30px 80px -16px rgba(20, 10, 60, .5), 0 0 0 1px color-mix(in srgb, var(--accent) 10%, transparent); }
+#projects.pj-pop .pj-main:has(> .pj-panel.jc) { align-items: flex-start; }
+#projects.pj-pop .pj-main > .pj-panel.jc { max-height: calc(92vh / var(--jcz)); border-radius: 18px; }
+.jc-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(20, 16, 40, .42); }
+/* The Overview (the owner's swap, 2026-11-30). Left: the box (who's on it | the client), the live map, the quick-flow
+   row. Right, the full height: the service and Job details (its list opens right there and runs down the column),
+   then Quote / Invoice at the foot. The map takes up whatever height the right column needs past the box and the row. */
+body.wide .pj-panel.jc .jc-split { grid-template-columns: minmax(0, 1fr) 270px; align-items: stretch; }
+body.wide .pj-panel.jc .jc-left { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+body.wide .pj-panel.jc .jc-left > * { flex: none; }
+body.wide .pj-panel.jc .jc-left > .jc-map { flex: 1 1 220px; min-height: 220px; height: auto; }
+body.wide .pj-panel.jc .jcr { align-self: stretch; }
+/* In the right column the service block and the Job details list lose their box edges (the column is the box), and a
+   detail's name sits over its value, so a long answer has the column's whole width. The quote sits at the foot. */
+.pj-panel.jc .jcr > .jcx-what { padding: 0; border: 0; }
+.pj-panel.jc .jcr > .jcd-body { padding: 10px 0 0; border: 0; border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 0; background: none; box-shadow: none; }
+.pj-panel.jc .jcr .jcd-row { grid-template-columns: 1fr; gap: 2px; padding: 8px 4px 8px 8px; min-height: 0; }
+.pj-panel.jc .jcr > .jcr-bill { margin-top: auto; }
+/* column-b9: the job card's tabs (four since Files & notes left, 2026-11-30) share the bar evenly, instead of sitting
+   at its left with the rest of it empty. */
+body.wide .pj-panel.jc .jc-tabs .pj-tab { flex: 1 1 0; justify-content: center; }
+/* column-b9: the Schedule tile's quick calendar (jcQuickSchedule; the owner, 2026-11-30: "the ones my iphone use"): a
+   month of round day buttons, a row of time pills, Book. A small card under the tile; a sheet at the bottom on a phone. */
+.jqs { position: fixed; z-index: 80; width: 320px; padding: 14px 14px 12px; border-radius: 20px; background: var(--card); color: var(--text); border: 1px solid color-mix(in srgb, var(--accent) 10%, var(--line)); box-shadow: 0 24px 60px -18px rgba(20, 10, 60, .45), 0 2px 8px rgba(20, 10, 60, .08); font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif; }
+.jqs-sheet { left: 0; right: 0; bottom: 0; width: auto; max-width: 520px; margin: 0 auto; padding: 16px 16px calc(14px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; border-bottom: 0; }
+.jqs-scrim { position: fixed; inset: 0; z-index: 79; background: rgba(20, 16, 40, .35); }
+.jqs-h { display: flex; align-items: center; gap: 2px; padding: 0 2px 8px 6px; }
+.jqs-month { flex: 1; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+.jqs-nav { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: var(--accent); cursor: pointer; }
+.jqs-nav:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.jqs-nav:disabled { color: var(--faint, #c4c0d4); cursor: default; }
+.jqs-wk, .jqs-grid { display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; }
+.jqs-wk span { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; padding-bottom: 4px; }
+.jqs-grid { row-gap: 2px; }
+.jqs-day { position: relative; width: 38px; height: 38px; border: 0; border-radius: 50%; background: none; color: var(--text); font: inherit; font-size: 16px; font-weight: 500; cursor: pointer; transition: background .12s, color .12s; }
+.jqs-day:hover:not(:disabled):not(.on) { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.jqs-day.out { color: var(--muted); opacity: .55; }
+.jqs-day.today { color: var(--accent); font-weight: 700; }
+.jqs-day.on { background: var(--accent); color: #fff; font-weight: 700; box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--accent) 70%, transparent); }
+.jqs-day.has::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent); }
+.jqs-day.on.has::after { background: #fff; }
+.jqs-day:disabled { color: var(--muted); opacity: .3; cursor: default; }
+.jqs-day:focus-visible, .jqs-time:focus-visible, .jqs-book:focus-visible, .jqs-more:focus-visible, .jqs-nav:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jqs-times { display: flex; gap: 6px; overflow-x: auto; margin: 10px -14px 0; padding: 10px 14px 4px; border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); scrollbar-width: none; scroll-snap-type: x proximity; }
+.jqs-times::-webkit-scrollbar { display: none; }
+.jqs-time { flex: none; min-width: 64px; height: 34px; padding: 0 12px; border: 0; border-radius: 17px; background: color-mix(in srgb, var(--accent) 7%, var(--card)); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; scroll-snap-align: center; }
+.jqs-time.on { background: var(--accent); color: #fff; }
+.jqs-f { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.jqs-when { flex: 1 0 100%; min-width: 0; padding: 0 2px; font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jqs-more { margin-right: auto; border: 0; background: none; padding: 6px 4px; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.jqs-book { min-width: 72px; height: 36px; padding: 0 18px; border: 0; border-radius: 18px; background: var(--accent); color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.jqs-book:disabled { opacity: .6; }
+.jqs-sheet .jqs-day { width: 44px; height: 44px; font-size: 17px; }
+.jqs-sheet .jqs-times { margin: 10px -16px 0; padding: 10px 16px 4px; }
+.jqs-sheet .jqs-book { height: 44px; border-radius: 22px; }
+/* column-b9 (the owner, 2026-11-30: "make all the buttons deep blue like the send quote button, except the four at
+   top"): the card's action buttons wear Send quote's gloss. Not the four tiles (Schedule, Time work, Feed, Docs),
+   Assigned to (white again, the owner, 2026-11-30), the
+   tabs or the Quote / Invoice switch; a signed sign-off stays green. */
+.pj-panel.jc .jcf-btn, .pj-panel.jc .jcr-btn:not(.jcr-signed), .pj-panel.jc .jcw-add { border: 0; background: var(--gloss, var(--accent)); color: #fff; box-shadow: var(--gloss-edge, inset 0 1px 0 rgba(255, 255, 255, .4)), 0 10px 20px -12px rgba(91, 63, 224, .7); transition: transform .15s, box-shadow .15s, filter .15s; }
+.pj-panel.jc .jcf-btn:hover, .pj-panel.jc .jcr-btn:not(.jcr-signed):hover, .pj-panel.jc .jcw-add:hover { background: var(--gloss, var(--accent)); color: #fff; border: 0; filter: brightness(1.06); transform: translateY(-1px); box-shadow: var(--gloss-edge, inset 0 1px 0 rgba(255, 255, 255, .4)), 0 12px 22px -12px rgba(91, 63, 224, .8); }
+.pj-panel.jc .jcf-btn .jcf-ic, .pj-panel.jc .jcr-btn:not(.jcr-signed) .jcr-ic { background: rgba(255, 255, 255, .2); color: #fff; }
+.pj-panel.jc .jcf-btn[aria-disabled=true] { opacity: .55; filter: saturate(.7); }
+.pj-panel.jc .jcf-btn:focus-visible, .pj-panel.jc .jcr-btn:focus-visible, .pj-panel.jc .jcw-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .pj-panel.jc .jcf-btn, .pj-panel.jc .jcr-btn, .pj-panel.jc .jcw-add { transition: none; } .pj-panel.jc .jcf-btn:hover, .pj-panel.jc .jcr-btn:hover, .pj-panel.jc .jcw-add:hover { transform: none; } }
+/* column-b9 (the owner, 2026-11-30: "condense the profile pic more", then the swap): who's on the job sits in the
+   box's left half, a small 56px badge beside Assigned to; the dropdown drops its own person icon there. */
+.pj-panel.jc .jcx-me { display: flex; align-items: center; gap: 10px; min-width: 0; padding-right: 16px; }
+.pj-panel.jc .jcx-me > .jcr-field { flex: 1; min-width: 0; }
+body.wide .pj-panel.jc .jcx-me > .jcr-badge { flex: none; width: 56px; height: 56px; margin: 0; border-radius: 15px; align-self: center; }
+body.wide .pj-panel.jc .jcx-me .jcr-badge-in { font-size: 20px; }
+body.wide .pj-panel.jc .jcx-me .jcr-badge-in svg { width: 24px; height: 24px; }
+body.wide .pj-panel.jc .jcx-me .jcr-badge-tag { display: none; }
+body.wide .pj-panel.jc .jcx-me > .jcr-badge + .jcr-field .jc-assign-ic { display: none; }
+body.wide .pj-panel.jc .jcx-me > .jcr-badge + .jcr-field .jc-assign { padding-left: 10px; }
+.pj-panel.jc .jcx-cols > .jcx-who { padding: 0 0 0 16px; border-left: 1px solid color-mix(in srgb, var(--accent) 12%, var(--line)); justify-content: center; }
+body:not(.wide) .pj-panel.jc .jcx-me { padding-right: 0; }
+body:not(.wide) .pj-panel.jc .jcx-cols > .jcx-who { padding: 12px 0 0; border-left: 0; border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); }
+/* The Overview's rail (the owner, 2026-11-30: "have job details be extended always but not change the size of the job
+   card ... its own scroll within the column"). On a wide card the rail adds no height of its own: the left column (the
+   box, the map, the quick-flow row) sets the row, the rail fills it, and Job details' list scrolls inside, with the
+   quote pinned at the foot. */
+body.wide .pj-panel.jc .jc-split > .jcr { height: 0; min-height: 100%; box-sizing: border-box; overflow: hidden; }
+body.wide .pj-panel.jc .jcr > .jcd-body { flex: 1 1 0; min-height: 0; }
+body.wide .pj-panel.jc .jcr .jcd-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-right: -6px; padding-right: 6px; scrollbar-width: thin; }
+body.wide .pj-panel.jc .jcr > .jcx-what, body.wide .pj-panel.jc .jcr > .jcr-bill { flex: none; }
+.pj-panel.jc .jcd-body > .jcd-h { flex: none; gap: 8px; }
+.pj-panel.jc .jcr .jcd-ht b { font-size: 14px; } .pj-panel.jc .jcr .jcd-ht small { font-size: 12px; }
+.pj-panel.jc .jcd-body > .jcd-h .jcw-add { flex: none; }
+/* The picked services as tiles (the owner, 2026-11-30: "look like a tag or a tile, not just nothing/plain"). */
+.jcx-svcs { display: flex; flex-direction: column; gap: 6px; }
+.pj-panel.jc .jcx-svc-tile { width: 100%; box-sizing: border-box; gap: 10px; padding: 8px 10px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 10%, var(--card)), color-mix(in srgb, var(--accent) 5%, var(--card))); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 6px 14px -10px color-mix(in srgb, var(--accent) 60%, transparent); transition: border-color .15s, transform .15s, box-shadow .15s; }
+.pj-panel.jc .jcx-svc-tile:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); transform: translateY(-1px); }
+.pj-panel.jc .jcx-svc-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pj-panel.jc .jcx-svc-tile .jc-svc-orb { width: 34px; height: 34px; font-size: 18px; background: var(--card); box-shadow: 0 1px 3px rgba(15, 23, 42, .1); }
+.pj-panel.jc .jcx-svc-tile .jc-who b { font-size: 14px; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-panel.jc .jcx-svc-tile .jc-who small { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: color-mix(in srgb, var(--accent) 60%, var(--muted)); }
+@media (prefers-reduced-motion: reduce) { .pj-panel.jc .jcx-svc-tile { transition: none; } .pj-panel.jc .jcx-svc-tile:hover { transform: none; } }
+/* The job card keeps one size on every tab (the owner, 2026-11-30: "locked in that size so other pages have to adjust to
+   fit in"): the Overview's height, or less on a short screen. The open tab fits inside: the Overview's left column and
+   rail stretch to it, the Work tab's columns scroll on their own, and any other tab scrolls within the content area. */
+body.wide #projects .pj-panel.jc, body.wide #projects:not(.pj-pop):not(.pj-solo) .pj-panel.jc { --jch: 660px; height: min(var(--jch), calc(92vh / var(--jcz))); max-height: min(var(--jch), calc(92vh / var(--jcz))); overflow: hidden; box-sizing: border-box; }
+body.wide .pj-panel.jc > .jc-head, body.wide .pj-panel.jc > .jc-tabs, body.wide .pj-panel.jc > .jc-tools { flex: none; }
+body.wide .pj-panel.jc > .jc-main { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+body.wide .pj-panel.jc > .jc-main[data-tab=overview], body.wide .pj-panel.jc > .jc-main[data-tab=work]:has(> .jcw-split) { overflow: hidden; }
+body.wide .pj-panel.jc .jc-main[data-tab=overview] > * { flex: none; }
+body.wide .pj-panel.jc .jc-main[data-tab=overview] > .jc-split { flex: 1 1 auto; min-height: 0; }
+body.wide .pj-panel.jc .jc-main[data-tab=overview] .jc-left { min-height: 0; overflow: hidden; }
+body.wide .pj-panel.jc .jc-main[data-tab=overview] .jc-left > .jc-map { flex: 1 1 0; min-height: 80px; }
+/* Work → Checklist: the checklist, big and scrolling, on the left; "Before you leave" and the buttons in a slim column. */
+.jcw-split { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 12px; min-height: 0; }
+.jcw-lcol, .jcw-rcol { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
+.jcw-lcol > *, .jcw-rcol > * { flex: none; }
+body.wide .pj-panel.jc .jc-main[data-tab=work] > * { flex: none; }
+body.wide .pj-panel.jc .jc-main[data-tab=work] > .jcw-split { flex: 1 1 auto; min-height: 0; }
+body.wide .pj-panel.jc .jcw-lcol, body.wide .pj-panel.jc .jcw-rcol { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 2px 4px 2px 2px; }
+body:not(.wide) .jcw-split { grid-template-columns: 1fr; }
+.pj-panel.jc .jcw-rcol .jcw-finish { flex: 1 0 auto; gap: 8px; padding: 12px; border-radius: 16px; }
+.pj-panel.jc .jcw-rcol .jcw-finish .jcw-sec-h h4 { font-size: 13px; }
+.pj-panel.jc .jcw-rcol .jcw-finish-acts { grid-template-columns: 1fr; gap: 6px; margin-top: auto; padding-top: 4px; }
+.pj-panel.jc .jcw-rcol .jcw-finish-acts .jcr-btn { min-height: 36px; font-size: 13px; border-radius: 10px; }
+.pj-panel.jc .jcw-rcol .jcw-finish-acts .jcr-ic { width: 24px; height: 24px; border-radius: 7px; }
+.pj-panel.jc .jcw-rcol .jcw-complete { min-height: 40px; font-size: 13.5px; }
+.pj-panel.jc .jcw-rcol .jcw-add-rem { min-height: 30px; padding: 0 8px; font-size: 12.5px; }
+.pj-panel.jc .jcw-rcol .jcw-add-rem input.jcw-add-step { font-size: 12.5px; }
+/* "Before you leave": a plain little list (the owner: "small and petite"), nothing to tick. */
+.jcw-rems { list-style: none; margin: 0; padding: 4px 0; display: flex; flex-direction: column; border-radius: 10px; background: var(--card); border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); }
+.jcw-rem, .jcw-finish .jcw-rem { display: flex; align-items: center; gap: 8px; min-height: 0; padding: 4px 6px 4px 10px; font-size: 12.5px; color: var(--text); line-height: 1.35; }
+.jcw-rem .jcw-text { flex: 1; min-width: 0; font-size: 12.5px; }
+.jcw-rem-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.jcw-rem .jcw-more-b { width: 20px; height: 20px; opacity: 0; transition: opacity .15s; }
+.jcw-rem:hover .jcw-more-b, .jcw-rem .jcw-more-b:focus-visible { opacity: 1; }
+@media (hover: none) { .jcw-rem .jcw-more-b { opacity: .6; } }
+/* Work's services as tiles, the same as the Overview's. */
+.pj-panel.jc .jcw-svcs { gap: 8px; }
+.pj-panel.jc .jcw-chip.jcx-svc-tile { display: inline-flex; align-items: center; height: auto; width: auto; min-width: 180px; padding: 8px 8px 8px 10px; font-size: inherit; color: var(--text); }
+.pj-panel.jc .jcw-chip.jcx-svc-tile:hover { transform: none; }
+.pj-panel.jc .jcw-chip.jcx-svc-tile .jc-who { flex: 1; display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.pj-panel.jc .jcw-chip.jcx-svc-tile .jcw-chip-x { margin-left: 6px; }
+/* With the card's height fixed, the Overview's and Work's two-column grids take exactly the room left (one row that can
+   shrink), so their columns scroll inside instead of spilling past the card. */
+body.wide .pj-panel.jc .jc-main[data-tab=overview] > .jc-split, body.wide .pj-panel.jc .jc-main[data-tab=work] > .jcw-split { grid-template-rows: minmax(0, 1fr); }
+/* A step's quick capture (the owner, 2026-12-01): a small camera on each checklist step. With photos it turns purple
+   and shows how many; tapping then offers Take another or View. */
+.jcw-cam-w { flex: none; display: inline-flex; }
+.jcw-cam { position: relative; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; opacity: .6; transition: opacity .15s, background .15s, color .15s; }
+.jcw-cam svg { width: 17px; height: 17px; }
+.jcw-row:hover .jcw-cam, .jcw-cam:focus-visible { opacity: 1; }
+.jcw-cam:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--accent); }
+.jcw-cam:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jcw-cam.has { opacity: 1; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.jcw-cam-n { position: absolute; top: -3px; right: -3px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--card); }
+.jcw-cam.busy { opacity: 1; animation: jcwCamPulse 1s ease-in-out infinite; }
+@keyframes jcwCamPulse { 50% { opacity: .35; } }
+@media (hover: none) { .jcw-cam { opacity: .85; } }
+@media (prefers-reduced-motion: reduce) { .jcw-cam { transition: none; } .jcw-cam.busy { animation: none; } }
+/* The checklist's progress bar (the owner, 2026-12-01: "take away the 6 steps to go and put a status bar, make it
+   nice"): a glossy track that fills as steps are ticked, the count at its end, green with a tick once all are done.
+   The card's top is condensed so the list starts right under it. */
+.pj-panel.jc .jcw-hero:not(.jcw-empty) { gap: 10px; padding: 12px 14px 12px; }
+.jcw-prog { display: flex; align-items: center; gap: 10px; padding: 2px 2px 0; }
+.jcw-prog-track { position: relative; flex: 1; height: 10px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--accent) 11%, var(--card)); box-shadow: inset 0 1px 2px rgba(15, 23, 42, .08); }
+.jcw-prog-track i { position: relative; display: block; height: 100%; min-width: 0; border-radius: inherit; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 70%, #a78bfa), var(--accent)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 0 10px -2px color-mix(in srgb, var(--accent) 60%, transparent); transition: width .5s cubic-bezier(.2, .8, .2, 1); }
+.jcw-prog-track i::after { content: ''; position: absolute; inset: 0 0 50% 0; border-radius: inherit; background: linear-gradient(180deg, rgba(255, 255, 255, .35), rgba(255, 255, 255, 0)); }
+.jcw-prog-n { flex: none; display: inline-flex; align-items: center; gap: 4px; min-width: 34px; justify-content: flex-end; font-size: 12.5px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.jcw-prog.full .jcw-prog-track i { background: linear-gradient(90deg, #4ade80, #16a34a); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 0 10px -2px rgba(22, 163, 74, .6); }
+.jcw-prog.full .jcw-prog-n { color: #15803d; }
+.jcw-prog-ok { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #16a34a; color: #fff; }
+.jcw-prog-ok svg { width: 10px; height: 10px; }
+@media (prefers-reduced-motion: reduce) { .jcw-prog-track i { transition: none; } }
+/* Job details, full size (the owner, 2026-12-01): its heading in the rail opens it as a page filling the card's content
+   area, Back returns to the Overview. On a wide card the details sit two across and scroll inside the card. */
+.jcd-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 0; margin: -2px 0; border: 0; border-radius: 10px; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.jcd-open:hover .jcd-ht b, .jcd-open:focus-visible .jcd-ht b { color: var(--accent); }
+.jcd-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jcd-exp { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: var(--muted); transition: background .15s, color .15s; }
+.jcd-open:hover .jcd-exp { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); }
+.jcd-page { flex: 1 1 auto; min-height: 0; gap: 12px; padding: 14px 16px; }
+.jcd-page-h { flex: none; display: flex; align-items: center; gap: 12px; }
+.jcd-page-h .jcd-ht b { font-size: 17px; }
+.jcd-page-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin-right: -8px; padding-right: 8px; }
+body.wide .jcd-page .jcd-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; padding: 4px 12px; }
+body.wide .jcd-page .jcd-row { grid-template-columns: 1fr; gap: 2px; padding: 10px 2px; border-top: 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent); }
+body.wide .jcd-page .jcd-v.long { -webkit-line-clamp: 6; }
+body.wide .pj-panel.jc > .jc-main:has(> .jcd-page) { overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .jcd-exp { transition: none; } }
+/* Several people on a job (the owner, 2026-12-01): their badges stacked like cards in the badge's own 56px spot. The
+   lead in front; the next peeks out behind, turned a little; a third shows as a sliver with "+n" on the corner. On
+   hover the cards fan out so you can see everyone. */
+.jcr-stack { position: relative; flex: none; align-self: center; width: 64px; height: 60px; margin: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.jcr-card { position: absolute; top: 4px; left: 0; width: 52px; height: 52px; border-radius: 14px; overflow: hidden; display: grid; place-items: center;
+  background: radial-gradient(circle at 30% 22%, hsl(var(--h) 85% 82%) 0%, hsl(var(--h) 70% 62%) 45%, hsl(var(--h) 62% 44%) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -8px 18px rgba(0, 0, 0, .12), 0 0 0 2px var(--card), 0 8px 16px -10px hsl(var(--h) 60% 30% / .8);
+  transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+.jcr-card .jcr-badge-in { font-size: 18px; font-weight: 800; color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+.jcr-card-1 { z-index: 3; transform: rotate(-3deg); }
+.jcr-card-2 { z-index: 2; transform: translate(11px, -4px) rotate(8deg); }
+.jcr-card-3 { z-index: 1; transform: translate(18px, -6px) rotate(15deg); filter: saturate(.85); }
+.jcr-card-2 .jcr-badge-in, .jcr-card-3 .jcr-badge-in { transform: translateX(6px); }
+.jcr-stack:hover .jcr-card-1, .jcr-stack:focus-visible .jcr-card-1 { transform: translate(-6px, 0) rotate(-8deg); }
+.jcr-stack:hover .jcr-card-2, .jcr-stack:focus-visible .jcr-card-2 { transform: translate(14px, -4px) rotate(6deg); }
+.jcr-stack:hover .jcr-card-3, .jcr-stack:focus-visible .jcr-card-3 { transform: translate(22px, -7px) rotate(17deg); }
+.jcr-stack:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 14px; }
+.jcr-stack-n { position: absolute; z-index: 4; right: -2px; bottom: 0; min-width: 22px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 800; line-height: 20px; text-align: center; box-shadow: 0 0 0 2px var(--card); }
+body.wide .pj-panel.jc .jcx-me > .jcr-stack + .jcr-field .jc-assign-ic { display: none; }
+body.wide .pj-panel.jc .jcx-me > .jcr-stack + .jcr-field .jc-assign { padding-left: 10px; }
+body:not(.wide) .pj-panel.jc .jcr-stack { display: none; }
+.jc-pick { display: inline-flex; align-items: center; gap: 4px; }
+.jc-pick-lead { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+@media (prefers-reduced-motion: reduce) { .jcr-card { transition: none; } }
+/* Schedule, once a visit is booked (the owner, 2026-12-01: "when scheduled, have it light up or pulse"): the tile takes
+   a soft purple glow, its calendar icon fills in, and a ring ripples out from the icon every few seconds, so a booked
+   job reads at a glance. Calm motion; none for anyone who asks for reduced motion. */
+.pj-panel.jc .jc-q-schedule.is-set { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 12%, var(--card)), color-mix(in srgb, var(--accent) 6%, var(--card))); border-color: color-mix(in srgb, var(--accent) 38%, var(--line)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent), 0 8px 22px -10px color-mix(in srgb, var(--accent) 70%, transparent); animation: jcSchedGlow 3.2s ease-in-out infinite; }
+.pj-panel.jc .jc-q-schedule.is-set b { color: var(--accent); }
+.pj-panel.jc .jc-q-schedule.is-set small { color: color-mix(in srgb, var(--accent) 65%, var(--muted)); font-weight: 600; }
+.pj-panel.jc .jc-q-schedule.is-set .jc-q-ic { position: relative; color: #fff; background: var(--gloss, var(--accent)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 2px 6px -1px color-mix(in srgb, var(--accent) 70%, transparent); }
+.pj-panel.jc .jc-q-schedule.is-set .jc-q-ic::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; animation: jcSchedRing 3.2s cubic-bezier(.2, .7, .3, 1) infinite; pointer-events: none; }
+@keyframes jcSchedRing { 0% { transform: scale(1); opacity: .55; } 60%, 100% { transform: scale(1.9); opacity: 0; } }
+@keyframes jcSchedGlow { 0%, 100% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent), 0 8px 22px -10px color-mix(in srgb, var(--accent) 70%, transparent); } 50% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent), 0 10px 26px -8px color-mix(in srgb, var(--accent) 85%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .pj-panel.jc .jc-q-schedule.is-set, .pj-panel.jc .jc-q-schedule.is-set .jc-q-ic::after { animation: none; } }
+/* Feed and Docs inside the job card (the owner, 2026-12-01): a header (Back to job, a Feed | Docs switch, the chat's
+   name, Split screen and Full page), then the job's chat itself, filling the card's content area. Its list scrolls; its
+   composer sits at the foot. */
+.jce { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+body.wide .pj-panel.jc > .jc-main:has(> .jce) { overflow: hidden; }
+.jce-h { flex: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.jce-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 7%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 12%, var(--line)); }
+.jce-seg-b { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: background .15s, color .15s, box-shadow .15s; }
+.jce-seg-b span { display: inline-grid; } .jce-seg-b svg { width: 15px; height: 15px; }
+.jce-seg-b.on { background: var(--card); color: var(--accent); box-shadow: 0 1px 2px rgba(15, 23, 42, .1); }
+.jce-seg-b:focus-visible, .jce-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jce-ch { min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jce-acts { display: inline-flex; gap: 6px; margin-left: auto; }
+.jce-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); background: var(--card); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: border-color .15s, color .15s, background .15s; }
+.jce-btn span { display: inline-grid; color: var(--accent); }
+.jce-btn:hover { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, var(--card)); }
+.pj-panel.jc .jce-pane { flex: 1 1 auto; min-height: 0; border-radius: 16px; overflow: hidden; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -18px color-mix(in srgb, var(--accent) 45%, transparent); }
+.pj-panel.jc .jce-pane > .list { min-height: 0; }
+body:not(.wide) .pj-panel.jc .jce-pane { min-height: 60vh; }
+body:not(.wide) .jce-btn { padding: 0 10px; }
+@media (prefers-reduced-motion: reduce) { .jce-seg-b, .jce-btn { transition: none; } }
+body.wide .pj-panel.jc .jc-main[data-tab=overview] > .jce, body.wide .pj-panel.jc .jc-main[data-tab=overview] > .jcd-page { flex: 1 1 auto; min-height: 0; }
+/* Split screen from the card (Feed / Docs → Split screen): the card floats in the space left of the split instead of the
+   middle of the whole window, and the dimmed backdrop stops at the split, so the chat beside it can be used. (The card is
+   zoomed by --jcz, so its offsets are divided by it.) */
+body.wide.split-on:not(.split-full) #projects:not(.pj-pop):not(.pj-solo) .pj-panel.jc { right: calc((var(--skd-w, 0px) + var(--split-w)) / var(--jcz)); width: min(860px, calc((100vw - var(--skd-w, 0px) - var(--split-w) - 48px) / var(--jcz))); }
+body.wide.split-on:not(.split-full) .jc-scrim { right: calc(var(--skd-w, 0px) + var(--split-w)); }
+/* The same for a card opened from the Jobs list (the pop-up overlay): the overlay stops at the split. */
+body.wide.split-on:not(.split-full) #projects.pj-pop { right: calc(var(--skd-w, 0px) + var(--split-w)); }
+body.wide.split-on:not(.split-full) #projects.pj-pop .pj-main > .pj-panel.jc { width: min(860px, calc((100vw - var(--skd-w, 0px) - var(--split-w) - 48px) / var(--jcz))); }
+/* Work: the Checklist | Documentation switch is the first thing on the tab, above the services, on both pages (the owner,
+   2026-12-01). Kept compact so it costs little height. */
+.pj-panel.jc .jc-main[data-tab=work] > .jcw-seg { flex: none; align-self: flex-start; padding: 3px; }
+.pj-panel.jc .jc-main[data-tab=work] > .jcw-seg .jcw-seg-b { min-height: 30px; padding: 0 12px; font-size: 13px; }
+/* On a wide screen it rides in the head, beside the stage pill; the job's name keeps the rest of the row. */
+.jc-head > .jcw-seg { flex: none; align-self: center; padding: 3px; }
+.jc-head > .jcw-seg .jcw-seg-b { min-height: 30px; padding: 0 11px; font-size: 13px; gap: 6px; }
+/* Finance on a job card (the owner, 2026-12-01): a sidebar inside the page, Quote and Invoices as the main pages (each
+   with a line of what's there), Materials and Cost under "More"; the open page beside it with its title and its one
+   button (Send quote, Invoice client) at the top. The page scrolls; the sidebar stays. */
+.jcfin { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 12px; min-height: 0; }
+body.wide .pj-panel.jc .jc-main[data-tab=finance] { overflow: hidden; }
+body.wide .pj-panel.jc .jc-main[data-tab=finance] > .jcfin { flex: 1 1 auto; grid-template-rows: minmax(0, 1fr); }
+.jcfin-nav { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 16px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -18px color-mix(in srgb, var(--accent) 45%, transparent); overflow-y: auto; }
+.jcfin-b { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 8px 10px; border: 1px solid transparent; border-radius: 12px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background .15s, border-color .15s; }
+.jcfin-b:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.jcfin-b.on { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 12%, var(--card)), color-mix(in srgb, var(--accent) 6%, var(--card))); border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6); }
+.jcfin-b:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jcfin-ic { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.jcfin-ic svg { width: 17px; height: 17px; }
+.jcfin-b.on .jcfin-ic { color: #fff; background: var(--gloss, var(--accent)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
+.jcfin-t { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.jcfin-t b { font-size: 14px; } .jcfin-b.on .jcfin-t b { color: var(--accent); }
+.jcfin-t small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jcfin-more { margin: 8px 4px 0; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.jcfin-b.side { min-height: 40px; padding: 6px 10px; }
+.jcfin-b.side .jcfin-ic { width: 26px; height: 26px; border-radius: 8px; } .jcfin-b.side .jcfin-ic svg { width: 14px; height: 14px; }
+.jcfin-b.side .jcfin-t b { font-size: 13px; font-weight: 600; }
+.jcfin-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+.jcfin-h { flex: none; display: flex; align-items: center; gap: 12px; padding: 2px 2px 0; }
+.jcfin-ht { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.jcfin-ht b { font-size: 18px; font-weight: 800; letter-spacing: -.01em; } .jcfin-ht small { font-size: 12.5px; color: var(--muted); }
+.jcfin-go { flex: none; min-height: 40px; padding: 0 16px 0 10px; }
+.jcfin-go[disabled] { opacity: .5; cursor: not-allowed; transform: none; }
+.jcfin-inv { background: linear-gradient(180deg, #22c55e, #16a34a); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 10px 20px -12px rgba(22, 163, 74, .8); }
+.jcfin-acts { display: inline-flex; align-items: center; gap: 8px; }
+.jcfin-sent { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #15803d; background: #dcfce7; }
+.jcfin-sent span { display: inline-grid; } .jcfin-sent svg { width: 13px; height: 13px; }
+.jcfin-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 2px 6px 6px 2px; scrollbar-width: thin; }
+.jcfin-body > * { flex: none; }
+body:not(.wide) .jcfin { grid-template-columns: 1fr; }
+body:not(.wide) .jcfin-nav { flex-direction: row; overflow-x: auto; padding: 6px; }
+body:not(.wide) .jcfin-b { width: auto; min-height: 40px; white-space: nowrap; } body:not(.wide) .jcfin-t small, body:not(.wide) .jcfin-more { display: none; }
+@media (prefers-reduced-motion: reduce) { .jcfin-b { transition: none; } }
+/* The page's own button at the top (Send quote / Copy link, Invoice client) does what the older in-page primary buttons
+   did, so those hide here (Download PDF, Open as the customer sees it and Turn off link stay). */
+.jcfin-body .pj-qbar > .primary-btn, .jcfin[data-fin=invoices] .jcfin-body .pj-it-h > .primary-btn { display: none; }
+.jcfin-body .pj-qbar:not(:has(> :not(.primary-btn))) { display: none; }
+/* Finance sidebar, condensed and in colour (the owner, 2026-12-01: "left column is too wide, condense it", "give it
+   color"): a slimmer column on the app's deep purple gloss, white labels, the open page as a white card. */
+.jcfin { grid-template-columns: 148px minmax(0, 1fr); }
+.jcfin-nav { gap: 4px; padding: 8px; border: 0; background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 88%, #a78bfa) 0%, var(--accent) 45%, color-mix(in srgb, var(--accent) 70%, #1e1b4b) 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 14px 28px -16px color-mix(in srgb, var(--accent) 80%, transparent); }
+.jcfin-b { gap: 8px; min-height: 46px; padding: 6px 8px; border-radius: 11px; color: #fff; }
+.jcfin-b:hover { background: rgba(255, 255, 255, .12); }
+.jcfin-b .jcfin-ic { width: 28px; height: 28px; border-radius: 9px; color: #fff; background: rgba(255, 255, 255, .16); }
+.jcfin-b .jcfin-ic svg { width: 15px; height: 15px; }
+.jcfin-t b { font-size: 13px; color: #fff; }
+.jcfin-t small { font-size: 10.5px; color: rgba(255, 255, 255, .72); }
+.jcfin-b.on { background: #fff; border-color: transparent; box-shadow: 0 6px 14px -8px rgba(15, 10, 50, .5); }
+.jcfin-b.on .jcfin-ic { color: #fff; background: var(--gloss, var(--accent)); }
+.jcfin-b.on .jcfin-t b { color: var(--accent); }
+.jcfin-b.on .jcfin-t small { color: var(--muted); }
+.jcfin-b:focus-visible { outline-color: #fff; }
+.jcfin-more { margin: 6px 4px 0; padding-top: 8px; border-top-color: rgba(255, 255, 255, .22); font-size: 10px; color: rgba(255, 255, 255, .7); }
+.jcfin-b.side { min-height: 36px; padding: 4px 8px; }
+.jcfin-b.side .jcfin-ic { width: 24px; height: 24px; border-radius: 7px; }
+.jcfin-b.side .jcfin-t b { font-size: 12.5px; }
+/* Finance sidebar, glossy and 3D (the owner, 2026-12-01: "more shine / 3d / translucent pop"): a glass sheen over the
+   top half, a soft light blooming from the top left, an inner rim of light, a deep coloured shadow under the column;
+   items are frosted glass, and the open page is a raised white card with its own lift. */
+.jcfin-nav { position: relative; isolation: isolate; overflow: hidden; border-radius: 18px;
+  background:
+    radial-gradient(120% 60% at 15% 0%, rgba(255, 255, 255, .38) 0%, rgba(255, 255, 255, 0) 55%),
+    radial-gradient(90% 70% at 100% 100%, color-mix(in srgb, #ec4899 35%, transparent) 0%, transparent 60%),
+    linear-gradient(165deg, color-mix(in srgb, var(--accent) 80%, #c4b5fd) 0%, var(--accent) 48%, color-mix(in srgb, var(--accent) 62%, #1e1b4b) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 0 0 1px rgba(255, 255, 255, .18), inset 0 -18px 30px -18px rgba(20, 10, 60, .45), 0 18px 34px -16px color-mix(in srgb, var(--accent) 85%, transparent), 0 4px 10px -4px rgba(20, 10, 60, .25); }
+.jcfin-nav::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 46%; z-index: -1; pointer-events: none; border-radius: 18px 18px 60% 60% / 18px 18px 22% 22%; background: linear-gradient(180deg, rgba(255, 255, 255, .28), rgba(255, 255, 255, .04)); }
+.jcfin-nav::after { content: ''; position: absolute; inset: auto -20% -30% auto; width: 120px; height: 120px; z-index: -1; pointer-events: none; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .18), transparent 70%); }
+.jcfin-b { position: relative; transition: background .18s, transform .18s, box-shadow .18s; }
+.jcfin-b:not(.on) { background: rgba(255, 255, 255, .08); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.jcfin-b:not(.on):hover { background: rgba(255, 255, 255, .18); transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 6px 12px -8px rgba(20, 10, 60, .5); }
+.jcfin-b .jcfin-ic { background: linear-gradient(180deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, .12)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 2px 6px -2px rgba(20, 10, 60, .4); }
+.jcfin-b.on { background: linear-gradient(180deg, #fff 0%, color-mix(in srgb, var(--accent) 5%, #fff) 100%); transform: translateY(-1px); box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 color-mix(in srgb, var(--accent) 10%, transparent), 0 10px 18px -8px rgba(20, 10, 60, .55), 0 2px 4px rgba(20, 10, 60, .12); }
+.jcfin-b.on .jcfin-ic { background: var(--gloss, var(--accent)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 4px 10px -3px color-mix(in srgb, var(--accent) 80%, transparent); }
+.jcfin-b.on::after { content: ''; position: absolute; left: -8px; top: 22%; bottom: 22%; width: 3px; border-radius: 0 3px 3px 0; background: #fff; box-shadow: 0 0 8px rgba(255, 255, 255, .9); }
+.jcfin-t b { text-shadow: 0 1px 1px rgba(20, 10, 60, .25); } .jcfin-b.on .jcfin-t b { text-shadow: none; }
+.jcfin-more { text-shadow: 0 1px 1px rgba(20, 10, 60, .25); }
+@media (prefers-reduced-motion: reduce) { .jcfin-b { transition: none; } .jcfin-b:not(.on):hover, .jcfin-b.on { transform: none; } }
+/* A job card's Activity (the owner, 2026-12-01: "browser tabs style … if you put a side [rail] make it super thin, icons
+   only"). Left: a 44px glass rail of icon buttons (call, email, meeting, note). Right: browser-style tabs whose open tab
+   joins the panel under it, and the panel, which scrolls. */
+.jca { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; min-height: 0; }
+body.wide .pj-panel.jc .jc-main[data-tab=activity] { overflow: hidden; }
+body.wide .pj-panel.jc .jc-main[data-tab=activity] > .jca { flex: 1 1 auto; grid-template-rows: minmax(0, 1fr); }
+.jca-rail { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; border-radius: 16px;
+  background: radial-gradient(120% 50% at 30% 0%, rgba(255, 255, 255, .38), transparent 60%), linear-gradient(170deg, color-mix(in srgb, var(--accent) 80%, #c4b5fd), var(--accent) 50%, color-mix(in srgb, var(--accent) 62%, #1e1b4b));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 0 0 1px rgba(255, 255, 255, .16), 0 14px 26px -14px color-mix(in srgb, var(--accent) 85%, transparent); }
+.jca-rb { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 10px; color: #fff; cursor: pointer; background: linear-gradient(180deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, .08)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 2px 6px -2px rgba(20, 10, 60, .4); transition: transform .15s, background .15s; }
+.jca-rb:hover { transform: translateY(-1px) scale(1.05); background: linear-gradient(180deg, rgba(255, 255, 255, .4), rgba(255, 255, 255, .16)); }
+.jca-rb:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.jca-rb svg { width: 16px; height: 16px; }
+.jca-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.jca-tabs { flex: none; display: flex; align-items: flex-end; gap: 2px; padding: 0 10px; overflow-x: auto; scrollbar-width: none; position: relative; z-index: 1; }
+.jca-tabs::-webkit-scrollbar { display: none; }
+.jca-tab { position: relative; flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: 0; border-radius: 11px 11px 0 0; background: color-mix(in srgb, var(--accent) 7%, transparent); color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .15s, color .15s; }
+.jca-tab + .jca-tab:not(.on)::before { content: ''; position: absolute; left: -2px; top: 9px; bottom: 9px; width: 1px; background: color-mix(in srgb, var(--line) 90%, transparent); }
+.jca-tab.on + .jca-tab::before { display: none; }
+.jca-tab:hover:not(.on) { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); }
+.jca-tab.on { height: 38px; background: var(--card); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 16%, var(--line)); box-shadow: 0 -4px 10px -6px color-mix(in srgb, var(--accent) 40%, transparent); z-index: 2; }
+.jca-tab.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--card); }
+.jca-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.jca-tab-ic { display: inline-grid; } .jca-tab-ic svg { width: 14px; height: 14px; }
+.jca-tab-l { overflow: hidden; text-overflow: ellipsis; }
+.jca-n { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; font-size: 10.5px; font-weight: 700; line-height: 18px; text-align: center; color: var(--muted); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.jca-tab.on .jca-n { color: #fff; background: var(--accent); }
+.jca-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border-radius: 14px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line)); box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 12px 26px -18px color-mix(in srgb, var(--accent) 45%, transparent); }
+.jca[data-act-tab=timeline] .jca-panel { border-top-left-radius: 4px; }
+.jca-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 12px 10px; scrollbar-width: thin; }
+.jca-scroll .pj-tl { padding-left: 0; }
+.jca-empty { padding: 24px 8px; text-align: center; }
+.jca-fold > summary { list-style: none; cursor: pointer; }
+.jca-fold > summary::-webkit-details-marker { display: none; }
+.jca-fold-n { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.jca-fold[open] > summary .jca-fold-n { color: #fff; background: var(--accent); }
+.jca-fold-in { margin: 0 0 6px 26px; padding-left: 10px; border-left: 2px solid color-mix(in srgb, var(--accent) 18%, transparent); }
+body:not(.wide) .jca { grid-template-columns: 1fr; }
+body:not(.wide) .jca-rail { flex-direction: row; justify-content: center; padding: 6px; }
+@media (prefers-reduced-motion: reduce) { .jca-rb, .jca-tab { transition: none; } .jca-rb:hover { transform: none; } }
+
+/* column-64: job card bottom tabs, bolder and stronger (same colours) */
+.jc-tabs .pj-tab { font-size: 14.5px; font-weight: 650; letter-spacing: -.005em; padding: 9px 12px; gap: 7px; }
+.jc-tabs .pj-tab.on { font-weight: 800; box-shadow: inset 0 -4px 0 var(--accent); }
+.jc-tabs .jc-tab-ic svg { width: 19px; height: 19px; stroke-width: 2.4; }
+.jc-tabs .pj-tab.on .jc-tab-ic svg { stroke-width: 2.7; }
+body:not(.wide) .jc-tabs .pj-tab { font-size: 13.5px; padding: 8px 7px; gap: 5px; }
+body:not(.wide) .jc-tabs .jc-tab-ic svg { width: 17px; height: 17px; }
+/* ----- The client card (the owner, 2026-12-01): one design inside a job card, on its own at the job card's size and
+   place, docked on the right as a split screen, or full page. Glossy avatar, quick actions, the details edited in
+   place beside the client's jobs and texts. ----- */
+.cc { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.cc-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "av who" "acts acts"; gap: 10px 14px; align-items: center; padding: 14px 16px; border-radius: 18px; position: relative; overflow: hidden; isolation: isolate;
+  background: radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, var(--accent) 16%, var(--card)), var(--card) 60%); border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 12px 26px -18px color-mix(in srgb, var(--accent) 55%, transparent); }
+.cc-av { grid-area: av; display: grid; place-items: center; width: 60px; height: 60px; border-radius: 18px; font-size: 22px; font-weight: 800; color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, .18);
+  background: radial-gradient(circle at 30% 22%, hsl(var(--h) 85% 82%) 0%, hsl(var(--h) 70% 62%) 45%, hsl(var(--h) 62% 44%) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -8px 18px rgba(0, 0, 0, .12), 0 10px 20px -10px hsl(var(--h) 60% 35% / .8); }
+.cc-who { grid-area: who; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cc-name { font-size: 20px; font-weight: 800; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-who > small { font-size: 13px; color: var(--muted); }
+.cc-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; } .cc-chips:empty { display: none; }
+.cc-chip { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.cc-chip.dne { color: #b91c1c; background: #fee2e2; } .cc-chip.via { color: var(--muted); background: color-mix(in srgb, var(--line) 60%, transparent); }
+.cc-acts { grid-area: acts; display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
+.cc-act { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 54px; padding: 6px 4px; border: 0; border-radius: 14px; color: #fff; font: inherit; font-size: 12.5px; font-weight: 700; text-decoration: none; cursor: pointer;
+  background: var(--gloss, var(--accent)); box-shadow: var(--gloss-edge, inset 0 1px 0 rgba(255, 255, 255, .4)), 0 10px 20px -12px rgba(91, 63, 224, .7); transition: transform .15s, filter .15s; }
+.cc-act:hover { transform: translateY(-1px); filter: brightness(1.06); }
+.cc-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.cc-act-ic { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: rgba(255, 255, 255, .2); } .cc-act-ic svg { width: 15px; height: 15px; }
+.cc-act.off, .cc-act[disabled] { opacity: .45; filter: saturate(.6); cursor: not-allowed; transform: none; }
+.cc-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.cc-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.cc-box { padding: 12px 14px; border-radius: 16px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -18px color-mix(in srgb, var(--accent) 45%, transparent); min-width: 0; }
+.cc-box-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; } .cc-box-h b { font-size: 14px; }
+.cc-rows { display: flex; flex-direction: column; }
+.cc-row { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 40px; }
+.cc-row + .cc-row { border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); }
+.cc-l { font-size: 12.5px; color: var(--muted); }
+.cc-v { min-width: 0; min-height: 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 9px; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.cc-v[role=button] { cursor: pointer; } .cc-v[role=button]:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.cc-v[role=button]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cc-v.long { white-space: pre-wrap; line-height: 1.45; padding-top: 6px; padding-bottom: 6px; }
+.cc-none { color: var(--muted); }
+.cc-tag { padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--accent); }
+.cc-in { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; }
+.cc .ct-jobs-sec { margin: 0; } .cc .ct-jobs-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.cc .tw-thread { margin: 0; }
+/* On its own. pop: the job card's size and place (and zoom); split: docked on the right; full: the whole window. */
+.cc-root { position: fixed; inset: 0; z-index: 62; pointer-events: none; }
+.cc-scrim { position: absolute; inset: 0; background: rgba(20, 16, 40, .42); pointer-events: auto; }
+.cc-card { --jcz: 1; zoom: var(--jcz); position: absolute; display: flex; flex-direction: column; pointer-events: auto; overflow: hidden; background: var(--bg); border-radius: 18px; box-shadow: 0 30px 80px -16px rgba(20, 10, 60, .5), 0 0 0 1px color-mix(in srgb, var(--accent) 10%, transparent); }
+@media (min-width: 1440px) and (min-height: 760px) { .cc-card { --jcz: 1.08; } }
+@media (min-width: 1700px) and (min-height: 880px) { .cc-card { --jcz: 1.16; } }
+@media (min-width: 2100px) and (min-height: 1080px) { .cc-card { --jcz: 1.28; } }
+.cc-card.cc-pop { top: calc(4vh / var(--jcz)); left: 0; right: 0; margin: 0 auto; width: min(860px, calc((100vw - 48px) / var(--jcz))); height: min(660px, calc(92vh / var(--jcz))); }
+.cc-card.cc-split { top: 0; right: 0; bottom: 0; width: calc(clamp(400px, 42vw, 760px) / var(--jcz)); border-radius: 0; border-left: 1px solid var(--line); box-shadow: -20px 0 50px -24px rgba(20, 10, 60, .45); }
+.cc-card.cc-full { inset: calc(2vh / var(--jcz)) calc(2vw / var(--jcz)); }
+body:not(.wide) .cc-card { inset: 0; border-radius: 0; zoom: 1; }
+.cc-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 14px 4px 18px; }
+.cc-bar-t { flex: 1; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cc-bar-acts { display: inline-flex; align-items: center; gap: 6px; }
+.cc-mode { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); background: var(--card); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.cc-mode span { display: inline-grid; color: var(--accent); } .cc-mode:hover { border-color: var(--accent); color: var(--accent); }
+.cc-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 18px 18px; scrollbar-width: thin; }
+.cc-split .cc-cols { grid-template-columns: 1fr; }
+.cc-full .cc-scroll { padding: 10px 28px 28px; } .cc-full .cc { max-width: 1100px; margin: 0 auto; width: 100%; }
+/* Docked: the job card and its backdrop keep clear of it, the same as the split screen does. */
+body.wide.cc-docked { --cc-w: clamp(400px, 42vw, 760px); }
+body.wide.cc-docked #projects:not(.pj-pop):not(.pj-solo) .pj-panel.jc { right: calc(var(--cc-w) / var(--jcz)); width: min(860px, calc((100vw - var(--cc-w) - 48px) / var(--jcz))); }
+body.wide.cc-docked .jc-scrim, body.wide.cc-docked #projects.pj-pop { right: var(--cc-w); }
+body.wide.cc-docked #projects.pj-pop .pj-main > .pj-panel.jc { width: min(860px, calc((100vw - var(--cc-w) - 48px) / var(--jcz))); }
+/* The app's menus and sheets (Edit all, + Make a job) open above the client card. */
+body:has(#ccPop) .sheet-wrap { z-index: 64; } body:has(#ccPop) #menu { z-index: 65; }
+/* Inside a job card: the same card, in the content area, under Back to job / Split screen / Full page. */
+.jcc-t { font-size: 15px; }
+.jcc-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 6px 2px; scrollbar-width: thin; }
+body.wide .pj-panel.jc .jc-main[data-tab=overview] > .jcc { flex: 1 1 auto; min-height: 0; }
+body:not(.wide) .cc-cols { grid-template-columns: 1fr; }
+@media (prefers-reduced-motion: reduce) { .cc-act { transition: none; } .cc-act:hover { transform: none; } }
+.cc-texts:not(:has(.tw-thread)) { display: none; } /* no texts and Twilio not connected: the thread removes itself */
+/* The Checklist builder (the owner, 2026-12-02: "start with a similar look of the checklist on the job cards, Work
+   tab"): a back pill and Save on top, then one glossy card with the name big at its head, the steps as the job card's
+   rows (a numbered circle, the words, up / down / ⋯), and the dashed "Add a step…" row at its foot. */
+.clb { display: flex; flex-direction: column; gap: 12px; max-width: 760px; margin: 0 auto; width: 100%; }
+.clb-top { display: flex; align-items: center; gap: 8px; }
+.clb-gap { flex: 1; }
+.clb-save { min-height: 40px; padding: 0 16px 0 10px; }
+.clb-hero { gap: 12px; padding: 16px 16px 14px; }
+.clb-head { display: flex; align-items: center; gap: 12px; }
+.clb-orb { flex: none; width: 44px; height: 44px; font-size: 20px; }
+.clb-name { flex: 1; min-width: 0; height: auto; min-height: 44px; padding: 4px 10px; border: 1.5px solid transparent; border-radius: 12px; background: transparent; box-shadow: none; font: inherit; font-size: 20px; font-weight: 800; letter-spacing: -.01em; color: var(--text); outline: none; transition: border-color .15s, background .15s; }
+.clb-name::placeholder { color: color-mix(in srgb, var(--muted) 70%, transparent); font-weight: 700; }
+.clb-name:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.clb-name:focus { border-color: var(--accent); background: var(--card); }
+.clb-count { flex: none; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.clb-count.none { color: var(--muted); background: color-mix(in srgb, var(--line) 60%, transparent); }
+.clb-line { display: block; height: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 35%, transparent), transparent); }
+.clb-rows { gap: 6px; }
+.clb-row .jcw-hit { cursor: text; }
+.clb-n { font-size: 12px; font-weight: 800; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); background: color-mix(in srgb, var(--accent) 6%, var(--card)); }
+.clb-row:hover .clb-n { border-color: var(--accent); }
+.clb-mv { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 14px; cursor: pointer; opacity: 0; transition: opacity .15s, background .15s; }
+.clb-row:hover .clb-mv, .clb-mv:focus-visible { opacity: 1; }
+.clb-mv:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--accent); }
+.clb-mv:disabled { visibility: hidden; }
+.clb-mv:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: none) { .clb-mv { opacity: .7; } }
+.clb-add input.jcw-add-step { flex: 1; min-width: 0; height: auto; min-height: 0; border: 0; border-radius: 0; background: none; box-shadow: none; padding: 0; font: inherit; font-size: 15px; color: var(--text); outline: none; }
+.clb-empty { margin: 4px 2px; }
+.clb-note { margin: 0 4px; font-size: 12.5px; color: var(--muted); }
+#split .clb-hero { padding: 14px 12px 12px; }
+@media (prefers-reduced-motion: reduce) { .clb-name, .clb-mv { transition: none; } }
+/* The Checklist tool's lists (the owner, 2026-12-02), the job card's checklist look, the same on the page and in the
+   split. (:is(#tool, #split) .clt … outweighs the old #tool .cls-* rules on the page.) */
+.clt { display: flex; flex-direction: column; gap: 12px; max-width: 980px; margin: 0 auto; width: 100%; }
+.clt-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.clt-tabs { align-self: center; }
+.clt-n { margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; display: inline-block; border-radius: 999px; font-size: 10.5px; font-weight: 700; line-height: 18px; text-align: center; color: var(--muted); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.jcw-seg-b.on .clt-n { color: #fff; background: var(--accent); }
+.clt-new { min-height: 38px; padding: 0 14px 0 8px; font-size: 13.5px; }
+.clt-lede { margin: 0 2px; font-size: 13px; color: var(--muted); max-width: 640px; }
+.clt-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+:is(#tool, #split) .clt .clt-card { min-height: 0; padding: 14px; gap: 10px; justify-content: flex-start; }
+.clt-card-h { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-width: 0; cursor: pointer; border-radius: 12px; }
+.clt-card-h:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.clt-card-h:hover .clt-card-t b { color: var(--accent); }
+.clt-card-t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.clt-card-t b { font-size: 15.5px; font-weight: 800; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clt-card-t small { font-size: 12px; color: var(--muted); }
+.clt-peek { gap: 4px; }
+.clt-peek-row { min-height: 0; padding: 6px 8px; border-radius: 10px; box-shadow: none; gap: 8px; }
+.clt-peek-row .jcw-box { width: 20px; height: 20px; font-size: 10.5px; }
+.clt-peek-row .jcw-text { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.clt-more { margin: 2px 0 0 8px; font-size: 12px; color: var(--muted); }
+.clt-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }
+.clt-go { min-height: 34px; padding: 0 14px 0 6px; font-size: 13px; }
+.clt-go .jcr-ic { width: 24px; height: 24px; }
+.clt-empty { max-width: 520px; margin: 8px auto; }
+.clt-runs { gap: 6px; }
+:is(#tool, #split) .clt .clt-run { width: 100%; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(120px, 34%); align-items: center; gap: 12px; min-height: 58px; padding: 8px 14px 8px 10px; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.clt-run:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.clt-run:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.clt-run.off { opacity: .7; }
+.clt-run-orb { width: 36px; height: 36px; font-size: 16px; }
+.clt-run-t { display: flex; flex-direction: column; min-width: 0; }
+.clt-run-t b { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clt-run-t small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clt-run-prog { padding: 0; }
+.clt-done-h { margin-top: 6px; }
+.clt-run-name { font-size: 18px; }
+:is(#tool, #split) .clt-runview .cls-head { margin: 0; }
+#split .clt-cards { grid-template-columns: 1fr; }
+#split .clt .clt-run { grid-template-columns: auto minmax(0, 1fr) 110px; }
+/* A checklist step's tools (the owner, 2026-12-02). In the builder: each tool is a small chip on its step (tap to take
+   it off), with a round + after them to add another. On the job card: a camera only where it was added, and a hard
+   stop marked on its step, with the steps after it locked (a small lock, "After the hard stop") until it's ticked. */
+.clb-tools { flex: none; display: inline-flex; align-items: center; gap: 5px; }
+.clb-tool { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px 0 7px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line)); background: color-mix(in srgb, var(--accent) 8%, var(--card)); color: var(--accent); font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.clb-tool span { display: inline-grid; } .clb-tool svg { width: 13px; height: 13px; }
+.clb-tool:hover { border-color: #e5484d; color: #e5484d; background: #fee2e2; text-decoration: line-through; }
+.clb-tool-stop { color: #b91c1c; border-color: #fecaca; background: #fef2f2; }
+.clb-tool:focus-visible, .clb-tool-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.clb-tool-add { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1.5px dashed color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 50%; background: none; color: var(--accent); cursor: pointer; transition: background .15s, border-color .15s, transform .15s; }
+.clb-tool-add svg { width: 13px; height: 13px; }
+.clb-tool-add:hover { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); transform: scale(1.06); }
+.clb-row.is-stop { border-color: #fecaca; box-shadow: inset 3px 0 0 #ef4444; }
+#split .clb-tool-l { display: none; } #split .clb-tool { padding: 0 7px; }
+/* The job card. */
+.jcw-stop { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 2px 8px 2px 6px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: .02em; color: #b91c1c; background: #fee2e2; white-space: nowrap; }
+.jcw-stop span { display: inline-grid; } .jcw-stop svg { width: 12px; height: 12px; }
+.jcw-row.is-stop:not(.done) { border-color: #fecaca; box-shadow: inset 3px 0 0 #ef4444, 0 1px 2px rgba(15, 23, 42, .04); }
+.jcw-row.locked { background: color-mix(in srgb, var(--line) 22%, var(--card)); }
+.jcw-row.locked .jcw-hit { cursor: not-allowed; }
+.jcw-row.locked .jcw-text { color: var(--muted); }
+.jcw-row.locked .jcw-box { border-style: dashed; color: var(--muted); }
+.jcw-row.locked .jcw-hit:hover .jcw-box { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.jcw-wait { color: #b91c1c; opacity: .8; }
+.jcw-row.nudge { animation: jcwNudge .45s ease; }
+@keyframes jcwNudge { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+@media (prefers-reduced-motion: reduce) { .clb-tool, .clb-tool-add { transition: none; } .jcw-row.nudge { animation: none; } }
+/* A step's docs (the owner, 2026-12-02): in the builder a blue chip per doc (its name; tap for Open or take it off);
+   on the job card a doc chip on the step that opens it. */
+.clb-tool-doc { color: #1d4ed8; border-color: #bfdbfe; background: #eff6ff; max-width: 180px; }
+.clb-tool-doc .clb-tool-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.clb-tool-doc:hover { color: #1d4ed8; border-color: #93c5fd; background: #dbeafe; text-decoration: none; }
+.jcw-doc { flex: none; display: inline-flex; align-items: center; gap: 5px; max-width: 170px; height: 28px; margin-right: 2px; padding: 0 10px 0 7px; border-radius: 999px; border: 1px solid #bfdbfe; background: #eff6ff; color: #1d4ed8; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background .15s, border-color .15s; }
+.jcw-doc span { display: inline-grid; } .jcw-doc svg { width: 13px; height: 13px; }
+.jcw-doc .jcw-doc-l { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.jcw-doc:hover { background: #dbeafe; border-color: #93c5fd; }
+.jcw-doc:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#split .clb-tool-doc .clb-tool-l { display: block; max-width: 90px; }
+@media (prefers-reduced-motion: reduce) { .jcw-doc { transition: none; } }
+/* Pick a step doc from Kloomie (the owner, 2026-12-02): search, then the team's Docs and Files, a row each. */
+.sdp-q { width: 100%; box-sizing: border-box; }
+.sdp-list { display: flex; flex-direction: column; gap: 4px; max-height: min(60vh, 460px); overflow-y: auto; margin-top: 4px; }
+.sdp-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 10px; border: 1px solid transparent; border-radius: 12px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sdp-row:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); border-color: color-mix(in srgb, var(--accent) 18%, var(--line)); }
+.sdp-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sdp-ic { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: #1d4ed8; background: #eff6ff; }
+.sdp-t { display: flex; flex-direction: column; min-width: 0; }
+.sdp-t b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sdp-t small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A small pop-up list beside the button that opened it (pickPop; the owner, 2026-12-02: "the scroll down window can pop
+   up right there next to the button, just using it to add something from a list"). Above cards, sheets and menus. */
+.pp { position: fixed; z-index: 90; display: flex; flex-direction: column; gap: 6px; padding: 8px; box-sizing: border-box; border-radius: 14px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line)); box-shadow: 0 18px 44px -12px rgba(20, 10, 60, .35), 0 2px 6px rgba(20, 10, 60, .08); animation: ppIn .12s ease-out; }
+@keyframes ppIn { from { opacity: 0; transform: translateY(-4px); } }
+.pp-h { display: flex; align-items: center; gap: 6px; padding: 0 2px 0 4px; }
+.pp-h b { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-x { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.pp-x:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--text); } .pp-x svg { width: 14px; height: 14px; }
+.pp-q { width: 100%; box-sizing: border-box; min-height: 36px; font-size: 14px; }
+.pp-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.pp-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; }
+.pp-g { padding: 6px 6px 2px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.pp-row { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; padding: 5px 8px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pp-row:hover, .pp-row.on { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.pp-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pp-ic { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: #1d4ed8; background: #eff6ff; } .pp-ic svg { width: 14px; height: 14px; }
+.pp-t { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.pp-t b { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-t small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-foot { margin-top: 2px; border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 0 0 10px 10px; }
+.pp-foot b { color: var(--accent); }
+.pp-empty { margin: 8px 6px; font-size: 12.5px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .pp { animation: none; } }
+.pp .pp-row { justify-content: flex-start; } .pp .pp-t { align-items: flex-start; text-align: left; }
+.pp .pp-row { flex-direction: row; align-items: center; border-bottom: 0; } /* .pj-pick-row (kept for tests) lays rows out as a column */
+/* The Checklist builder's "When it's done" (the owner, 2026-12-02): a card under the steps with the sign-off switch
+   (and who signs, when it's on) and the reminders & tips list. On the job card: the checklist's tips top "Before you
+   leave", the crew's confirm is a big tick row, and a needed customer sign-off is marked. */
+.clb-finish { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 20px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -18px color-mix(in srgb, var(--accent) 45%, transparent); }
+.clb-fin-h { display: flex; align-items: baseline; gap: 8px; } .clb-fin-h b { font-size: 15px; } .clb-fin-h small { font-size: 12px; color: var(--muted); }
+.clb-fin-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 4%, var(--card)); border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); }
+.clb-fin-row.on { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
+.clb-fin-ic { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.clb-fin-ic svg { width: 17px; height: 17px; }
+.clb-fin-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.clb-fin-t b { font-size: 14px; } .clb-fin-t small { font-size: 12px; color: var(--muted); }
+.clb-sw { flex: none; }
+.clb-who { align-self: flex-start; margin-left: 46px; min-width: 260px; }
+.clb-fin-rems { background: none; border-color: transparent; padding: 4px 12px 0; }
+.clb-rems { margin: 0 0 0 46px; }
+.clb-rem-add { margin-left: 46px; min-height: 40px; }
+.clb-rem-add input.clb-rem-in { flex: 1; min-width: 0; height: auto; min-height: 0; border: 0; border-radius: 0; background: none; box-shadow: none; padding: 0; font: inherit; font-size: 14px; color: var(--text); outline: none; }
+#split .clb-who, #split .clb-rems, #split .clb-rem-add { margin-left: 0; }
+/* The job card. */
+.jcw-tips { border-color: color-mix(in srgb, var(--accent) 25%, var(--line)); background: color-mix(in srgb, var(--accent) 4%, var(--card)); }
+.jcw-tip .jcw-rem-dot { background: var(--accent); }
+.jcw-ack { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 10px; border-radius: 12px; border: 1.5px solid color-mix(in srgb, var(--accent) 30%, var(--line)); background: var(--card); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.jcw-ack .jcw-box { width: 22px; height: 22px; }
+.jcw-ack.on { border-color: #16a34a; background: #f0fdf4; }
+.jcw-ack.on .jcw-box { background: #16a34a; border-color: #16a34a; color: #fff; }
+.jcw-ack .jcr-two small { font-weight: 500; }
+.jcw-ack:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jcw-need { margin: -2px 2px 0; font-size: 11.5px; font-weight: 600; color: #b45309; }
+.jcw-finish-acts.needs-sign [data-act=jc-signoff] { box-shadow: 0 0 0 2px #f59e0b, var(--gloss-edge, inset 0 1px 0 rgba(255, 255, 255, .4)); }
+.clb-sw[aria-checked=true] { background: var(--accent); } .clb-sw[aria-checked=true] i { transform: translateX(18px); }
+/* The Tools dropdown (the owner, 2026-12-02: "two columns, each tool has an icon on the left side and its title on the
+   right side, like a profile pic"): a two-column grid; each tool a round, glossy icon in its own colour beside its
+   name; the heading and the note under it span both columns. The description shows on hover (toolTips). */
+#menu:has(.tool-drop-item) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 4px; width: 372px; max-width: calc(100vw - 16px); padding: 8px; box-sizing: border-box; }
+#menu:has(.tool-drop-item) > .mh { grid-column: 1 / -1; padding: 2px 8px 6px; }
+#menu:has(.tool-drop-item) > .mh:last-child { padding: 8px 8px 2px; margin-top: 4px; border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); font-size: 11.5px; line-height: 1.4; white-space: normal; }
+#menu:has(.tool-drop-item) > button { display: flex; align-items: center; min-width: 0; min-height: 50px; padding: 6px 8px; border-radius: 12px; }
+#menu:has(.tool-drop-item) > button:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+#menu:has(.tool-drop-item) > button.on { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+#menu .tool-drop-item { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: none; width: 100%; }
+#menu .tool-drop-item .tab-ic { --tc: var(--accent); flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin: 0; border-radius: 50%; color: #fff;
+  background: radial-gradient(circle at 32% 25%, color-mix(in srgb, var(--tc) 55%, #fff) 0%, var(--tc) 55%, color-mix(in srgb, var(--tc) 75%, #000) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 4px 10px -4px color-mix(in srgb, var(--tc) 80%, transparent); }
+#menu .tool-drop-item .tab-ic svg { width: 17px; height: 17px; }
+#menu .tool-drop-t { min-width: 0; font-size: 13.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#menu .tool-drop-item[data-tool=chat] .tab-ic { --tc: #3b82f6; }
+#menu .tool-drop-item[data-tool=column] .tab-ic { --tc: #6366f1; }
+#menu .tool-drop-item[data-tool=checklist] .tab-ic { --tc: #16a34a; }
+#menu .tool-drop-item[data-tool=whiteboard] .tab-ic { --tc: #f59e0b; }
+#menu .tool-drop-item[data-tool=templates] .tab-ic { --tc: #8b5cf6; }
+#menu .tool-drop-item[data-tool=inventory] .tab-ic { --tc: #0d9488; }
+#menu .tool-drop-item[data-tool=bills] .tab-ic { --tc: #059669; }
+#menu .tool-drop-item[data-tool=analytics] .tab-ic { --tc: #ec4899; }
+#menu .tool-drop-item[data-tool=email] .tab-ic { --tc: #0ea5e9; }
+#menu .tool-drop-item[data-tool=meetings] .tab-ic { --tc: #a855f7; }
+#menu .tool-drop-item[data-tool=map] .tab-ic { --tc: #ef4444; }
+#menu .tool-drop-item[data-tool=vault] .tab-ic { --tc: #475569; }
+@media (max-width: 420px) { #menu:has(.tool-drop-item) { width: calc(100vw - 16px); } }
+/* The builder's top (the owner, 2026-12-02): Services and Category rows above the steps card. Chips for what's picked
+   (× to take off), a dashed "+" pill to add, and Category › Sub-category. Saved checklists group under their category. */
+.clb-where { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+.clb-where-row { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.clb-where-l { flex: none; width: 74px; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.clb-chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.clb-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 9%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line)); font-size: 13px; font-weight: 600; color: var(--text); }
+.clb-chip-x { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.clb-chip-x:hover { background: #fee2e2; color: #e5484d; } .clb-chip-x svg { width: 11px; height: 11px; }
+.clb-cat { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 16%, var(--card)), color-mix(in srgb, var(--accent) 9%, var(--card))); color: var(--accent); }
+.clb-sub { background: var(--card); }
+.clb-sep { color: var(--muted); font-weight: 700; }
+.clb-add-pill { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px 0 9px; border-radius: 999px; border: 1.5px dashed color-mix(in srgb, var(--accent) 40%, transparent); background: none; color: var(--accent); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.clb-add-pill span { display: inline-grid; } .clb-add-pill svg { width: 13px; height: 13px; }
+.clb-add-pill:hover { border-style: solid; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.clb-add-pill:focus-visible, .clb-chip-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#split .clb-where-l { width: 64px; }
+.clt-cats { display: flex; flex-direction: column; gap: 14px; }
+.clt-cat { display: flex; flex-direction: column; gap: 8px; }
+.clt-cat-h { padding: 0 2px; }
+/* The service editor as a card (the owner, 2026-12-02): the job card's size and place (.cc-card.cc-pop). Head: the icon in
+   a glossy orb (type an emoji, or + for the library), the name big, Save. Body: two columns, what's billed on the left,
+   the checklist on the right (the picked one as a little checklist card, or Choose / Create one here). */
+body:has(#svcEd) .sheet-wrap { z-index: 64; } body:has(#svcEd) #menu { z-index: 65; }
+.sve-head { flex: none; display: flex; align-items: center; gap: 14px; padding: 16px 16px 10px 20px; }
+.sve-orb { position: relative; flex: none; width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center;
+  background: radial-gradient(circle at 30% 22%, color-mix(in srgb, var(--accent) 30%, #fff) 0%, color-mix(in srgb, var(--accent) 18%, var(--card)) 60%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 8px 18px -10px color-mix(in srgb, var(--accent) 70%, transparent); }
+.sve-orb input.sve-icon { width: 56px; height: 56px; padding: 0; border: 0; border-radius: 18px; background: none; box-shadow: none; text-align: center; font-size: 28px; outline: none; }
+.sve-orb input.sve-icon:focus { box-shadow: 0 0 0 2px var(--accent); }
+.sve-icon-pick { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: #fff; cursor: pointer; box-shadow: 0 0 0 2px var(--card); }
+.sve-icon-pick svg { width: 12px; height: 12px; }
+.sve-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sve-title small { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding-left: 10px; }
+.sve-title input.sve-name { width: 100%; box-sizing: border-box; height: auto; min-height: 42px; padding: 2px 10px; border: 1.5px solid transparent; border-radius: 12px; background: transparent; box-shadow: none; font: inherit; font-size: 22px; font-weight: 800; letter-spacing: -.01em; color: var(--text); outline: none; }
+.sve-title input.sve-name:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.sve-title input.sve-name:focus { border-color: var(--accent); background: var(--card); }
+.sve-save { flex: none; min-height: 42px; padding: 0 16px 0 10px; }
+.sve-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; padding: 4px 20px 20px; overflow: hidden; }
+.sve-col { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 2px 4px 4px 2px; scrollbar-width: thin; }
+.sve-sec { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -18px color-mix(in srgb, var(--accent) 45%, transparent); }
+.sve-sec-h { display: flex; flex-direction: column; line-height: 1.3; } .sve-sec-h b { font-size: 14px; } .sve-sec-h small { font-size: 12px; color: var(--muted); }
+.sve-sec textarea, .sve-sec select { width: 100%; box-sizing: border-box; }
+.sve-col > .btn.danger { align-self: flex-start; }
+.sve-cl { display: flex; flex-direction: column; }
+.sve-cl-card { gap: 10px; padding: 12px 12px 10px; box-shadow: none; }
+.sve-cl-peek { list-style: none; margin: 0; padding: 0; gap: 4px; }
+.sve-tool { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: auto; border-radius: 7px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.sve-tool svg { width: 12px; height: 12px; } .sve-tool + .sve-tool { margin-left: 4px; }
+.sve-cl-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sve-cl-acts.center { justify-content: center; margin-top: 4px; }
+.sve-go { min-height: 36px; padding: 0 14px 0 8px; font-size: 13px; }
+.sve-go .jcr-ic { width: 24px; height: 24px; }
+.sve-cl-none { padding: 20px 14px; box-shadow: none; }
+.sve-cl-name { flex: 1; min-width: 0; height: auto; min-height: 38px; padding: 2px 8px; border: 1.5px solid transparent; border-radius: 10px; background: transparent; box-shadow: none; font: inherit; font-size: 16px; font-weight: 800; color: var(--text); outline: none; }
+.sve-cl-name:focus { border-color: var(--accent); background: var(--card); }
+.sve-cl-rows { gap: 4px; }
+.sve-cl-rows .jcw-row { min-height: 0; } .sve-cl-rows .jcw-hit { min-height: 40px; cursor: default; }
+.sve-cl-new .clb-add input.jcw-add-step { flex: 1; min-width: 0; height: auto; min-height: 0; border: 0; border-radius: 0; background: none; box-shadow: none; padding: 0; font: inherit; font-size: 14px; color: var(--text); outline: none; }
+body:not(.wide) .sve-body { grid-template-columns: 1fr; overflow-y: auto; } body:not(.wide) .sve-col { overflow: visible; }
+/* Beside the split (Edit in Checklist opens the builder there): the card and its scrim keep clear of it. */
+body.wide.split-on:not(.split-full) #svcEd .cc-card.cc-pop { right: calc((var(--skd-w, 0px) + var(--split-w)) / var(--jcz)); width: min(860px, calc((100vw - var(--skd-w, 0px) - var(--split-w) - 48px) / var(--jcz))); }
+body.wide.split-on:not(.split-full) #svcEd .cc-scrim { right: calc(var(--skd-w, 0px) + var(--split-w)); }
+.sve-cl-acts .linkish { border: 0; background: none; padding: 4px 6px; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; } .sve-cl-acts .linkish:hover { color: #e5484d; }
+/* Calendar: Views and Team in the top row beside Month | Week | Day (the owner, 2026-12-02), not a row of their own. */
+.day-top .day-modes { margin-right: 0; }
+.day-top .cal-layers { display: flex; align-items: center; gap: 6px; padding: 0; margin-right: auto; }
+.day-top .cal-layers.hidden { display: none; }
+.day-top:has(.cal-layers.hidden) > :first-child { margin-right: auto; }
+.day-top .cal-views-menu { left: 0; top: calc(100% + 6px); }
+
+/* Report an issue (job issues): the form on the card's page and in the phone sheet. */
+.jci-form { display: flex; flex-direction: column; gap: 14px; }
+.jci-sec { display: flex; flex-direction: column; gap: 8px; }
+.jci-sec h4 { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+.jci-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.jci-chip { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.jci-chip.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--card)); color: var(--accent); }
+.jci-text { width: 100%; box-sizing: border-box; min-height: 84px; resize: vertical; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 15px; }
+.jci-opt, .jci-step { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 14.5px; cursor: pointer; }
+.jci-steps { display: flex; flex-direction: column; gap: 4px; padding-left: 26px; }
+.jci-step { padding: 2px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
+.jci-step.on { border-color: var(--accent); }
+.jci-photo-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.jci-add { align-self: flex-start; }
+.jci-thumbs { display: flex; gap: 6px; flex-wrap: wrap; }
+.jci-th { position: relative; width: 48px; height: 48px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: var(--card); }
+.jci-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.jci-th.busy { opacity: .5; animation: jci-pulse 1s ease-in-out infinite; }
+.jci-th-x { position: absolute; top: 0; right: 0; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 0 0 0 8px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 14px; line-height: 1; cursor: pointer; }
+@keyframes jci-pulse { 50% { opacity: .2; } }
+.jci-bigs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.jci-big { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 64px; padding: 8px 10px; border-radius: 14px; border: 2px solid var(--line); background: var(--card); color: var(--text); font: inherit; cursor: pointer; text-align: center; }
+.jci-big b { font-size: 16px; }
+.jci-big small { color: var(--muted); font-size: 12px; }
+.jci-stop.on { border-color: var(--danger, #e5484d); background: color-mix(in srgb, var(--danger, #e5484d) 14%, var(--card)); }
+.jci-keep.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--card)); }
+.jci-loc { color: var(--muted); font-size: 12.5px; }
+.jci-err { margin: 0; }
+.jci-send { min-height: 44px; }
+@media (max-width: 480px) { .jci-bigs { grid-template-columns: 1fr; } }
+
+/* Work -> Issues (job issues): the list, one issue's page, step flags and the red badge. */
+.clt-n.alert, .jcw-seg-b.on .clt-n.alert { color: #fff; background: #dc2626; }
+.jci-list, .jci-detail { display: flex; flex-direction: column; gap: 10px; }
+.jci-new { align-self: flex-start; }
+.jci-group { display: flex; flex-direction: column; gap: 8px; }
+.jci-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 12px; text-align: left; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; cursor: pointer; }
+.jci-row:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.jci-row.closed { opacity: .75; }
+.jci-row-ic { flex: none; }
+.jci-row-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.jci-row-t b { font-size: 13.5px; }
+.jci-row-x { font-size: 14px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.jci-row-t small { color: var(--muted); font-size: 12px; }
+.jci-chip-s { flex: none; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--muted); background: color-mix(in srgb, var(--line) 40%, var(--card)); white-space: nowrap; }
+.jci-chip-s.st-open { color: #b91c1c; background: #fee2e2; }
+.jci-chip-s.st-assigned { color: #b45309; background: #fef3c7; }
+.jci-chip-s.st-resolved { color: #1d4ed8; background: #dbeafe; }
+.jci-chip-s.st-dispod { color: #15803d; background: #dcfce7; }
+.jci-d-h { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.jci-d-h .jci-chip-s { margin-left: auto; }
+.jci-d-text { margin: 0; font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.jci-facts { display: grid; gap: 6px; }
+.jci-fact { display: flex; flex-direction: column; font-size: 13.5px; overflow-wrap: anywhere; }
+.jci-fact small { color: var(--muted); font-size: 11.5px; font-weight: 700; }
+.jci-map { color: var(--accent); font-weight: 600; font-size: 13.5px; }
+.jci-thumbs .jci-th { padding: 0; border: 0; background: none; cursor: pointer; }
+.jci-d-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.jci-d-acts .jcr-btn { padding: 0 14px; }
+.jci-lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.jci-lines b { color: var(--text); }
+.jci-flag { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; padding: 1px 7px 1px 5px; border-radius: 999px; font-size: 11px; font-weight: 800; color: #b45309; background: #fef3c7; white-space: nowrap; }
+.jci-flag.stop { color: #b91c1c; background: #fee2e2; }
+.jci-flag svg { width: 11px; height: 11px; }
+.jcw-row.issue-locked { border-color: #fecaca; }
+.pj-tl-ic svg { width: 14px; height: 14px; vertical-align: middle; }
+
+/* Jobs → Issues (2026-12-02) */
+.jbi-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.jbi-seg { display: inline-flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.jbi-seg button { padding: 6px 12px; white-space: nowrap; }
+.jbi-mine { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; color: var(--muted); cursor: pointer; font: inherit; }
+.jbi-mine.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.jbi-list { display: flex; flex-direction: column; gap: 8px; }
+.jbi-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.jbi-row.closed { opacity: .75; }
+.jbi-mark { flex: none; font-size: 18px; line-height: 1.3; }
+.jbi-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.jbi-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.jbi-top small, .jbi-t > small { color: var(--muted); }
+.jbi-job { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--accent); cursor: pointer; text-align: left; }
+.jbi-x { overflow-wrap: anywhere; }
+.jbi-acts { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.jbi-who { font-size: 13px; color: var(--muted); }
+@media (max-width: 600px) { .jbi-row { flex-wrap: wrap; } .jbi-acts { flex-direction: row; width: 100%; justify-content: flex-end; } }

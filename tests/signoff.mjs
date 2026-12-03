@@ -66,6 +66,10 @@ let rec = r.body.record;
 let v = rec?.values[sigF.id];
 ok(r.status === 200 && v.name === 'Maria Lopez' && v.how === 'in person' && v.itemId && v.signId && v.image === PNG, 'signed in person: the field fills in with the signed PDF');
 ok(rec.values[F('status').id] === done.id, 'and the job moved to Done');
+{ // The signed PDF is kept with the job's files (its stack: Docs on the job card, the owner, 2026-11-30), not loose in the team's.
+  const st1 = (await jo('GET', '/state')).body, pit = (st1.items || []).find((x) => x.id === v.itemId);
+  ok(!!rec.stackId && pit?.stackId === rec.stackId, `the signed PDF is in the job’s files (stack ${pit?.stackId} vs ${rec.stackId})`);
+}
 const sg = (await jo('GET', '/signs')).body.find((x) => x.id === v.signId);
 ok(sg && sg.status === 'signed' && sg.inPerson && sg.checks.join() === 'c0', 'kept as a signed request, with only real ticks');
 const pdf = await fetch(sg.link.replace('/sign/', '/api/public/sign/') + '/signed');

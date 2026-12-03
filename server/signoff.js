@@ -283,7 +283,7 @@ export function signoffModule(d) {
       });
       const bytes = Buffer.from(await doc.save());
       await d.writeSignFiles(x, r.bytes, bytes);
-      const item = await d.addPdf({ wsId: ws.id, member: auth.member, memberId: auth.memberId, device: 'Sign-off', deviceId: null }, bytes, x.name.replace(/\.pdf$/i, '') + ' (signed).pdf', {});
+      const item = await d.addPdf({ wsId: ws.id, member: auth.member, memberId: auth.memberId, device: 'Sign-off', deviceId: null }, bytes, x.name.replace(/\.pdf$/i, '') + ' (signed).pdf', { stackId: at.rec.stackId }); // kept with the job's files (its Docs)
       Object.assign(x, { signedAt: Date.now(), signedName: signer.name, signedHash: d.sha256(bytes), signedItemId: item.id, itemId: item.id });
       db.signs[x.id] = x;
       await finish(x, item, signer.name, sig);
@@ -312,7 +312,7 @@ export function signoffModule(d) {
         id: rid(), wsId: ws.id, memberId: auth.memberId, by: auth.member, itemId: null, name: fileName(r), title: r.title, signer, message: cleanText(body.message, 2000),
         fields: r.fields.map((f) => ({ id: f.id || rid(6), type: kinds[f.type], page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, ...(f.label ? { label: f.label } : {}) })),
         pages: r.pages, token: rid(24), hash: d.sha256(r.bytes), status: 'sent', events: [], createdAt: Date.now(), expiresAt: Date.now() + d.SIGN_DAYS * 86_400_000,
-        recordId: at.rec.id, fieldId: at.f.id, projectId: at.p.id,
+        recordId: at.rec.id, fieldId: at.f.id, projectId: at.p.id, stackId: at.rec.stackId || null, // the signed copy goes in the job's files
       };
       await d.writeSignFiles(x, r.bytes, null);
       d.signEvent(x, `Sent by ${auth.member} (${ws.name}) from ${at.p.name}: ${recName(at)}`, req);

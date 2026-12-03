@@ -626,7 +626,7 @@
     } else if (msg.type === 'checklists') {
       // Someone changed the team's saved checklists: fetched again (now, if the Checklist tool is open).
       CLS.list = null;
-      if (toolOpen === 'checklist') renderTool();
+      if (toolOpen === 'checklist' || splitOpen === 'checklist') renderTool();
     } else if (msg.type === 'services') {
       // An owner or admin changed the team's services: fetched again when next needed (now, if Services is open).
       SVC.list = null;
@@ -702,7 +702,7 @@
       else list.push(x);
       renderCamps();
       renderDay();
-      if (toolOpen === 'checklist') renderTool();
+      if (toolOpen === 'checklist' || splitOpen === 'checklist') renderTool();
       refreshLinks();
       if (pinned('camp:' + x.id)) renderTabs();
     } else if (msg.type === 'campaign:remove' || msg.type === 'goal:remove' || msg.type === 'attempt:remove' || msg.type === 'list:remove') {
@@ -4409,11 +4409,11 @@
     D.shelf = h('div', { class: 'sv-shelf hidden' });
     D.scroll.addEventListener('dragover', (ev) => { if (MO.drag?.preset) ev.preventDefault(); });
     D.scroll.addEventListener('drop', (ev) => dropPreset(ev));
-    D.top = h('div', { class: 'day-top' }, D.seg, D.svBtn);
+    // Views and Team sit in the top row beside Month | Week | Day (the owner, 2026-12-02: save the row under it).
     D.layers = h('div', { class: 'cal-layers', role: 'group', 'aria-label': 'Show on the calendar' });
+    D.top = h('div', { class: 'day-top' }, D.seg, D.layers, D.svBtn);
     root.append(
       D.top,
-      D.layers,
       D.shelf,
       D.head = h('div', { class: 'day-head' },
         D.prevBtn = h('button', { class: 'icon-btn', 'aria-label': 'Previous day', html: I.left, onclick: () => goDay(dayStep(-1)) }),
@@ -4522,7 +4522,7 @@
     if (D.sub === 'team') { D.sub = 'schedule'; store.set('daySub', 'schedule'); if (canTeam()) setTimeout(() => openTeam(), 0); }
     for (const b of D.seg.children) { b.classList.toggle('on', b.dataset.view === dayMode()); if (b.dataset.view === 'crew') b.classList.toggle('hidden', !crewOk()); }
     // To-do (Home's sub-tab) has Home's Today | To-do where Calendar has its views, and no dates or layers.
-    D.top.replaceChildren(D.sub === 'tasks' ? homeSubs('todo') : D.seg, D.svBtn);
+    D.top.replaceChildren(D.sub === 'tasks' ? homeSubs('todo') : D.seg, D.layers, D.svBtn);
     $('#day').classList.toggle('is-todo', D.sub === 'tasks');
     D.head.classList.toggle('hidden', D.sub === 'tasks');
     D.layers.classList.toggle('hidden', D.sub === 'tasks' || crewOn());
@@ -14414,7 +14414,11 @@ Drag to move · pull the right edge to change how long` },
       !chips && !cgroups().length ? h('small', { class: 'ct-rail-hint' }, 'Sort people beyond sales: vendors, inspectors, your lawyer, partners, mentors.') : null);
   }
   // One contact, new or to change. A connector's own details are changed there (PSS, Google).
-  function contactSheet(x) {
+  // A contact opens as its client card (the owner, 2026-12-01: "when opening client information card from the list or
+  // anywhere I want the client card to be same size and position" as the job card). A new one, and "Edit all fields",
+  // still use the form (contactEditSheet).
+  function contactSheet(x) { return x ? openContactCard(x) : contactEditSheet(null); }
+  function contactEditSheet(x) {
     const from = !!x?.via;
     const owned = x?.owns || [];
     const f = {};
@@ -14497,6 +14501,135 @@ Drag to move · pull the right edge to change how long` },
     wrap.append(h('small', { class: 'hint' }, 'Texts'), list,
       S.texting?.connected === false ? h('p', { class: 'day-hint' }, 'Connect Twilio in Apps & Integrations to text from Kloomie.') : !x.phone ? h('p', { class: 'day-hint' }, 'Add a phone number to text them.') : h('div', { class: 'tw-send' }, box, h('button', { type: 'button', class: 'btn small primary-btn', onclick: sendIt, disabled: !!x.dne }, 'Send')));
     return wrap;
+  }
+  // ----- The client card (the owner, 2026-12-01). One design, four places: inside a job card (its client), on its own
+  // the size and place of a job card, docked on the right as a split screen, or full page. Head: a glossy avatar, the
+  // name, company and tags, and quick actions (call, text, email, directions, new job). Then the details, each edited in
+  // place (owners and admins; a field Google or PSS owns stays theirs), beside the client's jobs and texts. -----
+  const CC = { id: null, mode: 'pop' };
+  const CC_IC = {
+    call: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>',
+    text: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+    email: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+    map: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-8-8 18-2-8z"/></svg>',
+    job: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>',
+    split: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>',
+    full: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>',
+    pop: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>',
+  };
+  const ccOf = (id) => (S.contacts || []).find((y) => y.id === id) || null;
+  const ccHue = (id) => [...String(id)].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 360;
+  const ccInitials = (x) => contactName(x).split(/\s+/).filter((w) => /\w/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+  // The card's content, wherever it's shown. redraw() is how this place draws itself again after a save.
+  function ccBody(x, redraw) {
+    const from = !!x.via, owned = x.owns || [];
+    const mayEdit = (k) => amAdmin() && !(from && owned.includes(k));
+    const save = async (patch) => {
+      try {
+        const y = await api('PATCH', '/contacts/' + x.id, patch);
+        S.contacts = [...(S.contacts || []).filter((z) => z.id !== y.id), y];
+        if (toolOpen === 'contacts') renderTool();
+        redraw();
+      } catch (e) { toast(e.message); }
+    };
+    const ROWS = [['phone', 'Phone', 'tel'], ['email', 'Email', 'email'], ['address', 'Address'], ['city', 'City'], ['company', 'Company'], ['source', 'Source'], ['tags', 'Tags'], ['note', 'Note', 'long']];
+    const row = ([k, label, kind]) => {
+      const raw = k === 'tags' ? (x.tags || []).join(', ') : x[k] || '';
+      const val = h('div', { class: 'cc-v' + (raw ? '' : ' is-empty') + (kind === 'long' ? ' long' : ''), role: mayEdit(k) ? 'button' : null, tabindex: mayEdit(k) ? '0' : null },
+        raw ? (k === 'tags' ? (x.tags || []).map((tg) => h('span', { class: 'cc-tag' }, tg)) : raw) : mayEdit(k) ? h('span', { class: 'jcd-add' }, 'Add') : h('span', { class: 'cc-none' }, '—'));
+      const edit = () => {
+        if (!mayEdit(k) || val.querySelector('input, textarea')) return;
+        const inp = h(kind === 'long' ? 'textarea' : 'input', { class: 'cc-in', value: raw, rows: kind === 'long' ? 3 : null, type: kind === 'tel' || kind === 'email' ? kind : 'text', 'aria-label': label });
+        if (kind === 'long') inp.value = raw;
+        let done = false;
+        const finish = (keep) => { if (done) return; done = true; const v = inp.value.trim(); if (keep && v !== raw) save({ [k]: v }); else redraw(); };
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (kind !== 'long' || e.metaKey || e.ctrlKey)) { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.stopPropagation(); finish(false); } });
+        inp.addEventListener('blur', () => finish(true));
+        val.replaceChildren(inp);
+        inp.focus();
+      };
+      val.addEventListener('click', edit);
+      val.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); edit(); } });
+      return h('div', { class: 'cc-row', 'data-k': k }, h('span', { class: 'cc-l' }, label), val);
+    };
+    const where = [x.address, x.city].filter(Boolean).join(', ');
+    const act = (k, label, href, run, off) => h(href && !off ? 'a' : 'button', { class: 'cc-act' + (off ? ' off' : ''), 'data-cc': k, ...(href && !off ? { href, target: k === 'map' ? '_blank' : null, rel: k === 'map' ? 'noopener' : null } : { type: 'button', disabled: off || null, onclick: run }) },
+      h('span', { class: 'cc-act-ic', html: CC_IC[k], 'aria-hidden': 'true' }), h('span', {}, label));
+    const groups = (x.groups || []).map((id) => cgroupById(id)).filter(Boolean);
+    const body = h('div', { class: 'cc', 'data-contact': x.id },
+      h('div', { class: 'cc-hero' },
+        h('span', { class: 'cc-av', style: `--h:${ccHue(x.id)}`, 'aria-hidden': 'true' }, ccInitials(x)),
+        h('div', { class: 'cc-who' },
+          h('b', { class: 'cc-name' }, contactName(x)),
+          h('small', {}, [x.company && x.company !== x.name ? x.company : null, x.stage || 'Contact'].filter(Boolean).join(' · ')),
+          h('div', { class: 'cc-chips' }, x.dne || x.ownDne ? h('span', { class: 'cc-chip dne' }, 'Do not contact') : null, ...groups.map((g) => h('span', { class: 'cc-chip' }, g.name)), x.via ? h('span', { class: 'cc-chip via' }, x.via === 'google' ? 'Google' : 'PSS') : null)),
+        h('div', { class: 'cc-acts' },
+          act('call', 'Call', x.phone ? 'tel:' + x.phone.replace(/[^\d+]/g, '') : null, null, !x.phone || x.dne),
+          act('text', 'Text', null, () => { const ta = body.querySelector('.tw-send textarea'); ta ? (ta.scrollIntoView({ block: 'center', behavior: 'smooth' }), ta.focus()) : toast(x.phone ? 'Connect Twilio in Apps & Integrations to text from Kloomie.' : 'Add a phone number to text them.'); }, !x.phone || x.dne),
+          act('email', 'Email', x.email ? 'mailto:' + x.email : null, null, !x.email || x.dne),
+          act('map', 'Directions', where ? 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(where) : null, null, !where),
+          toolOn('projects') ? act('job', 'New job', null, (e) => makeJobFor(x, e.currentTarget)) : null)),
+      h('div', { class: 'cc-cols' },
+        h('section', { class: 'cc-box cc-details' }, h('div', { class: 'cc-box-h' }, h('b', {}, 'Details'), amAdmin() ? h('button', { type: 'button', class: 'linkish', 'data-act': 'cc-edit-all', onclick: () => contactEditSheet(x) }, 'Edit all') : null), h('div', { class: 'cc-rows' }, ROWS.map(row))),
+        h('div', { class: 'cc-side' },
+          toolOn('projects') ? h('section', { class: 'cc-box cc-jobs' }, contactJobs(x)) : null,
+          h('section', { class: 'cc-box cc-texts' }, contactTexts(x)))));
+    // Opening one of their jobs closes a client card that's on its own.
+    body.addEventListener('click', (e) => { if (e.target.closest('.ct-job') && CC.id) ccClose(); }, true);
+    return body;
+  }
+  // On its own: a card the size and place of a job card ('pop'), docked on the right ('split'), or the whole window ('full').
+  function openContactCard(x, mode = 'pop') {
+    if (!x) return;
+    CC.id = x.id;
+    CC.mode = document.body.classList.contains('wide') ? mode : 'full';
+    ccRender();
+  }
+  function ccClose() {
+    CC.id = null;
+    $('#ccPop')?.remove();
+    document.body.classList.remove('cc-docked');
+    document.removeEventListener('keydown', ccEsc, true);
+  }
+  function ccEsc(e) { if (e.key !== 'Escape' || !CC.id || $('#menu') && !$('#menu').classList.contains('hidden') || document.querySelector('.sheet:not(.hidden), #sheet:not(.hidden)')) return; e.stopPropagation(); e.preventDefault(); ccClose(); }
+  function ccRender() {
+    const x = CC.id && ccOf(CC.id);
+    if (!x) return ccClose();
+    const m = CC.mode;
+    const to = (mm) => { CC.mode = mm; ccRender(); };
+    const btn = (k, label, run) => h('button', { type: 'button', class: 'cc-mode', 'data-cc-mode': k, title: label, onclick: run }, h('span', { html: CC_IC[k], 'aria-hidden': 'true' }), label);
+    const wide = document.body.classList.contains('wide');
+    const bar = h('div', { class: 'cc-bar' },
+      h('span', { class: 'cc-bar-t' }, 'Client'),
+      h('span', { class: 'cc-bar-acts' },
+        wide && m !== 'pop' ? btn('pop', 'Card', () => to('pop')) : null,
+        wide && m !== 'split' ? btn('split', 'Split screen', () => to('split')) : null,
+        wide && m !== 'full' ? btn('full', 'Full page', () => to('full')) : null,
+        h('button', { type: 'button', class: 'icon-btn cc-x', 'aria-label': 'Close', html: I.close, onclick: ccClose })));
+    const card = h('aside', { class: 'cc-card cc-' + m, role: 'dialog', 'aria-label': contactName(x) }, bar, h('div', { class: 'cc-scroll' }, ccBody(x, ccRender)));
+    const root = h('div', { id: 'ccPop', class: 'cc-root cc-root-' + m }, m === 'split' ? null : h('div', { class: 'cc-scrim', onclick: ccClose }), card);
+    $('#ccPop')?.replaceWith(root) || null;
+    if (!root.isConnected) document.body.append(root);
+    document.body.classList.toggle('cc-docked', m === 'split');
+    document.removeEventListener('keydown', ccEsc, true);
+    document.addEventListener('keydown', ccEsc, true);
+  }
+  // Inside a job card: its client, in the card's content area, with Split screen and Full page (the job card's own way).
+  // (PR.jcClient / PR.jcClientEl start undefined: PR is made further down the file.)
+  function jcClientPage(r) {
+    const x = ccOf(PR.jcClient.cid);
+    const close = () => { PR.jcClient = null; PR.jcClientEl = null; renderProjects(); };
+    if (!x) { setTimeout(close, 0); return null; }
+    let body = PR.jcClientEl?.cid === x.id && PR.jcClientEl.x === x ? PR.jcClientEl.el : null;
+    if (!body) { body = ccBody(x, () => { PR.jcClientEl = null; renderProjects(); }); PR.jcClientEl = { cid: x.id, x, el: body }; }
+    return h('section', { class: 'jce jcc', 'data-act': 'jc-client-page' },
+      h('div', { class: 'jce-h' },
+        h('button', { type: 'button', class: 'jcs-back', 'data-act': 'jcc-back', onclick: close }, h('span', { html: JC_IC.chev, 'aria-hidden': 'true' }), 'Back to job'),
+        h('b', { class: 'jcc-t' }, 'Client'),
+        h('span', { class: 'jce-acts' },
+          h('button', { type: 'button', class: 'jce-btn', 'data-act': 'jcc-split', title: 'Open beside the job card', onclick: () => { close(); openContactCard(x, 'split'); } }, h('span', { html: CC_IC.split, 'aria-hidden': 'true' }), 'Split screen'),
+          h('button', { type: 'button', class: 'jce-btn', 'data-act': 'jcc-full', title: 'Open full page', onclick: () => { close(); openContactCard(x, 'full'); } }, h('span', { html: CC_IC.full, 'aria-hidden': 'true' }), 'Full page'))),
+      h('div', { class: 'jcc-scroll' }, body));
   }
   async function openContactById(id) {
     if (!S.contacts) S.contacts = ctLoaded(await api('GET', '/contacts').catch(() => ({ contacts: [] })));
@@ -15622,7 +15755,7 @@ Drag to move · pull the right edge to change how long` },
   // The split (the owner, 2026-11-16): Tools, and every tool in it or in Settings → Business, opens in a panel on the
   // right of whatever page is showing, wherever it's opened from (a link, Home, Sidekick, Settings), with a button to
   // fill the page and back. On a phone it fills the screen, as tools always have. One at a time; the page stays.
-  const SPLIT_TOOLS = new Set(['tools', 'chat', 'column', 'templates', 'inventory', 'bills', 'email', 'meetings', 'map', 'vault', 'hq', 'cards', 'signs']);
+  const SPLIT_TOOLS = new Set(['tools', 'chat', 'column', 'checklist', 'templates', 'inventory', 'bills', 'email', 'meetings', 'map', 'vault', 'hq', 'cards', 'signs']);
   let splitOpen = null;
   let splitFull = false;
   // Pins in the split (the owner, 2026-11-19): a pinned job or board, campaign or doc (a feed opens Chat, in the split). The page itself moves
@@ -17535,6 +17668,10 @@ Drag to move · pull the right edge to change how long` },
     if (now && at) [now.scrollLeft, now.scrollTop] = at;
     const pNow = $('#projects .pj-panel');
     if (pNow && panelAt && pNow.dataset.id === panelAt[0]) pNow.scrollTop = panelAt[1];
+    // A job card on a wide screen floats in the middle of the page, over a dimmed board (the owner, 2026-11-30); a tap
+    // on the dim closes it. (A popped-up job has its own dim: #projects.pj-pop.)
+    if (pNow?.classList.contains('jc') && !PR.pop && !PR.solo && document.body.classList.contains('wide'))
+      pNow.before(h('div', { class: 'jc-scrim', 'aria-hidden': 'true', onclick: () => { PR.panel = null; PR.visit = null; renderProjects(); } }));
     const tNow = $('#projects .pj-panel .pj-title');
     if (typing && tNow && pNow?.dataset.id === typing[0]) { tNow.value = typing[1]; tNow.focus(); tNow.setSelectionRange(typing[2], typing[3]); }
     if (splitOpen === 'projects') renderSplit();
@@ -19125,6 +19262,9 @@ Drag to move · pull the right edge to change how long` },
     chat: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z"/></svg>',
     check: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     bolt: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>',
+    docs: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
     person: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0z"/></svg>',
     chev: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
     tab_overview: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>',
@@ -19149,27 +19289,18 @@ Drag to move · pull the right edge to change how long` },
     const run = JB.runs.get(r.id) || null;
     const tile = (cls, ic, b, small, run, attrs = {}) => h('button', { type: 'button', class: 'jc-act kl-tile ' + cls, onclick: run, ...attrs },
       h('span', { class: 'jc-act-ic', html: ic }), h('span', { class: 'jc-act-l' }, h('b', {}, b), small ? h('small', {}, small) : null), h('span', { class: 'jc-act-go', html: JC_IC.chev, 'aria-hidden': 'true' }));
-    const schedule = () => visitSheet(p, t, r, null, {});
     // The stage: the board's columns; picking one moves the job as a board drag does.
     const pill = sf ? h('label', { class: 'jc-pill', style: `--c:${PF_COLOR[cur?.color] || 'var(--accent)'}`, title: 'Move it to another stage' },
       h('i', { class: 'jc-dot', 'aria-hidden': 'true' }),
       h('select', { class: 'jc-stage', 'aria-label': 'Stage', onchange: (e) => prSet(p, r, sf, e.target.value || null) },
         cur ? null : h('option', { value: '' }, 'No stage'), sf.choices.map((c) => h('option', { value: c.id, selected: c.id === cur?.id }, c.label)))) : null;
-    const head = (title) => h('div', { class: 'jc-head' }, h('span', { class: 'jc-orb', 'aria-hidden': 'true' }, t.icon || '🧰'), title, pill);
-    // What, when, files.
-    const day = (() => { const f = t.fields.find((x) => x.key === 'scheduled' && x.type === 'date'); const v = f && r.values[f.id]; return v ? keyDate(v).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : null; })();
-    const nFiles = r.stackId ? S.items.filter((x) => x.stackId === r.stackId && !x.parentId && x.type !== 'message').length : 0;
-    const meta = h('div', { class: 'jc-meta kl-tile' },
-      h('span', { class: 'jc-m' }, h('span', { class: 'jc-m-ic', 'aria-hidden': 'true' }, t.icon || '🧰'), h('span', {}, t.singular || t.name)),
-      h('button', { type: 'button', class: 'jc-m', 'data-act': 'jc-day', title: day ? 'The next visit' : 'Book a visit', onclick: schedule }, h('span', { class: 'jc-m-ic', html: JC_IC.cal }), h('span', {}, day || 'No date yet')),
-      h('button', { type: 'button', class: 'jc-m', 'data-act': 'jc-files', onclick: () => (r.stackId || amAdmin() ? jbFiles(r) : goTab('files')) }, h('span', { class: 'jc-m-ic', html: JC_IC.folder }), h('span', {}, `Files (${nFiles})`)),
-      h('span', { style: 'flex:1' }),
-      h('button', { type: 'button', class: 'jc-plus', 'aria-label': 'Add to this job', title: 'Add to this job', onclick: (e) => openMenu(e.currentTarget, [
-        { label: '📅 Book a visit', run: schedule },
-        { label: '📝 Add a note', run: () => jcNoteSheet(r) },
-        { label: '📁 Add files', run: () => jbFiles(r) },
-        custFields.length ? null : null,
-      ].filter(Boolean)) }, '+'));
+    // extra: the Work tab's Checklist | Documentation switch, beside the stage on a wide screen (the owner, 2026-12-01).
+    const head = (title, extra = null) => h('div', { class: 'jc-head' }, h('span', { class: 'jc-orb', 'aria-hidden': 'true' }, t.icon || '🧰'), title, extra, pill);
+    // The next visit that isn't done: the Schedule tile shows it in bold (tap to change it); with none, "Pick a date".
+    const visits = PR.visits.get(r.id);
+    if (!visits) loadVisits(r).then(() => renderProjects());
+    const nextVisit = (visits || []).filter((v) => !v.done && v.date >= todayKey())
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.start ?? 0) - (b.start ?? 0))[0] || null;
     // Who it's for.
     const cf = custFields[0];
     const cid = cf && r.values[cf.id];
@@ -19177,39 +19308,934 @@ Drag to move · pull the right edge to change how long` },
     const step = run?.steps?.find((x) => x.state === 'current') || null;
     // What the current step is waiting for (column-50's run: current.missing), else a custom step's own words.
     const want = step ? (run.current?.missing || (step.kind === 'custom' ? step.text : null) || null) : null;
-    const client = c || want ? h('div', { class: 'jc-client' },
+    // The client bubble is always there on a job with a client field: "Add client" until one's picked, then who they
+    // are, Message, and where the job is with a Map button (the job's Address, else the client's own).
+    const af = t.fields.find((x) => x.key === 'address');
+    const where = (af && r.values[af.id]) || (c ? [c.address, c.city].filter(Boolean).join(', ') : '');
+    const mapHref = where && (/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? `https://maps.apple.com/?daddr=${encodeURIComponent(where)}` : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(where)}`);
+    const pickClient = () => pickContact((x) => prSet(p, r, cf, x.id));
+    // The client opens inside the job card (the owner, 2026-12-01), with Split screen and Full page from there.
+    const openClient = async () => {
+      if (!S.contacts) S.contacts = ctLoaded(await api('GET', '/contacts').catch(() => ({ contacts: [] })));
+      const full = (S.contacts || []).find((x) => x.id === cid);
+      if (!full) return pickClient();
+      PR.jcClient = { id: r.id, cid }; PR.jcClientEl = null; PR.jcEmbed = null; PR.jcEmbedEl = null; PR.jcDetFull = null;
+      PR.tabOf && delete PR.tabOf[r.id];
+      renderProjects();
+    };
+    const client = cf || want ? h('div', { class: 'jc-client' + (c ? '' : ' is-empty') },
       c ? h('div', { class: 'jc-client-row' },
         h('span', { class: 'jc-avatar', html: JC_IC.person, 'aria-hidden': 'true' }),
-        h('button', { type: 'button', class: 'jc-who', onclick: () => goTab('client') }, h('b', {}, c.name || c.company || 'Client'), h('small', {}, ['Client', c.phone].filter(Boolean).join(' · '))),
-        h('button', { type: 'button', class: 'btn small jc-msg', 'data-act': 'jc-message', onclick: () => { const full = (S.contacts || []).find((x) => x.id === cid); full ? contactSheet(full) : goTab('client'); } }, h('span', { html: JC_IC.chat, 'aria-hidden': 'true' }), 'Message')) : null,
+        h('button', { type: 'button', class: 'jc-who', title: 'Open the contact', onclick: openClient }, h('b', {}, c.name || c.company || 'Client'), h('small', {}, ['Client', c.phone].filter(Boolean).join(' · '))))
+        : cf ? h('button', { type: 'button', class: 'jc-client-row jc-addclient', 'data-act': 'jc-add-client', onclick: pickClient },
+          h('span', { class: 'jc-avatar', html: JC_IC.person, 'aria-hidden': 'true' }),
+          h('span', { class: 'jc-who' }, h('b', {}, '+ Add client'), h('small', {}, 'Pick someone from Contacts, or add them'))) : null,
+      c && where ? h('div', { class: 'jc-where' },
+        h('span', { class: 'jc-pin', html: JC_IC.pin, 'aria-hidden': 'true' }), h('span', { class: 'jc-addr' }, where)) : null,
       want ? h('p', { class: 'jc-want' }, want) : null) : null;
+    // The job bubble, built like the client bubble: "+ Add a service" until the job has one, then its service(s). Under
+    // it, a chip each for its checklist and campaigns (tasks left the card, 2026-11-30); a tap opens the Work tab at that list (no lists here).
+    // The checklist comes with the service (the owner, 2026-11-30), so with no service there's no checklist chip.
+    const toWork = (sel) => () => { PR.jcwSub = 'list'; store.set('jcwSub', 'list'); goTab('work'); setTimeout(() => { const el = document.querySelector(`.pj-panel.jc ${sel}`); el?.scrollIntoView({ behavior: 'smooth', block: 'start' }); el?.classList.add('jc-flash'); setTimeout(() => el?.classList.remove('jc-flash'), 1200); }, 60); };
+    if (!SVC.list && !SVC.busy) svcLoad().then(() => prSoon());
+    const svcs = (r.serviceIds || []).map((id) => SVC.list?.find((z) => z.id === id)).filter(Boolean);
+    const lists = t.fields.filter((f) => f.type === 'checklist' && svcs.length && r.values[f.id]?.items?.some(jcStepShown)).map((f) => ({ f, items: r.values[f.id].items.filter(jcStepShown) }));
+    const campsHere = (S.campaigns || []).filter((x) => x.recordId === r.id && x.status !== 'done');
+    // Adding one is the Work tab's own request (POST /records/:id/services/:id), for whoever may run the job.
+    const meId = S.me?.memberId;
+    const mayAdd = amAdmin() || r.memberId === meId || t.fields.some((x) => x.type === 'person' && r.values[x.id] === meId);
+    const addService = (e) => {
+      if (!SVC.list) return toast('Loading services…');
+      const left = SVC.list.filter((x) => !(r.serviceIds || []).includes(x.id));
+      if (!mayAdd) return toast('Whoever runs this job, or an admin, adds its service.');
+      if (!left.length) return toast(SVC.list.length ? 'Every service is on this job.' : amAdmin() ? 'No services yet: add them in Jobs → Services.' : 'Your team hasn’t added services yet.');
+      openMenu(e.currentTarget, left.map((x) => ({ label: `${x.icon || '🧰'} ${x.name}`, run: async () => {
+        const y = await prCall('POST', `/records/${r.id}/services/${x.id}`);
+        if (y?.record) { prUpsertRecord(y.record); Object.assign(r, y.record); PR.logs?.delete?.(r.id); if (y.note) toast(y.note); renderProjects(); }
+      } })));
+    };
+    const chip = (ic, label, run, act) => h('button', { type: 'button', class: 'jc-chip', 'data-act': act, onclick: run }, h('span', { 'aria-hidden': 'true' }, ic), label);
+    const chips = [
+      ...lists.map(({ f, items }) => { const d = items.filter((x) => x.done).length; return chip('☑️', `${f.name || 'Checklist'} ${d}/${items.length}`, toWork(`[data-field="${f.id}"]`), 'jc-job-list'); }),
+      ...campsHere.map((x) => chip('🚀', x.name, toWork('.pj-camps'), 'jc-job-camp')),
+    ].filter(Boolean);
+    const jobInfo = t.trade || svcs.length || chips.length ? h('div', { class: 'jc-client jc-job' + (svcs.length ? '' : ' is-empty') },
+      svcs.length ? h('div', { class: 'jc-client-row' },
+        h('span', { class: 'jc-avatar jc-svc-orb', 'aria-hidden': 'true' }, svcs[0].icon || '🧰'),
+        h('button', { type: 'button', class: 'jc-who', 'data-act': 'jc-job-svc', title: 'See it on the Work tab', onclick: toWork('.pj-svcs') }, h('b', {}, svcs.map((x) => x.name).join(', ')), h('small', {}, svcs.length > 1 ? 'Services' : 'Service')))
+        : h('button', { type: 'button', class: 'jc-client-row jc-addclient', 'data-act': 'jc-add-svc', onclick: addService },
+          h('span', { class: 'jc-avatar', html: JC_IC.tab_work, 'aria-hidden': 'true' }),
+          h('span', { class: 'jc-who' }, h('b', {}, '+ Add a service'), h('small', {}, 'Pick from your team’s services'))),
+      chips.length ? h('div', { class: 'jc-where jc-chips' }, ...chips) : null) : null;
+    // The four tiles (the owner, 2026-11-30): Schedule (the next visit in bold once booked), Time (the clock on this job),
+    // Feed (the job's own chat) and Docs (its files, folders and attachments); even widths, each its own colour.
+    clockLoad();
+    const ck = CK.data?.open || null, mine = !!ck && ck.recordId === r.id;
+    const chatN = r.chatId ? jbChatCount(r.chatId) : { n: 0, at: false };
+    const nFiles = r.stackId ? S.items.filter((x) => x.stackId === r.stackId && !x.parentId && x.type !== 'message').length : 0;
+    const quick = (k, ic, b, small, run, attrs = {}, extra = null) => h('button', { type: 'button', class: 'jc-q kl-tile jc-q-' + k, 'data-act': 'jc-' + k, onclick: run, ...attrs },
+      h('span', { class: 'jc-q-ic', html: ic, 'aria-hidden': 'true' }), h('b', {}, b), h('small', {}, small), extra);
+    const tiles = h('div', { class: 'jc-quick' },
+      nextVisit ? quick('schedule', JC_IC.cal, visitWhen(nextVisit), nextVisit.kind || 'Visit', (e) => jcQuickSchedule(e.currentTarget, p, t, r, nextVisit), { title: 'Change this visit', 'aria-haspopup': 'dialog' })
+        : quick('schedule', JC_IC.cal, 'Schedule', visits ? 'Pick a date' : '…', (e) => jcQuickSchedule(e.currentTarget, p, t, r, null), { 'aria-haspopup': 'dialog' }),
+      quick('time', JC_IC.clock, mine ? 'Stop clock' : 'Time work', mine ? 'On · ' + clockText(clockMins(ck)) : ck ? 'Switch to this job' : 'Start the clock', mine ? clockOut : () => clockIn(r.id)),
+      quick('feed', JC_IC.chat, 'Feed', 'The job’s chat', () => jcOpenEmbed(r, 'feed'), {},
+        chatN.n ? h('span', { class: 'jc-q-n' + (chatN.at ? ' at' : '') }, (chatN.at ? '@' : '') + (chatN.n > 99 ? '99+' : String(chatN.n))) : null),
+      quick('docs', JC_IC.docs, 'Docs', nFiles ? plural(nFiles, 'file') : 'Files & attachments', () => jcOpenEmbed(r, 'docs')));
+    if (nextVisit) tiles.querySelector('.jc-q-schedule').classList.add('is-set');
+    if (mine) tiles.querySelector('.jc-q-time').classList.add('on');
+    // Who it's assigned to: the one detail kept from under the tabs (the owner, 2026-11-30), a slim row under the tiles.
+    const af2 = t.fields.find((f) => f.type === 'person');
+    // In the rail now (the owner, 2026-11-30): a slim dropdown, who it's assigned to, picked from the team.
+    const assign = af2 ? (() => {
+      const tm = jcTeam(t, r);
+      const short = (id) => id === S.me?.memberId ? 'You' : (memberName(id).split(/s+/).length > 1 ? memberName(id).split(/s+/)[0] + ' ' + memberName(id).split(/s+/).at(-1)[0] + '.' : memberName(id));
+      const val = h('span', { class: 'jc-assign-v' }, !tm.lead ? h('span', { class: 'pj-empty-v' }, 'Nobody yet')
+        : tm.crew.length ? `${short(tm.lead)} + ${tm.crew.length === 1 ? short(tm.crew[0]) : tm.crew.length + ' others'}`
+          : (prShow(p, af2, tm.lead, r) ?? memberName(tm.lead)));
+      const btn = h('button', { type: 'button', class: 'jc-assign', 'data-act': 'jc-assign', 'aria-haspopup': 'menu', onclick: () => jcCrewPick(btn, p, t, r, af2) },
+        h('span', { class: 'jc-assign-ic', html: JC_IC.person, 'aria-hidden': 'true' }), val, h('span', { class: 'jc-assign-chev', html: JC_IC.chev, 'aria-hidden': 'true' }));
+      return h('div', { class: 'jcr-field' }, h('small', { class: 'jcr-l' }, af2.name || 'Assigned to'), btn);
+    })() : null;
     // What's next.
     let next = null;
     if (run && run.steps?.length) {
       const total = run.total || run.steps.length, done = run.done ?? run.steps.filter((x) => x.state === 'done' || x.state === 'skipped').length;
-      const n = Math.min(done + 1, total), last = !!step && done === total - 1;
-      const may = step && jbMayNext(step);
-      const primary = run.status === 'done' || !step
-        ? tile('jc-primary is-done', JC_IC.check, 'Every step done', run.flowName || 'The flow is finished', null, { disabled: true })
-        : tile('jc-primary', JC_IC.check, may ? (last ? 'Mark complete' : JB_NEXT[step.kind] || 'Mark complete') : step.name, may ? (last ? 'Finish this job' : step.name) : (step.who?.name ? `Waiting on ${step.who.name}` : 'Waiting'), may ? () => jbAction(p, t, r, step) : () => goTab('overview'), { 'data-act': 'jc-next', 'data-step': step.id });
-      next = h('div', { class: 'jc-next' },
+      const n = Math.min(done + 1, total);
+      // No Mark Complete / Move to button on the card for now (the owner, 2026-11-30: design first, the logic after).
+      next = h('div', { class: 'jc-next' }, tiles,
         h('div', { class: 'jc-next-h' }, h('span', { class: 'jc-bolt', html: JC_IC.bolt, 'aria-hidden': 'true' }), h('b', {}, 'Next Step'), h('span', { style: 'flex:1' }),
           h('small', { class: 'jc-count' }, run.status === 'done' ? `${total} of ${total}` : `${n} of ${total}`),
-          h('span', { class: 'jc-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': done }, h('i', { style: `width:${Math.round((done / Math.max(total, 1)) * 100)}%` }))),
-        h('div', { class: 'jc-acts' }, primary, tile('', JC_IC.cal, 'Schedule', 'Pick a date', schedule, { 'data-act': 'jc-schedule' }), tile('', JC_IC.chat, 'Add Note', 'Share an update', () => jcNoteSheet(r), { 'data-act': 'jc-note' })));
-    } else if (!jbIsJobList(t) || !JB.runs.has(r.id) || !run) {
-      // No flow on this board (or not loaded yet): move along the board's columns, book it, note it.
-      const i = sf ? sf.choices.findIndex((x) => x.id === cur?.id) : -1, to = sf ? sf.choices[i + 1] : null;
-      next = h('div', { class: 'jc-next jc-plain' },
-        h('div', { class: 'jc-acts' },
-          to ? tile('jc-primary', JC_IC.check, `Move to ${to.label}`, cur ? `From ${cur.label}` : 'Its first stage', () => prSet(p, r, sf, to.id), { 'data-act': 'jc-move' }) : null,
-          tile('', JC_IC.cal, 'Schedule', 'Pick a date', schedule, { 'data-act': 'jc-schedule' }), tile('', JC_IC.chat, 'Add Note', 'Share an update', () => jcNoteSheet(r), { 'data-act': 'jc-note' })));
+          h('span', { class: 'jc-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': done }, h('i', { style: `width:${Math.round((done / Math.max(total, 1)) * 100)}%` }))));
+    } else next = h('div', { class: 'jc-next' + (!jbIsJobList(t) || !JB.runs.has(r.id) || !run ? ' jc-plain' : '') }, tiles);
+    return { head, client, jobInfo, next, rail: (top) => jcRail(p, t, r, { top, goTab }),
+      bits: { assign, cf, c, where, mapHref, svcs, chips, pickClient, openClient, addService, mayAdd, toWork, want } };
+  }
+  // A job card's Work tab (the owner, 2026-11-30: "give our checklist some life … the center of attention"). Two
+  // sub-tabs: Checklist and Documentation. Checklist: a slim services strip at the top (several services may be on one
+  // job: chips, and + Service), then the checklist as the page's centrepiece (a progress ring, big friendly check rows,
+  // grouped by the service each step came with), then the job's tasks, quietly, with + Add task. Documentation is a
+  // bare shell for now (before / during / after photos and work notes); it's built out later.
+  const JCW_IC = {
+    lock: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+    check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    x: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    more: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+    list: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>',
+    camera: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+    clip: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4h6v3H9zM9 12l2 2 4-4M9 17h6"/></svg>',
+    note: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/></svg>',
+  };
+  PR.jcwSub = store.get('jcwSub', 'list');
+  // On a job card the checklist is what the job's services brought, plus steps added on the job (the owner, 2026-11-30:
+  // "any checklist on the card should be from the service"). The trade template's own starting steps (no svc, not
+  // hand) stay in the record but don't show; dropping them on the server is for the logic pass (JOBCARD-ROUND.md, Later).
+  const jcStepShown = (x) => (Array.isArray(x.svc) && x.svc.length > 0) || !!x.hand;
+  function jcWork(p, t, r, { richFields, notes, doc }) {
+    const me = S.me?.memberId;
+    const runs = amAdmin() || r.memberId === me || t.fields.some((x) => x.type === 'person' && r.values[x.id] === me);
+    const sub = PR.jcwSub === 'docs' ? 'docs' : PR.jcwSub === 'issues' ? 'issues' : 'list';
+    const undispod = jciOpenOf(r), blocking = undispod.some((i) => i.stop);
+    const seg = h('div', { class: 'jcw-seg', role: 'tablist', 'aria-label': 'Work' },
+      [['list', 'Checklist', JCW_IC.list], ['docs', 'Documentation', JCW_IC.camera], ['issues', 'Issues', JCR_IC_ISSUE]].map(([k, label, ic]) => h('button', { type: 'button', role: 'tab', class: 'jcw-seg-b' + (k === sub ? ' on' : ''), 'aria-selected': String(k === sub), 'data-sub': k,
+        onclick: () => { PR.jcwSub = k; store.set('jcwSub', k); if (k !== 'issues') PR.jciOpen = null; renderProjects(); } }, h('span', { html: ic, 'aria-hidden': 'true' }), label,
+      k === 'issues' && undispod.length ? h('small', { class: 'clt-n' + (blocking ? ' alert' : ''), 'data-act': 'jci-badge', title: blocking ? 'An issue is stopping work' : 'Issues to dispo' }, String(undispod.length)) : null)));
+    // The switch sits at the top of the Work tab on both pages, above the services (the owner, 2026-12-01: move it "to
+    // top of card. doesnt make sense for them not to be").
+    return [seg, ...(sub === 'docs' ? jcwDocs(r, { notes, doc }) : sub === 'issues' ? jcwIssues(p, t, r) : jcwList(p, t, r, richFields, runs))];
+  }
+  function jcwList(p, t, r, richFields, runs) {
+    // Services: a slim strip of chips, + Service tucked at its end (the same request as the Work tab's block).
+    if (!SVC.list && !SVC.busy) svcLoad().then(() => prSoon());
+    const on = r.serviceIds || [];
+    const svcOf = (id) => SVC.list?.find((z) => z.id === id);
+    const change = async (method, sid, el) => {
+      if (el) el.disabled = true;
+      const y = await prCall(method, `/records/${r.id}/services/${sid}`);
+      if (y?.record) { prUpsertRecord(y.record); Object.assign(r, y.record); PR.logs?.delete?.(r.id); if (y.note) toast(y.note); renderProjects(); } else if (el) el.disabled = false;
+    };
+    const left = (SVC.list || []).filter((x) => !on.includes(x.id));
+    const addSvc = (e) => {
+      if (!SVC.list) return toast('Loading services…');
+      if (!runs) return toast('Whoever runs this job, or an admin, adds its services.');
+      if (!left.length) return toast(SVC.list.length ? 'Every service is on this job.' : amAdmin() ? 'No services yet: add them in Jobs → Services.' : 'Your team hasn’t added services yet.');
+      openMenu(e.currentTarget, left.map((x) => ({ label: `${x.icon || '🧰'} ${x.name}`, run: () => change('POST', x.id) })));
+    };
+    const strip = h('div', { class: 'jcw-svcs pj-svcs', 'data-svcs': r.id },
+      // Each service is a tile, the same as on the Overview (the owner, 2026-11-30).
+      ...on.map((id) => { const x = svcOf(id); return h('span', { class: 'jcw-chip jcx-svc-tile', 'data-svc': id }, h('span', { class: 'jc-avatar jc-svc-orb', 'aria-hidden': 'true' }, x?.icon || '🧰'), h('span', { class: 'jc-who' }, h('b', {}, x?.name || 'A removed service'), h('small', {}, 'Service')),
+        runs ? h('button', { type: 'button', class: 'jcw-chip-x', html: JCW_IC.x, 'aria-label': `Take ${x?.name || 'it'} off this job`, title: 'Take it off (its lines that aren’t invoiced go)', onclick: (e) => change('DELETE', id, e.currentTarget) }) : null); }),
+      runs ? h('button', { type: 'button', class: 'jcw-add', 'data-act': 'jcw-add-svc', onclick: addSvc }, h('span', { html: JCW_IC.plus, 'aria-hidden': 'true' }), on.length ? 'Service' : 'Add a service') : null);
+    // The checklist (the job's Checklist field): only once a service is on (the checklist comes with the service).
+    const f = richFields.find((x) => x.type === 'checklist');
+    const hero = f && on.length ? jcwChecklist(p, t, r, f, runs, svcOf)
+      : h('section', { class: 'jcw-hero jcw-empty', ...(f ? { 'data-field': f.id } : {}) },
+        h('span', { class: 'jcw-empty-orb', html: JCW_IC.clip, 'aria-hidden': 'true' }),
+        h('b', {}, 'No checklist yet'),
+        h('p', {}, 'Pick a service and its checklist lands right here, ready to tick off.'),
+        runs ? h('button', { type: 'button', class: 'btn primary-btn jcw-empty-btn', 'data-act': 'jcw-empty-svc', onclick: addSvc }, h('span', { html: JCW_IC.plus, 'aria-hidden': 'true' }), 'Add a service') : null);
+    // No Tasks card under the checklist (the owner, 2026-11-30); a job's running campaigns still show, when it has any.
+    const camps = (S.campaigns || []).filter((c) => c.recordId === r.id && c.status !== 'done');
+    const campsCard = camps.length ? h('div', { class: 'pj-act pj-act-work jcw-more' },
+      h('section', { class: 'pj-tasks pj-camps jcw-camps' }, h('div', { class: 'jcw-sec-h' }, h('h4', {}, 'Campaigns')),
+        camps.map((c) => h('button', { type: 'button', class: 'jcw-camp', 'data-camp': c.id, onclick: () => openCampaign(c.id) }, h('span', {}, c.name), h('small', {}, Math.round(campProgress(c) * 100) + '%'))))) : null;
+    // Two columns (the owner, 2026-11-30): the checklist, big, on the left and scrolling on its own; "Before you leave"
+    // and the finishing buttons in a slim column on the right. On a phone they stack.
+    return [h('div', { class: 'jcw-split' }, h('div', { class: 'jcw-lcol' }, strip, hero, campsCard), h('div', { class: 'jcw-rcol' }, jcwFinish(p, t, r, f)))];
+  }
+  // Finishing the work (the owner, 2026-11-30): with every step ticked, the crew still closes the work out on purpose.
+  // "Before you leave" is a short list of reminders (the team's, on this device for now: clean up, photos, walk them
+  // through, gates shut…), a plain list. Then Customer sign-off and Report an issue, and Mark work complete, which
+  // waits until every step is ticked. A shell for now, kept on this device; tying it to the flow's "Do
+  // the work" step and the job's stage is for the logic pass (JOBCARD-ROUND.md, Later).
+  const JCW_REMIND = ['Work area cleaned up', 'Tools and materials packed', 'After photos taken', 'Customer walked through the work', 'Gates, doors and panels closed'];
+  PR.jcwRem = store.get('jcwRem', JCW_REMIND);
+  PR.jcwRemOn = store.get('jcwRemOn', {});
+  PR.jcwDone = store.get('jcwDone', {});
+  function jcwFinish(p, t, r, f) {
+    const items = (f && (r.serviceIds || []).length ? (r.values[f.id]?.items || []) : []).filter((x) => jcStepShown(x) && !x.skip);
+    const stepsLeft = items.filter((x) => !x.done).length;
+    const rems = PR.jcwRem;
+    // A plain list now (the owner, 2026-11-30: "a simple editable read only list, small and petite"): nothing to tick,
+    // so Mark work complete waits only for the checklist's steps. Admins add and remove lines.
+    const remLeft = 0;
+    const done = PR.jcwDone[r.id];
+    const remRow = (text) => h('li', { class: 'jcw-rem', 'data-rem': text },
+      h('span', { class: 'jcw-rem-dot', 'aria-hidden': 'true' }), h('span', { class: 'jcw-text' }, text),
+      amAdmin() && !done ? h('button', { type: 'button', class: 'jcw-more-b', html: JCW_IC.x, 'aria-label': `Take “${text}” off the list`, title: 'Take it off the list (for every job)', onclick: () => { PR.jcwRem = rems.filter((x) => x !== text); store.set('jcwRem', PR.jcwRem); renderProjects(); } }) : null);
+    const add = amAdmin() && !done ? h('input', { class: 'jcw-add-step', placeholder: 'Add a reminder…', 'aria-label': 'Add a reminder' }) : null;
+    add?.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !add.value.trim()) return; const v = add.value.trim().slice(0, 80); if (!rems.includes(v)) { PR.jcwRem = [...rems, v]; store.set('jcwRem', PR.jcwRem); } renderProjects(); });
+    // The saved checklists its services use (the Checklist builder's "When it's done", 2026-12-02): their reminders and
+    // tips go on top of "Before you leave", and a sign-off one asks for is needed before the work is complete: the
+    // customer's signature, or the crew confirming (kept on this device for now, store 'jcwAck').
+    if (!CLS.list) clsLoad().then(() => prSoon());
+    const cls = (r.serviceIds || []).map((id) => SVC.list?.find((z) => z.id === id)?.checklistId).filter(Boolean).map((id) => (CLS.list || []).find((c) => c.id === id)).filter(Boolean);
+    const tips = cls.flatMap((c) => (c.reminders || []).map((text) => ({ text, from: c.name }))).filter((x, i, a) => a.findIndex((y) => y.text.toLowerCase() === x.text.toLowerCase()) === i);
+    const needSign = cls.some((c) => c.signoff?.on && c.signoff.who !== 'crew'), needAck = cls.some((c) => c.signoff?.on && c.signoff.who === 'crew');
+    const sf = t.fields.find((x) => x.type === 'signature');
+    const signed = !!(sf && r.values[sf.id]);
+    PR.jcwAck ||= store.get('jcwAck', {});
+    const acked = PR.jcwAck[r.id];
+    const ack = needAck ? h('button', { type: 'button', class: 'jcw-ack' + (acked ? ' on' : ''), role: 'checkbox', 'aria-checked': String(!!acked), 'data-act': 'jcw-ack', disabled: !!done,
+      onclick: () => { if (acked) delete PR.jcwAck[r.id]; else PR.jcwAck[r.id] = { at: Date.now(), by: (S.workspace?.members || []).find((m) => m.id === S.me?.memberId)?.name || 'You' }; store.set('jcwAck', PR.jcwAck); renderProjects(); } },
+      h('span', { class: 'jcw-box', html: JCW_IC.check, 'aria-hidden': 'true' }), h('span', { class: 'jcr-two' }, h('span', {}, 'I confirm the work is done'), h('small', {}, acked ? `${acked.by} · ${ago(acked.at)}` : 'The crew’s sign-off'))) : null;
+    const signLeft = needSign && !signed, ackLeft = needAck && !acked;
+    const toDispo = jciOpenOf(r).length;
+    const ready = stepsLeft === 0 && remLeft === 0 && !signLeft && !ackLeft && toDispo === 0;
+    const why = [stepsLeft ? `${stepsLeft} step${stepsLeft === 1 ? '' : 's'}` : '', signLeft ? 'the customer’s sign-off' : '', ackLeft ? 'the crew’s confirm' : ''].filter(Boolean).join(' and ');
+    const complete = () => { PR.jcwDone[r.id] = { at: Date.now(), by: (S.workspace?.members || []).find((m) => m.id === S.me?.memberId)?.name || S.me?.name || 'You' }; store.set('jcwDone', PR.jcwDone); toast('Work marked complete'); renderProjects(); };
+    const undo = () => { delete PR.jcwDone[r.id]; store.set('jcwDone', PR.jcwDone); renderProjects(); };
+    return h('section', { class: 'jcw-finish' + (done ? ' is-done' : ''), 'data-act': 'jcw-finish' },
+      h('div', { class: 'jcw-sec-h' }, h('h4', {}, 'Before you leave')),
+      tips.length ? h('ul', { class: 'jcw-rems jcw-tips', 'data-act': 'jcw-tips' }, tips.map((x) => h('li', { class: 'jcw-rem jcw-tip', title: 'From the checklist “' + x.from + '”' }, h('span', { class: 'jcw-rem-dot', 'aria-hidden': 'true' }), h('span', { class: 'jcw-text' }, x.text)))) : null,
+      rems.length ? h('ul', { class: 'jcw-rems' }, rems.map(remRow)) : tips.length ? null : h('p', { class: 'jcw-quiet' }, 'No reminders yet.'),
+      add ? h('label', { class: 'jcw-add-row jcw-add-rem' }, h('span', { class: 'jcw-add-ic', html: JCW_IC.plus, 'aria-hidden': 'true' }), add) : null,
+      ack,
+      h('div', { class: 'jcw-finish-acts' + (signLeft ? ' needs-sign' : '') }, jcSignBtn(p, t, r), jcIssueBtn(p, t, r)),
+      signLeft ? h('small', { class: 'jcw-need' }, 'This job’s checklist needs the customer’s sign-off.') : null,
+      done ? h('div', { class: 'jcw-complete-done', 'data-act': 'jcw-completed' },
+        h('span', { class: 'jcw-complete-ic', html: JCW_IC.check, 'aria-hidden': 'true' }),
+        h('span', { class: 'jcr-two' }, h('b', {}, 'Work complete'), h('small', {}, `${done.by} · ${new Date(done.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`)),
+        h('button', { type: 'button', class: 'jcs-cancel jcw-undo', 'data-act': 'jcw-undo', onclick: undo }, 'Undo'))
+        : h('button', { type: 'button', class: 'jcr-go jcw-complete', 'data-act': 'jcw-complete', disabled: !ready, onclick: complete },
+          h('span', { class: 'jcr-ic', html: JCW_IC.check, 'aria-hidden': 'true' }), h('span', { class: 'jcr-two' }, h('span', {}, 'Mark work complete'), ready ? null : h('small', {}, [why ? `${why} to go` : '', toDispo ? `${toDispo} issue${toDispo === 1 ? '' : 's'} to dispo` : ''].filter(Boolean).join(' · ')))));
+  }
+  // The checklist itself: a ring of how far along it is, and a big row per step, ticked with one tap. A step that came
+  // with two services is stored once and shows once, under its first; steps added by hand go under "Other steps".
+  function jcwChecklist(p, t, r, f, runs, svcOf) {
+    const fresh = () => JSON.parse(JSON.stringify(r.values[f.id] || { items: [] }));
+    let v = fresh();
+    const card = h('section', { class: 'jcw-hero', 'data-field': f.id });
+    const step = async (body) => {
+      const y = await prCall('POST', `/records/${r.id}/checklist/${f.id}`, body);
+      if (y) { prUpsertRecord(y); r.values = y.values; }
+      v = fresh();
+      draw();
+    };
+    const reword = (x, rowEl) => {
+      const inp = h('input', { class: 'jcw-edit', value: x.text, 'aria-label': 'Reword the step' });
+      const done = (keep) => { const text = inp.value.trim(); if (keep && text && text !== x.text) step({ op: 'rename', itemId: x.id, text }); else draw(); };
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(true); } if (e.key === 'Escape') done(false); });
+      inp.addEventListener('blur', () => done(true));
+      rowEl.replaceChildren(inp);
+      inp.focus();
+      inp.select();
+    };
+    const more = (x, i, rowEl, btn) => openMenu(btn, [
+      // Photos taken with this step's camera (the camera itself always opens straight to the camera).
+      ...(PR.jcwStepPics[r.id]?.[x.id] || []).map((id) => S.items.find((it) => it.id === id)).filter(Boolean).map((it, n) => ({ label: `📷 View photo ${n + 1}`, run: () => openPreview(it) })),
+      { label: 'Report an issue', run: () => jcIssueSheet(p, t, r, { steps: [x.id] }) },
+      { label: 'Reword', run: () => reword(x, rowEl) },
+      i > 0 ? { label: 'Move up', run: () => step({ op: 'move', itemId: x.id, to: i - 1 }) } : null,
+      i < v.items.length - 1 ? { label: 'Move down', run: () => step({ op: 'move', itemId: x.id, to: i + 1 }) } : null,
+      x.skip ? { label: 'Needed after all', run: () => step({ op: 'unskip', itemId: x.id }) } : { label: 'Not needed', run: () => step({ op: 'skip', itemId: x.id }) },
+      { label: 'Remove', danger: true, run: () => step({ op: 'remove', itemId: x.id }) },
+    ].filter(Boolean));
+    const row = (x, i) => {
+      // A hard stop (the owner, 2026-12-02): a step marked so in the Checklist builder; nothing after it, while it's not
+      // ticked, can be (the server refuses too). Those steps show locked, saying which to finish first.
+      const isStop = (x.tools || []).includes('stop');
+      const blocker = !x.done && !x.skip ? v.items.slice(0, i).find((y) => !y.done && !y.skip && (y.tools || []).includes('stop') && jcStepShown(y)) : null;
+      // An issue that stops work (job issues, 2026-12-02): locks this step the way the server will (display only).
+      const iLock = !x.done && !x.skip && !blocker ? issueLockOf(r, v.items).get(x.id) : null;
+      const flags = jciOpenOf(r).filter((is) => (is.steps || []).includes(x.id));
+      const el = h('div', { class: 'jcw-row' + (x.done ? ' done' : '') + (x.skip ? ' skip' : '') + (isStop ? ' is-stop' : '') + (blocker || iLock ? ' locked' : '') + (iLock ? ' issue-locked' : ''), 'data-step': x.id },
+        h('button', { type: 'button', class: 'jcw-hit', role: 'checkbox', 'aria-checked': String(!!x.done), 'aria-disabled': blocker || iLock ? 'true' : null, disabled: !!x.skip, title: blocker ? `Finish “${blocker.text}” first` : iLock ? `Issue #${iLock.n} is stopping work` : null,
+          onclick: (e) => {
+            if (blocker) { const b2 = card.querySelector(`.jcw-row[data-step="${blocker.id}"]`); b2?.classList.remove('nudge'); void b2?.offsetWidth; b2?.classList.add('nudge'); return toast(`Finish “${blocker.text}” first: it’s a hard stop.`); }
+            const rw = e.currentTarget.closest('.jcw-row'); if (iLock) return step({ op: 'tick', itemId: x.id }); rw.classList.toggle('done'); rw.classList.add('pop'); step({ op: x.done ? 'untick' : 'tick', itemId: x.id });
+          } },
+          h('span', { class: 'jcw-box', html: blocker || iLock ? JCW_IC.lock || '' : JCW_IC.check, 'aria-hidden': 'true' }), h('span', { class: 'jcw-text' }, x.text),
+          ...flags.map((is) => h('span', { class: 'jci-flag' + (is.stop ? ' stop' : ''), title: `Issue #${is.n}`, 'data-issue': is.id }, h('span', { html: JCR_IC_ISSUE, 'aria-hidden': 'true' }), '#' + is.n)),
+          isStop && !x.done ? h('span', { class: 'jcw-stop', title: 'Hard stop: finish this before the steps after it' }, h('span', { html: STEP_TOOL.stop.ic, 'aria-hidden': 'true' }), 'Hard stop') : null),
+        // Its docs (the owner, 2026-12-02): each opens the document the admin put on the step.
+        ...(x.docs || []).map((d) => h('button', { type: 'button', class: 'jcw-doc', 'data-doc': d.id, title: 'Open ' + d.name, 'aria-label': 'Open ' + d.name, onclick: () => openStepDoc(d) }, h('span', { html: STEP_TOOL.doc.ic, 'aria-hidden': 'true' }), h('span', { class: 'jcw-doc-l' }, d.name))),
+        x.skip ? h('small', { class: 'jcw-meta' }, 'Not needed') : blocker ? h('small', { class: 'jcw-meta jcw-wait' }, 'After the hard stop') : iLock ? h('small', { class: 'jcw-meta jcw-wait' }, `Issue #${iLock.n} is stopping work`) : x.done && x.by ? h('small', { class: 'jcw-meta' }, `${String(x.by).split(' ')[0]} · ${ago(x.at)}`) : null);
+      if (!x.skip && (x.tools || []).includes('camera')) el.append(jcwStepCam(r, x));
+      if (runs) { const b = h('button', { type: 'button', class: 'jcw-more-b', html: JCW_IC.more, 'aria-label': 'Change this step', title: 'Reword, move, not needed, remove', onclick: () => more(x, i, el, b) }); el.append(b); }
+      return el;
+    };
+    const draw = () => {
+      const need = v.items.filter((x) => jcStepShown(x) && !x.skip), done = need.filter((x) => x.done).length, all = need.length > 0 && done === need.length;
+      const names = (r.serviceIds || []).map((id) => svcOf(id)?.name).filter(Boolean);
+      const groups = new Map();
+      v.items.forEach((x, i) => { if (!jcStepShown(x)) return; const k = Array.isArray(x.svc) && x.svc.length ? x.svc[0] : ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push([x, i]); });
+      const keys = [...groups.keys()].sort((a, b) => (a === '') - (b === ''));
+      // Group headings only when there's more than one group (the owner, 2026-12-01: "take away the added on this job …
+      // get right to the list"); with several services, each still says which service its steps came with.
+      const heads = keys.length > 1;
+      const add = runs ? h('input', { class: 'jcw-add-step', placeholder: 'Add a step…', 'aria-label': 'Add a step' }) : null;
+      add?.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !add.value.trim()) return; const text = add.value.trim(); add.value = ''; step({ op: 'add', text }); });
+      card.classList.toggle('all-done', all);
+      card.replaceChildren(
+        // A slim progress bar in place of the ring and "n steps to go" (the owner, 2026-12-01: "put a status bar, make it
+        // nice … condense the space up there").
+        need.length ? h('div', { class: 'jcw-prog' + (all ? ' full' : ''), role: 'progressbar', 'aria-label': `${done} of ${need.length} done`, 'aria-valuemin': '0', 'aria-valuemax': String(need.length), 'aria-valuenow': String(done), title: names.length ? names.join(' + ') : null },
+          h('div', { class: 'jcw-prog-track' }, h('i', { style: `width:${Math.round((done / need.length) * 100)}%` })),
+          h('span', { class: 'jcw-prog-n' }, all ? h('span', { class: 'jcw-prog-ok', html: JCW_IC.check, 'aria-hidden': 'true' }) : null, all ? 'All done' : `${done}/${need.length}`)) : null,
+        ...keys.map((k) => {
+          const items = groups.get(k), s = k && svcOf(k), n = items.filter(([x]) => !x.skip).length, d = items.filter(([x]) => x.done && !x.skip).length;
+          return h('div', { class: 'jcw-group' + (n && d === n ? ' complete' : '') },
+            heads ? h('div', { class: 'jcw-group-h' }, h('span', { class: 'jcw-group-ic', 'aria-hidden': 'true' }, s?.icon || (k ? '🧰' : '✎')), h('span', {}, s?.name || (k ? 'A removed service' : 'Added on this job')), h('small', {}, `${d}/${n}`)) : null,
+            h('div', { class: 'jcw-rows' }, items.map(([x, i]) => row(x, i))));
+        }),
+        add ? h('label', { class: 'jcw-add-row' }, h('span', { class: 'jcw-add-ic', html: JCW_IC.plus, 'aria-hidden': 'true' }), add) : null);
+    };
+    draw();
+    return card;
+  }
+  // Documentation (bare for now, the owner, 2026-11-30): before, during and after, and work notes.
+  // The job's notes doc lives here too (it was on the Files & notes tab, which left the job card, 2026-11-30).
+  // A step's quick capture (the owner, 2026-12-01: "a quick document (capture) camera icon on the task for documentation
+  // of steps if needed"). The camera opens the phone's camera (a file picker on a computer); the photo goes up into the
+  // job's Files (its chat's), named after the step. Which step it documents is kept on this device for now (store
+  // 'jcwStepPics': record → step → file ids); keeping it on the step itself is for the logic pass (JOBCARD-ROUND.md).
+  PR.jcwStepPics = store.get('jcwStepPics', {});
+  // The job's chat (its feed), made the first time, and known to the workspace here (as jbOpenChat does).
+  async function jcJobFeed(r) {
+    let y = await api('GET', `/jobs/${r.id}/chat`);
+    if (!y.feed) y = { feed: (await api('POST', `/jobs/${r.id}/chat`)).feed, items: [] };
+    const feed = y.feed;
+    const ch = channelById(feed.id);
+    if (!ch) S.workspace.channels = [...S.workspace.channels, { ...feed }];
+    else if (feed.stackId && !ch.stackId) ch.stackId = feed.stackId;
+    if (feed.stackId && !stackById(feed.stackId)) S.workspace.stacks = [...S.workspace.stacks, { id: feed.stackId, name: feed.name, channelId: feed.id, recordId: r.id }];
+    for (const it of y.items || []) upsert(it);
+    for (const j of JB.jobs || []) if (j.id === r.id) j.chatId = feed.id;
+    return feed;
+  }
+  async function jcJobDest(r) {
+    const feed = await jcJobFeed(r);
+    return feed.stackId ? { stackId: feed.stackId, channelId: null } : { stackId: null, channelId: feed.id };
+  }
+  // Feed and Docs open inside the job card (the owner, 2026-12-01: "have the feed page and docs page actually open inside
+  // of the job card, with the option to expand it out or split screen it"). The job's chat is drawn here as a real pane
+  // (render() refreshes every .pane, so it stays live), kept between redraws so a half-typed message survives. Docs is the
+  // same chat's Files. Split screen opens it beside the card (as the tiles used to); Full page makes Chat the page.
+  PR.jcEmbed = null; PR.jcEmbedEl = null;
+  async function jcOpenEmbed(r, kind) {
+    if (jbChatOff()) return toast('Chat is off for members.');
+    try {
+      const feed = await jcJobFeed(r);
+      const ch = channelById(feed.id);
+      if (kind === 'docs' && ch && !feedStackOf('ch:' + ch.id)) {
+        const y = await api('POST', `/channels/${ch.id}/stack`);
+        ch.stackId = y.stack.id;
+        if (!stackById(y.stack.id)) S.workspace.stacks = [...S.workspace.stacks, y.stack];
+      }
+      PR.jcEmbed = { id: r.id, kind, chId: feed.id };
+      PR.jcDetFull = null;
+      renderProjects();
+    } catch (e) { toast(e.message); }
+  }
+  const JCE_IC = { split: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>' };
+  function jcEmbedPage(r) {
+    const e = PR.jcEmbed, view = 'ch:' + e.chId, ch = channelById(e.chId);
+    const want = e.kind === 'docs' ? 'files' : 'chat';
+    if (store.get('feedTab:' + feedKeyOf(view), 'chat') !== want) store.set('feedTab:' + feedKeyOf(view), want);
+    const close = () => { PR.jcEmbed = null; PR.jcEmbedEl = null; renderProjects(); };
+    const split = () => { const k = e.kind; close(); jbOpenChat(r.id, e.chId, k === 'docs' ? 'files' : 'chat'); };
+    const full = () => { const k = e.kind; PR.jcEmbed = null; PR.jcEmbedEl = null; PR.panel = null; renderProjects(); store.set('feedTab:' + feedKeyOf(view), k === 'docs' ? 'files' : 'chat'); if (toolOpen) closeTool(); openBarItem('chat'); openChannel(view); };
+    let pane = PR.jcEmbedEl?.id === r.id && PR.jcEmbedEl.kind === e.kind ? PR.jcEmbedEl.pane : null;
+    if (!pane) {
+      pane = h('section', { class: 'pane chat-pane jce-pane', 'data-i': 'jc' });
+      pane._view = view;
+      pane._cards = new Map();
+      pane._list = h('div', { class: 'list' + (newestAtBottom(view) ? ' bottom' : '') });
+      pane.append(pane._list, composer(pane));
+      if (want === 'files') pane.insertBefore(filterBar(pane), pane._list);
+      PR.jcEmbedEl = { id: r.id, kind: e.kind, pane };
+      setTimeout(() => { renderPane(pane, true); if (want === 'chat') pane._list.scrollTop = pane._list.scrollHeight; }, 0);
     }
-    return { head, meta, client, next };
+    const seg = h('div', { class: 'jce-seg', role: 'tablist', 'aria-label': 'Feed or Docs' },
+      [['feed', 'Feed', JC_IC.chat], ['docs', 'Docs', JC_IC.docs]].map(([k, label, ic]) => h('button', { type: 'button', role: 'tab', class: 'jce-seg-b' + (k === e.kind ? ' on' : ''), 'aria-selected': String(k === e.kind), 'data-embed': k, onclick: () => { if (k !== e.kind) jcOpenEmbed(r, k); } }, h('span', { html: ic, 'aria-hidden': 'true' }), label)));
+    return h('section', { class: 'jce', 'data-act': 'jc-embed', 'data-kind': e.kind },
+      h('div', { class: 'jce-h' },
+        h('button', { type: 'button', class: 'jcs-back', 'data-act': 'jce-back', onclick: close }, h('span', { html: JC_IC.chev, 'aria-hidden': 'true' }), 'Back to job'),
+        seg,
+        h('small', { class: 'jce-ch' }, '#' + (ch?.name || 'job')),
+        h('span', { class: 'jce-acts' },
+          h('button', { type: 'button', class: 'jce-btn', 'data-act': 'jce-split', title: 'Open beside the job card', onclick: split }, h('span', { html: JCE_IC.split, 'aria-hidden': 'true' }), 'Split screen'),
+          h('button', { type: 'button', class: 'jce-btn', 'data-act': 'jce-full', title: 'Open as the full page', onclick: full }, h('span', { html: JCD_IC_EXPAND, 'aria-hidden': 'true' }), 'Full page'))),
+      pane);
+  }
+  // ----- Job issues on the Work tab (2026-12-02): the Issues list, one issue's page, who it's with, and the dispo. -----
+  const JCI_STAGE = { open: 'Open', assigned: 'Assigned', resolved: 'Resolved', dispod: 'Dispo’d' };
+  const JCI_DISPOS = [['fixed', 'Fixed on site'], ['use_as_is', 'Use as is'], ['change_order', 'Extra work / change order'], ['return_visit', 'Return visit'], ['declined', 'Customer declined'], ['vendor', 'Vendor / warranty']];
+  const jciKindLabel = (k) => (JCI_KINDS.find((x) => x[0] === k) || [0, 'Other'])[1];
+  const jciMember = (id) => (S.workspace?.members || []).find((m) => m.id === id)?.name || '';
+  const jciOpenOf = (r) => (r.issues || []).filter((i) => i.stage !== 'dispod');
+  // The client mirror of the server's stepLocked, for display only: a blocking issue (stop, not dispo'd) locks from the
+  // earliest of its steps still in the checklist, and every step after it; with no steps (or none left), every step.
+  function issueLockOf(r, items) {
+    const out = new Map();
+    for (const is of r.issues || []) {
+      if (!is.stop || is.stage === 'dispod') continue;
+      const at = (is.steps || []).map((id) => items.findIndex((x) => x.id === id)).filter((i) => i >= 0);
+      const from = at.length ? Math.min(...at) : 0;
+      items.forEach((x, i) => { if (i >= from && !out.has(x.id)) out.set(x.id, is); });
+    }
+    return out;
+  }
+  async function jciPatch(r, iid, body) {
+    const y = await prCall('PATCH', `/records/${r.id}/issues/${iid}`, body);
+    if (y?.record) { prUpsertRecord(y.record); Object.assign(r, y.record); PR.logs?.delete?.(r.id); }
+    jbIssuesSoon();
+    return y;
+  }
+  // The dispo pop (also used by Jobs → Issues): pick one of the six, then a note (required).
+  function jcDispoPop(anchor, r, issue) {
+    const run = ([dispo, label]) => () => {
+      const note = h('textarea', { rows: 3, maxlength: 1000, placeholder: 'A note for the record (required)', 'aria-label': 'Note' });
+      sheet(`Dispo issue #${issue.n}: ${label}`, [note], async () => {
+        const text = note.value.trim();
+        if (!text) throw new Error('Add a note: it goes on the job’s record.');
+        const y = await jciPatch(r, issue.id, { op: 'dispo', dispo, note: text });
+        if (!y?.issue) throw new Error('That didn’t save: try again.');
+        if (dispo === 'change_order') toast(y.note || 'Added to a draft quote');
+        else toast(`Issue #${issue.n} dispo’d`);
+        if (dispo === 'return_visit') setTimeout(() => {
+          const j = recEverywhere(r.id);
+          if (j?.p) visitSheet(j.p, prType(j.p, j.r.typeId), r, null, { note: `Issue #${issue.n}: ${issue.text}`.slice(0, 500) });
+        }, 0);
+        renderProjects();
+      }, 'Dispo it');
+    };
+    return pickPop(anchor, { title: `Dispo issue #${issue.n}`, placeholder: 'Find a dispo', groups: (q) => [['', JCI_DISPOS.filter((d) => d[1].toLowerCase().includes(q)).map((d) => ({ label: d[1], run: run(d) }))]], empty: 'No dispos.' });
+  }
+  function jciAssignPop(anchor, r, issue) {
+    pickPop(anchor, { title: `Assign issue #${issue.n}`, placeholder: 'Find a person',
+      groups: (q) => [['Team', (S.workspace?.members || []).filter((m) => (m.name || '').toLowerCase().includes(q)).map((m) => ({ label: m.name, sub: m.id === issue.assignee ? 'Assigned now' : '', run: async () => { const y = await jciPatch(r, issue.id, { op: 'assign', assignee: m.id }); if (y?.issue) { toast(`Issue #${issue.n} assigned to ${m.name}`); renderProjects(); } } }))]] });
+  }
+  function jciResolve(r, issue) {
+    const note = h('textarea', { rows: 3, maxlength: 1000, placeholder: 'What was done? (optional)', 'aria-label': 'Note' });
+    sheet(`Resolve issue #${issue.n}`, [note], async () => {
+      const y = await jciPatch(r, issue.id, { op: 'resolve', note: note.value.trim() });
+      if (!y?.issue) throw new Error('That didn’t save: try again.');
+      toast(`Issue #${issue.n} resolved`); renderProjects();
+    }, 'Resolve');
+  }
+  function jciStepNames(t, r, is) {
+    if (!is.steps?.length) return 'Whole job';
+    const all = t.fields.filter((x) => x.type === 'checklist').flatMap((f) => r.values[f.id]?.items || []);
+    return is.steps.map((id) => all.find((x) => x.id === id)?.text || 'A removed step').join(', ');
+  }
+  PR.jciOpen = null;
+  function jcwIssues(p, t, r) {
+    const open = PR.jciOpen?.rid === r.id ? (r.issues || []).find((i) => i.id === PR.jciOpen.iid) : null;
+    if (open) return [jcIssueDetail(p, t, r, open)];
+    const all = [...(r.issues || [])].sort((a, b) => (b.n || 0) - (a.n || 0));
+    const row = (is) => h('button', { type: 'button', class: 'jci-row' + (is.stage === 'dispod' ? ' closed' : ''), 'data-issue': is.id, onclick: () => { PR.jciOpen = { rid: r.id, iid: is.id }; renderProjects(); } },
+      h('span', { class: 'jci-row-ic', 'aria-hidden': 'true' }, is.stop ? '⛔' : '📝'),
+      h('span', { class: 'jci-row-t' },
+        h('b', {}, `#${is.n} · ${jciKindLabel(is.kind)}`), h('span', { class: 'jci-row-x' }, is.text),
+        h('small', {}, `${jciStepNames(t, r, is)} · ${is.by || 'Someone'} · ${ago(is.at)}${is.assignee ? ' · ' + (jciMember(is.assignee) || 'Assigned') : ''}`)),
+      h('span', { class: 'jci-chip-s st-' + is.stage }, JCI_STAGE[is.stage] || is.stage));
+    const group = (title, list) => list.length ? h('section', { class: 'jci-group' }, h('div', { class: 'jcw-sec-h' }, h('h4', {}, title)), list.map(row)) : null;
+    return [h('div', { class: 'jci-list', 'data-act': 'jci-list' },
+      h('button', { type: 'button', class: 'jcr-btn jci-new', 'data-act': 'jci-new', onclick: () => jcIssueSheet(p, t, r) }, h('span', { class: 'jcr-ic', html: JCR_IC_ISSUE, 'aria-hidden': 'true' }), h('span', {}, '+ Report an issue')),
+      all.length ? null : h('p', { class: 'jcw-quiet' }, 'No issues on this job.'),
+      group('Open', all.filter((i) => i.stage !== 'dispod')), group('Closed', all.filter((i) => i.stage === 'dispod')))];
+  }
+  function jcIssueDetail(p, t, r, is) {
+    const me = S.me?.memberId, live = is.stage !== 'dispod';
+    const back = () => { PR.jciOpen = null; renderProjects(); };
+    const photos = (is.photos || []).map((id) => S.items.find((x) => x.id === id)).filter(Boolean);
+    const lines = (prLog(r) || []).filter((e) => e.kind === 'issue' && e.issueId === is.id);
+    const btns = [];
+    if (amAdmin() && live) btns.push(h('button', { type: 'button', class: 'jcr-btn', 'data-act': 'jci-assign', onclick: (e) => jciAssignPop(e.currentTarget, r, is) }, h('span', {}, is.assignee ? 'Reassign' : 'Assign')));
+    if ((is.assignee === me || amAdmin()) && ['open', 'assigned'].includes(is.stage)) btns.push(h('button', { type: 'button', class: 'jcr-btn', 'data-act': 'jci-resolve', onclick: () => jciResolve(r, is) }, h('span', {}, 'Resolve')));
+    if (amAdmin() && live) btns.push(h('button', { type: 'button', class: 'jcr-btn jci-dispo', 'data-act': 'jci-dispo', onclick: (e) => jcDispoPop(e.currentTarget, r, is) }, h('span', {}, 'Dispo')));
+    const fact = (k, v) => v ? h('div', { class: 'jci-fact' }, h('small', {}, k), h('span', {}, v)) : null;
+    const dispo = is.dispo ? (JCI_DISPOS.find((d) => d[0] === is.dispo) || [0, is.dispo])[1] : '';
+    return h('section', { class: 'jci-detail', 'data-act': 'jci-detail', 'data-issue': is.id },
+      h('button', { type: 'button', class: 'jcs-back', 'data-act': 'jci-back', onclick: back }, h('span', { html: JC_IC.chev, 'aria-hidden': 'true' }), 'All issues'),
+      h('div', { class: 'jci-d-h' }, h('span', { 'aria-hidden': 'true' }, is.stop ? '⛔' : '📝'), h('b', {}, `Issue #${is.n} · ${jciKindLabel(is.kind)}`), h('span', { class: 'jci-chip-s st-' + is.stage }, JCI_STAGE[is.stage] || is.stage)),
+      h('p', { class: 'jci-d-text' }, is.text),
+      h('div', { class: 'jci-facts' },
+        fact('Where', jciStepNames(t, r, is)), fact('Stops work', is.stop ? 'Yes' : 'No'),
+        fact('Reported', `${is.by || 'Someone'} · ${ago(is.at)}`),
+        fact('Assigned to', is.assignee ? jciMember(is.assignee) || 'Someone' : ''),
+        fact('Resolved', is.resolvedAt ? `${is.resolvedBy || 'Someone'} · ${ago(is.resolvedAt)}${is.resolveNote ? ' · ' + is.resolveNote : ''}` : ''),
+        fact('Dispo', dispo ? `${dispo}${is.dispoNote ? ' · ' + is.dispoNote : ''}` : '')),
+      is.loc && Number.isFinite(is.loc.lat) && Number.isFinite(is.loc.lng) ? h('a', { class: 'jci-map', href: `https://maps.google.com/?q=${is.loc.lat},${is.loc.lng}`, target: '_blank', rel: 'noopener noreferrer' }, '📍 Where it was reported') : null,
+      photos.length ? h('div', { class: 'jci-thumbs' }, photos.map((it) => h('button', { type: 'button', class: 'jci-th', 'aria-label': 'Open photo', onclick: () => openPreview(it) }, h('img', { src: fileUrl(it), alt: it.name || 'Photo' })))) : null,
+      btns.length ? h('div', { class: 'jci-d-acts' }, btns) : null,
+      lines.length ? h('ul', { class: 'jci-lines' }, lines.map((e) => h('li', {}, h('b', {}, e.by || 'Someone'), ` ${e.note || ''} · ${ago(e.at)}`))) : null);
+  }
+  // Tools a checklist step can carry (server/checklists.js STEP_TOOLS): picked with + in the Checklist builder.
+  const STEP_TOOLS =['camera', 'stop', 'doc'];
+  const STEP_TOOL = {
+    camera: { label: 'Camera', menu: '📷  Camera: a photo of this step', about: 'A camera on this step: one tap opens the phone’s camera.', ic: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>' },
+    doc: { label: 'Doc', menu: '📄  Doc: upload a document for this step', about: 'A document for this step (a spec, a manual, a form), opened from the step on the job.', ic: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>' },
+    stop: { label: 'Hard stop', menu: '⛔  Hard stop: done before anything after it', about: 'A hard stop: nothing after this step can be ticked until it is.', ic: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z"/><path d="M8 12h8"/></svg>' },
+  };
+  // A step's doc (a team file): opened in the app's preview when it's loaded here, else in a new tab.
+  const openStepDoc = (d) => {
+    const it = S.items.find((y) => y.id === d.id);
+    if (d.kind === 'doc' || it?.type === 'text') return it ? openDoc(it) : toast('That doc isn’t one you can open.');
+    it ? openPreview(it) : window.open(fileUrl({ id: d.id, type: 'file', name: d.name }), '_blank', 'noopener');
+  };
+  // ----- A small pop-up list beside the button that opened it (the owner, 2026-12-02: "both too big … the scroll
+  // down window can pop up right there next to the button, just using it to add something from a list"). For any
+  // "pick one thing from a list": a search box, grouped rows, Enter or a tap picks; Esc, a tap outside or a pick closes.
+  // groups(query) → [[title, rows]], each row { label, sub?, icon? (html), run }. foot: extra rows always at the end. -----
+  let PICKPOP = null;
+  function pickPopClose() { if (!PICKPOP) return; const p = PICKPOP; PICKPOP = null; p.el.remove(); document.removeEventListener('pointerdown', p.out, true); document.removeEventListener('keydown', p.key, true); removeEventListener('resize', p.place); }
+  function pickPop(anchor, { title, placeholder = 'Search', groups, foot, head, empty = 'Nothing here yet.' }) {
+    pickPopClose();
+    if (!anchor || !anchor.isConnected || !anchor.getBoundingClientRect().width) anchor = document.activeElement?.matches?.('button, a') ? document.activeElement : null;
+    const q = h('input', { class: 'pp-q', type: 'search', placeholder, 'aria-label': placeholder, autocomplete: 'off' });
+    const list = h('div', { class: 'pp-list', role: 'listbox' });
+    const el = h('div', { class: 'pp', role: 'dialog', 'aria-label': title || placeholder }, title ? h('div', { class: 'pp-h' }, h('b', {}, title), h('button', { type: 'button', class: 'pp-x', 'aria-label': 'Close', html: I.close, onclick: pickPopClose })) : null, q, head || null, list);
+    let rows = [], at = 0;
+    const draw = () => {
+      const s = q.value.trim().toLowerCase();
+      list.replaceChildren(); rows = [];
+      for (const [t, rs] of groups(s)) {
+        if (!rs.length) continue;
+        if (t) list.append(h('div', { class: 'pp-g' }, t));
+        for (const r of rs) { const b = h('button', { type: 'button', class: 'pp-row pj-pick-row', role: 'option', onclick: () => { pickPopClose(); r.run(); } }, r.icon ? h('span', { class: 'pp-ic', html: r.icon, 'aria-hidden': 'true' }) : null, h('span', { class: 'pp-t' }, h('b', {}, r.label), r.sub ? h('small', {}, r.sub) : null)); list.append(b); rows.push(b); }
+      }
+      if (!rows.length) list.append(h('p', { class: 'pp-empty' }, s ? 'Nothing matches.' : empty));
+      for (const r of foot?.(s, q.value.trim()) || []) { const b = h('button', { type: 'button', class: 'pp-row pp-foot pj-pick-row new', onclick: () => { pickPopClose(); r.run(); } }, h('span', { class: 'pp-t' }, h('b', {}, r.label))); list.append(b); rows.push(b); }
+      at = 0; rows[0]?.classList.add('on');
+    };
+    const move = (d) => { rows[at]?.classList.remove('on'); at = (at + d + rows.length) % rows.length; rows[at]?.classList.add('on'); rows[at]?.scrollIntoView({ block: 'nearest' }); };
+    q.addEventListener('input', draw);
+    q.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); move(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); } else if (e.key === 'Enter') { e.preventDefault(); rows[at]?.click(); } });
+    const place = () => {
+      const W = Math.min(340, innerWidth - 16), mh = Math.min(420, innerHeight - 24);
+      el.style.width = W + 'px'; el.style.maxHeight = mh + 'px';
+      if (!anchor?.isConnected) { el.style.left = Math.round((innerWidth - W) / 2) + 'px'; el.style.top = Math.round(innerHeight * 0.18) + 'px'; return; }
+      const r = anchor.getBoundingClientRect(), hgt = el.offsetHeight;
+      const x = r.left + r.right < innerWidth ? r.left : r.right - W; // toward the roomier side
+      el.style.left = Math.max(8, Math.min(x, innerWidth - W - 8)) + 'px';
+      el.style.top = (r.bottom + hgt + 8 > innerHeight && r.top - hgt - 6 > 8 ? r.top - hgt - 6 : Math.min(r.bottom + 6, innerHeight - hgt - 8)) + 'px';
+    };
+    const out = (e) => { if (!el.contains(e.target) && e.target !== anchor && !anchor?.contains?.(e.target)) pickPopClose(); };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); pickPopClose(); } };
+    document.body.append(el);
+    draw(); place();
+    PICKPOP = { el, out, key, place };
+    setTimeout(() => { document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', key, true); addEventListener('resize', place); q.focus(); }, 0);
+    return el;
+  }
+  // Internal docs (was "Pick a doc from Kloomie"): the team's written docs and files, for a checklist step.
+  function pickStepDoc(onPick, skip = [], anchor) {
+    pickPop(anchor, {
+      title: 'Internal docs', placeholder: 'Search docs and files', empty: 'No docs or files yet. Write one in Folders & Docs, or upload from this device.',
+      groups: (s) => {
+        const hit = (t) => !s || String(t || '').toLowerCase().includes(s);
+        return [
+          ['Docs', S.items.filter((x) => x.type === 'text' && !x.deletedAt && !skip.includes(x.id) && hit(docTitle(x))).sort((p, q) => (q.editedAt || q.createdAt) - (p.editedAt || p.createdAt)).slice(0, 40)
+            .map((x) => ({ label: docTitle(x), sub: docWhere(x), icon: STEP_TOOL.doc.ic, run: () => onPick({ id: x.id, name: docTitle(x), kind: 'doc' }) }))],
+          ['Files', S.items.filter((x) => x.type === 'file' && !x.deletedAt && !x.formOf && !skip.includes(x.id) && hit(x.name)).sort((p, q) => q.createdAt - p.createdAt).slice(0, 40)
+            .map((x) => ({ label: x.name, sub: x.size ? fmtSize(x.size) : 'File', icon: STEP_TOOL.doc.ic, run: () => onPick({ id: x.id, name: x.name, kind: 'file' }) }))],
+        ];
+      },
+    });
+  }
+  // Where an admin's step docs are uploaded: a "Checklist docs" folder in Folders & Docs (team-wide), made the first time.
+  async function stepDocsDir() {
+    let d = (S.workspace?.dirs || []).find((x) => x.name === 'Checklist docs' && !x.parentId && !x.private);
+    if (d) return d.id;
+    const y = await api('POST', '/dirs', { name: 'Checklist docs' });
+    d = y.dir || y;
+    if (d?.id && !(S.workspace.dirs || []).some((x) => x.id === d.id)) S.workspace.dirs = [...(S.workspace.dirs || []), d];
+    return d.id;
+  }
+  function jcwStepCam(r, x) {
+    const mine = () => (PR.jcwStepPics[r.id]?.[x.id] || []).map((id) => S.items.find((it) => it.id === id)).filter(Boolean);
+    const pics = mine();
+    const inp = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
+    const btn = h('button', { type: 'button', class: 'jcw-cam' + (pics.length ? ' has' : ''), 'data-act': 'jcw-step-cam', 'aria-label': pics.length ? `Photos of “${x.text}” (${pics.length})` : `Take a photo of “${x.text}”`, title: pics.length ? 'This step’s photos' : 'Take a photo of this step' },
+      h('span', { html: JCW_IC.camera, 'aria-hidden': 'true' }), pics.length ? h('b', { class: 'jcw-cam-n' }, String(pics.length)) : null);
+    inp.addEventListener('change', async () => {
+      const file = inp.files?.[0];
+      inp.value = '';
+      if (!file) return;
+      btn.disabled = true; btn.classList.add('busy');
+      try {
+        const ext = (file.name.match(/.[a-z0-9]+$/i)?.[0] || '.' + ((file.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg'))).toLowerCase();
+        const name = `${String(x.text).replace(/[\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'Step'} · ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${ext}`;
+        const it = await uploadFile(new File([file], name, { type: file.type }), await jcJobDest(r));
+        const at = (PR.jcwStepPics[r.id] = PR.jcwStepPics[r.id] || {});
+        at[x.id] = [...(at[x.id] || []), it.id];
+        store.set('jcwStepPics', PR.jcwStepPics);
+        toast('Photo saved to the job’s files');
+      } catch (e) { toast(e.message); }
+      renderProjects();
+    });
+    // Straight to the camera, every time (the owner, 2026-12-02); its photos are under the step's ⋯.
+    btn.addEventListener('click', () => inp.click());
+    return h('span', { class: 'jcw-cam-w' }, btn, inp);
+  }
+  function jcwDocs(r, { notes, doc } = {}) {
+    const pics = r.stackId ? S.items.filter((x) => x.stackId === r.stackId && x.type === 'file' && /\.(png|jpe?g|webp|gif|heic)$/i.test(x.name || '')).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)) : [];
+    const slot = (k, label, hint) => h('button', { type: 'button', class: 'jcw-slot', 'data-doc': k, onclick: () => jbFiles(r) },
+      h('span', { class: 'jcw-slot-ic', html: JCW_IC.camera, 'aria-hidden': 'true' }), h('b', {}, label), h('small', {}, hint));
+    return [h('section', { class: 'jcw-docs jc-docs' },
+      h('div', { class: 'jcw-slots' }, slot('before', 'Before', 'How you found it'), slot('during', 'During', 'Progress, anything hidden'), slot('after', 'After', 'The finished work')),
+      pics.length ? h('div', { class: 'jcw-strip' }, pics.slice(0, 10).map((x) => h('button', { type: 'button', class: 'jcw-pic', title: x.name, onclick: () => openPreview(x) }, h('img', { src: fileUrl(x), alt: x.name, loading: 'lazy' })))) : null,
+      h('button', { type: 'button', class: 'jcw-note', 'data-act': 'jc-add-note', onclick: () => jcNoteSheet(r) }, h('span', { html: JCW_IC.note, 'aria-hidden': 'true' }), 'Add a work note'),
+      notes ? h('button', { type: 'button', class: 'jcw-note', 'data-act': 'jc-notes-doc', onclick: notes }, h('span', { html: JC_IC.docs, 'aria-hidden': 'true' }), doc ? `Notes · ${docSnippet(doc) ? shortText(docSnippet(doc), 40) : 'open'}` : 'Start a notes doc') : null)];
+  }
+  // The Overview's right-hand rail (the owner, 2026-11-30): who it's assigned to as a slim dropdown, then the quick
+  // buttons that used to sit inside the bubbles (Message, Map, Add a service), then billing: one button that sends the
+  // quote or invoices the client, with a switch for which. The switch is remembered per job on this device for now;
+  // what each does beyond opening Finance is for the logic pass (JOBCARD-ROUND.md, Later).
+  PR.jcBill = store.get('jcBill', {});
+  const JCR_IC = {
+    pin: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+    quote: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9.5 13.5c0-1 1.1-1.5 2.5-1.5s2.5.6 2.5 1.5-1.1 1.4-2.5 1.5-2.5.6-2.5 1.5 1.1 1.5 2.5 1.5 2.5-.5 2.5-1.5"/></svg>',
+    invoice: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>',
+    sign: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17c3-1 4-6 6-6s1 5 3 5 2-3 4-3 2 2 5 2"/><path d="M3 21h18"/></svg>',
+    text: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+    mail: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+    contact: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M17 8.5c1.2.6 2 1.8 2 3.2M19.5 5.5c2 1.3 3 3.5 3 6"/></svg>',
+  };
+  // Who it's assigned to, as a badge: in the box beside Assigned to (the owner's swap, 2026-11-30).
+  // More than one person on a job (the owner, 2026-12-01: "the profile pics of all assigned can be stacked on top of
+  // each other like cards"). The job's person field stays the lead, which everything on the server reads; the others
+  // (the crew) are kept on this device for now (store 'jcCrew': record → member ids). Making the crew real (who sees
+  // the job, notices, "my jobs") is for the logic pass (JOBCARD-ROUND.md, Later).
+  PR.jcCrew = store.get('jcCrew', {});
+  function jcTeam(t, r) {
+    const pf = t.fields.find((x) => x.type === 'person');
+    const lead = (pf && r.values[pf.id]) || null;
+    const known = new Set((S.workspace?.members || []).map((m) => m.id));
+    const crew = lead ? (PR.jcCrew[r.id] || []).filter((id) => id !== lead && known.has(id)) : [];
+    return { pf, lead, crew, all: lead ? [lead, ...crew] : [] };
+  }
+  const jcSetCrew = (r, ids) => { const list = [...new Set(ids)]; if (list.length) PR.jcCrew[r.id] = list; else delete PR.jcCrew[r.id]; store.set('jcCrew', PR.jcCrew); };
+  // The picker: tick as many as you like; the first one picked leads, and anyone ticked can be made the lead. It stays
+  // open between picks, so a crew of three is three taps.
+  function jcCrewPick(anchor, p, t, r, pf) {
+    const { lead, crew } = jcTeam(t, r);
+    const again = () => setTimeout(() => { const el = document.querySelector(`#projects .pj-panel.jc[data-id="${r.id}"] [data-act=jc-assign]`); if (el) jcCrewPick(el, p, t, prRecs(p.id).find((x) => x.id === r.id) || r, pf); }, 60);
+    const setLead = async (id) => { const y = await prSet(p, r, pf, id); return y; };
+    const toggle = async (id) => {
+      if (id === lead) { const [next, ...rest] = crew; jcSetCrew(r, rest); await setLead(next || null); }
+      else if (crew.includes(id)) { jcSetCrew(r, crew.filter((x) => x !== id)); renderProjects(); }
+      else if (!lead) await setLead(id);
+      else { jcSetCrew(r, [...crew, id]); renderProjects(); }
+      again();
+    };
+    const makeLead = async (id) => { jcSetCrew(r, [lead, ...crew.filter((x) => x !== id)]); await setLead(id); again(); };
+    const people = pickable([lead, ...crew]);
+    openMenu(anchor, [
+      { note: lead ? 'Tick everyone on this job. The first one leads.' : 'Pick who’s on this job. The first one leads.' },
+      ...people.map((m) => ({ label: h('span', { class: 'jc-pick' }, avatar(m.id), ' ', m.name, m.id === lead ? h('small', { class: 'jc-pick-lead' }, 'Lead') : null), on: m.id === lead || crew.includes(m.id), run: () => toggle(m.id) })),
+      ...(crew.length ? [{ head: 'Make the lead' }, ...crew.map((id) => ({ label: `★ ${memberName(id)}`, run: () => makeLead(id) }))] : []),
+      lead ? { label: 'Clear everyone', run: async () => { jcSetCrew(r, []); await setLead(null); } } : null,
+    ].filter(Boolean));
+  }
+  function jcBadge(t, r) {
+    // Who it's assigned to, as a badge (the owner, 2026-11-30, a mockup): their photo when people have one (m.photo, not
+    // stored yet), else their initials on their colour. Tapping it opens the same picker as the dropdown beside it.
+    // Two or more: the lead's card in front, the next one peeking out behind, and "+n" for the rest.
+    const { pf, lead, all } = jcTeam(t, r);
+    if (!pf) return null;
+    const look = (id) => {
+      const m = (S.workspace?.members || []).find((x) => x.id === id);
+      const full = m?.name || memberName(id);
+      return { m, full, initials: full.split(/s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join(''), hue: [...String(id)].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 360 };
+    };
+    const open = (e) => e.currentTarget.closest('.pj-panel.jc')?.querySelector('[data-act=jc-assign]')?.click();
+    const face = (id, cls) => { const L = look(id); return h('span', { class: cls, style: `--h:${L.hue}`, title: L.full }, L.m?.photo ? h('img', { class: 'jcr-badge-img', src: L.m.photo, alt: '' }) : h('span', { class: 'jcr-badge-in', 'aria-hidden': 'true' }, L.initials)); };
+    if (all.length > 1) {
+      const names = all.map((id) => look(id).full);
+      return h('button', { type: 'button', class: 'jcr-stack' + (all.length > 2 ? ' more' : ''), 'data-act': 'jc-badge', 'data-n': String(all.length), 'aria-label': `Assigned to ${names.join(', ')}: change`, title: names.join(', '), onclick: open },
+        all.length > 2 ? face(all[2], 'jcr-card jcr-card-3') : null,
+        face(all[1], 'jcr-card jcr-card-2'),
+        face(lead, 'jcr-card jcr-card-1'),
+        all.length > 2 ? h('span', { class: 'jcr-stack-n' }, '+' + (all.length - 2)) : null);
+    }
+    const L = lead && look(lead);
+    return h('button', { type: 'button', class: 'jcr-badge' + (lead ? '' : ' none'), 'data-act': 'jc-badge', style: `--h:${lead ? L.hue : 260}`, 'aria-label': lead ? `Assigned to ${L.full}: change` : 'Assign someone', onclick: open },
+      L?.m?.photo ? h('img', { class: 'jcr-badge-img', src: L.m.photo, alt: '' }) : h('span', { class: 'jcr-badge-in', 'aria-hidden': 'true' }, lead ? L.initials : h('span', { html: JC_IC.person })),
+      h('span', { class: 'jcr-badge-tag' }, lead ? (L.m?.role === 'owner' ? 'Owner' : L.m?.role === 'admin' ? 'Admin' : 'Crew') : 'Unassigned'));
+  }
+  const JCR_IC_ISSUE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>';
+  function jcRail(p, t, r, { top = [], goTab }) {
+    const mode = PR.jcBill[r.id] === 'invoice' ? 'invoice' : 'quote';
+    const setMode = (m) => { PR.jcBill[r.id] = m; store.set('jcBill', PR.jcBill); renderProjects(); };
+    const go = () => { const fin = ['materials', 'quote', ...(amAdmin() ? ['invoices', 'cost'] : [])]; const k = mode === 'invoice' && fin.includes('invoices') ? 'invoices' : 'quote'; PR.finTab = k; store.set('pjFinTab', k); goTab('finance'); };
+    // The caller's `top` (the service block and, open, the Job details list: the owner's swap, 2026-11-30), then the
+    // quote at the foot. (Add a service left the Overview for Work; the sign-off and Report an issue moved to the foot
+    // of Work's checklist, 2026-11-30.)
+    // Quote / Invoice left the rail for Finance (the owner, 2026-12-01: "the quote invoice button to be in the page,
+    // removed from the overview page"); the service and Job details have the whole column.
+    void mode; void setMode; void go;
+    return h('aside', { class: 'jcr', 'aria-label': 'The job' }, ...top.filter(Boolean));
+  }
+  // Customer sign-off and Report an issue (the owner, 2026-11-30): they live at the foot of Work → Checklist, by the
+  // final Mark work complete (they were in the Overview's rail). Sign-off: the customer signs on the card itself
+  // (jcSignPage); signed, it says who and opens the PDF kept in the job's files.
+  function jcSignBtn(p, t, r) {
+    const sf = t.fields.find((x) => x.type === 'signature');
+    const sv = sf && r.values[sf.id];
+    const so = sf && r.signoffs?.[sf.id];
+    const btn = (cls, ic, label, sub, run, title) => h('button', { type: 'button', class: 'jcr-btn ' + cls, 'data-act': 'jc-signoff', title, onclick: run },
+      h('span', { class: 'jcr-ic', html: ic, 'aria-hidden': 'true' }), sub ? h('span', { class: 'jcr-two' }, h('span', {}, label), h('small', {}, sub)) : h('span', {}, label));
+    if (!sf) return btn('', JCR_IC.sign, 'Customer sign-off', null, () => toast(amAdmin() ? 'This board has no sign-off yet: add a Signature detail in Job details (+ Detail).' : 'This board has no sign-off yet. An admin can add one.'));
+    if (sv) return btn('jcr-signed', JCW_IC.check, 'Signed off', `${sv.name}${sv.at ? ' · ' + new Date(sv.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''}`,
+      () => { const it = sv.itemId && S.items.find((x) => x.id === sv.itemId); it ? openPreview(it) : sv.itemId ? window.open(fileUrl({ id: sv.itemId, type: 'file' }), '_blank') : null; }, 'Open the signed copy');
+    return btn('', JCR_IC.sign, so && ['sent', 'viewed'].includes(so.status) ? 'Sign here instead' : 'Customer sign-off', null,
+      () => { PR.jcSign = r.id; PR.jcSignEl = null; renderProjects(); setTimeout(() => document.querySelector('.pj-panel.jc .jcs')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 30); });
+  }
+  // Report an issue: the crew flags a problem on the job (parts, extra work, damage, safety, the customer). A shell for
+  // now, like On my way; what it sends and to whom is the owner's call.
+  const jcIssueBtn = (p, t, r) => h('button', { type: 'button', class: 'jcr-btn', 'data-act': 'jc-issue', onclick: () => jcIssueSheet(p, t, r) },
+    h('span', { class: 'jcr-ic', html: JCR_IC_ISSUE, 'aria-hidden': 'true' }), h('span', {}, 'Report an issue'));
+  // The report sheet (job issues, 2026-12-02): what kind, what's wrong, where (the whole job or steps), photos, and
+  // whether it stops work. Wide: the card's own page (PR.jcIssue, like the sign-off); a phone: a sheet. Location is asked
+  // for as it opens; whatever is ready when it's sent goes along, and a denial never blocks the report.
+  PR.jcIssue = null;
+  const JCI_KINDS = [['parts', 'Parts'], ['extra', 'Extra work'], ['damage', 'Damage'], ['safety', 'Safety'], ['customer', 'Customer'], ['other', 'Other']];
+  function jcIssueSheet(p, t, r, { steps = [] } = {}) {
+    const wide = pjWide();
+    const close = () => { PR.jcIssue = null; PR.jcIssueEl = null; if (wide) renderProjects(); else closeSheet(); };
+    const S_ = { kind: '', stop: null, photos: [], loc: null, locAt: 0, locOff: false, mode: steps.length ? 'steps' : 'whole', busy: 0, sending: false };
+    const me = (S.workspace?.members || []).find((m) => m.id === S.me?.memberId)?.name || S.me?.name || 'You';
+    const list = [];
+    for (const f of t.fields.filter((x) => x.type === 'checklist')) for (const x of (r.values[f.id]?.items || [])) if (jcStepShown(x) && !x.skip) list.push(x);
+    const picked = new Set(steps.filter((id) => list.some((x) => x.id === id)));
+    if (!picked.size) S_.mode = 'whole';
+    const err = h('p', { class: 'jci-err jcs-err', role: 'alert' });
+    // kind
+    const kindBtns = JCI_KINDS.map(([k, label]) => h('button', { type: 'button', class: 'jci-chip', 'data-act': 'jci-kind', 'data-kind': k, 'aria-pressed': 'false',
+      onclick: () => { S_.kind = k; kindBtns.forEach((b) => { const on = b.dataset.kind === k; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); } }, label));
+    const text = h('textarea', { class: 'jci-text', 'data-act': 'jci-text', rows: 3, maxlength: 1000, placeholder: 'What’s wrong?', 'aria-label': 'What’s wrong?' });
+    // where
+    const stepBoxes = new Map();
+    const whole = h('input', { type: 'radio', name: 'jci-where', 'data-act': 'jci-where', value: 'whole' });
+    const some = h('input', { type: 'radio', name: 'jci-where', 'data-act': 'jci-where', value: 'steps' });
+    const syncWhere = () => { whole.checked = S_.mode === 'whole'; some.checked = S_.mode === 'steps'; for (const [id, b] of stepBoxes) { b.checked = picked.has(id); b.closest('label').classList.toggle('on', picked.has(id)); } };
+    whole.addEventListener('change', () => { S_.mode = 'whole'; picked.clear(); syncWhere(); });
+    some.addEventListener('change', () => { S_.mode = 'steps'; syncWhere(); });
+    const stepRows = list.map((x) => {
+      const b = h('input', { type: 'checkbox', 'data-act': 'jci-step', 'data-step': x.id });
+      b.addEventListener('change', () => { if (b.checked) { picked.add(x.id); S_.mode = 'steps'; } else picked.delete(x.id); if (!picked.size) S_.mode = 'whole'; syncWhere(); });
+      stepBoxes.set(x.id, b);
+      return h('label', { class: 'jci-step' }, b, h('span', {}, x.text));
+    });
+    // photos
+    const thumbs = h('div', { class: 'jci-thumbs' });
+    const drawThumbs = () => thumbs.replaceChildren(...S_.photos.map((it) => h('span', { class: 'jci-th' },
+      h('img', { src: fileUrl(it), alt: it.name || 'Photo' }),
+      h('button', { type: 'button', class: 'jci-th-x', 'aria-label': 'Take this photo off', onclick: () => { S_.photos = S_.photos.filter((x) => x !== it); drawThumbs(); } }, '×'))),
+      S_.busy ? h('span', { class: 'jci-th busy', 'aria-hidden': 'true' }) : null);
+    const pick = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, 'data-act': 'jci-photo' });
+    const photoBtn = h('button', { type: 'button', class: 'jcr-btn jci-add', onclick: () => pick.click() }, h('span', { class: 'jcr-ic', html: JCW_IC.camera, 'aria-hidden': 'true' }), h('span', {}, 'Add photos'));
+    pick.addEventListener('change', async () => {
+      const files = [...(pick.files || [])];
+      pick.value = '';
+      const room = 10 - S_.photos.length - S_.busy;
+      if (files.length > room) toast(room > 0 ? `Up to 10 photos: using the first ${room}.` : 'Up to 10 photos.');
+      for (const file of files.slice(0, Math.max(room, 0))) {
+        S_.busy++; drawThumbs();
+        try {
+          const ext = (file.name.match(/\.[a-z0-9]+$/i)?.[0] || '.' + ((file.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg'))).toLowerCase();
+          const name = `Issue · ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${S_.photos.length + 1}${ext}`;
+          S_.photos.push(await uploadFile(new File([file], name, { type: file.type }), await jcJobDest(r)));
+        } catch (e) { toast(e.message); }
+        S_.busy--; drawThumbs();
+      }
+    });
+    // stop work or not
+    const stopB = h('button', { type: 'button', class: 'jci-big jci-stop', 'data-act': 'jci-stop', 'aria-pressed': 'false' }, h('b', {}, '⛔ Stop work'), h('small', {}, 'The crew waits for the office'));
+    const keepB = h('button', { type: 'button', class: 'jci-big jci-keep', 'data-act': 'jci-keep', 'aria-pressed': 'false' }, h('b', {}, '📝 Keep working'), h('small', {}, 'Just documenting it'));
+    const setStop = (v) => { S_.stop = v; stopB.classList.toggle('on', v); keepB.classList.toggle('on', !v); stopB.setAttribute('aria-pressed', String(v)); keepB.setAttribute('aria-pressed', String(!v)); };
+    stopB.addEventListener('click', () => setStop(true));
+    keepB.addEventListener('click', () => setStop(false));
+    // where am I
+    const foot = h('small', { class: 'jci-loc' }, '📍 Getting your location…');
+    const drawLoc = () => { foot.textContent = S_.loc ? `📍 Location added · ${new Date(S_.locAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} · ${me}` : S_.locOff ? 'Location off' : '📍 Getting your location…'; };
+    if (navigator.geolocation) {
+      try {
+        navigator.geolocation.getCurrentPosition((pos) => {
+          S_.loc = { lat: Math.round(pos.coords.latitude * 1e6) / 1e6, lng: Math.round(pos.coords.longitude * 1e6) / 1e6, acc: Math.round(pos.coords.accuracy || 0) };
+          S_.locAt = Date.now(); drawLoc();
+        }, () => { S_.locOff = true; drawLoc(); }, { timeout: 10000, maximumAge: 60000 });
+      } catch { S_.locOff = true; drawLoc(); }
+    } else S_.locOff = true;
+    drawLoc();
+    const send = h('button', { type: 'button', class: 'jcr-go jci-send', 'data-act': 'jci-send' }, 'Report it');
+    send.onclick = async () => {
+      err.textContent = '';
+      const body = text.value.trim();
+      if (!S_.kind) return void (err.textContent = 'Pick what kind of issue it is.');
+      if (!body) return void (err.textContent = 'Say what’s wrong.');
+      if (S_.mode === 'steps' && !picked.size) return void (err.textContent = 'Tick the steps it’s about, or pick Whole job.');
+      if (S_.stop == null) return void (err.textContent = 'Say whether it stops work: Stop work or Keep working.');
+      if (S_.busy) return void (err.textContent = 'A photo is still uploading.');
+      send.disabled = true;
+      let sent = false;
+      try {
+        const y = await api('POST', `/records/${r.id}/issues`, { kind: S_.kind, text: body, steps: S_.mode === 'steps' ? [...picked] : [], stop: !!S_.stop, photos: S_.photos.map((x) => x.id), loc: S_.loc });
+        sent = true;
+        if (y.record) { prUpsertRecord(y.record); Object.assign(r, y.record); PR.logs?.delete?.(r.id); }
+        if (S_.stop && PR.jcwDone[r.id]) { delete PR.jcwDone[r.id]; store.set('jcwDone', PR.jcwDone); }
+        PR.jcwSub = 'issues'; store.set('jcwSub', 'issues');
+        toast(`Issue #${y.issue.n} reported`);
+        PR.jcIssue = null; PR.jcIssueEl = null;
+        if (wide) renderProjects(); else { closeSheet(); renderProjects(); }
+      } catch (e) { if (!sent) { err.textContent = e.message; send.disabled = false; } else { try { PR.jcIssue = null; PR.jcIssueEl = null; closeSheet(); renderProjects(); } catch {} } }
+    };
+    const form = h('div', { class: 'jci-form' },
+      h('div', { class: 'jci-sec' }, h('h4', {}, 'What kind?'), h('div', { class: 'jci-chips' }, kindBtns)),
+      h('div', { class: 'jci-sec' }, text),
+      h('div', { class: 'jci-sec' }, h('h4', {}, 'Where?'),
+        h('label', { class: 'jci-opt' }, whole, h('span', {}, 'Whole job')),
+        list.length ? h('label', { class: 'jci-opt' }, some, h('span', {}, 'Steps')) : null,
+        list.length ? h('div', { class: 'jci-steps' }, stepRows) : null),
+      h('div', { class: 'jci-sec' }, h('div', { class: 'jci-photo-row' }, photoBtn, thumbs), pick),
+      h('div', { class: 'jci-sec' }, h('h4', {}, 'Does this stop work?'), h('div', { class: 'jci-bigs' }, stopB, keepB)),
+      foot, err);
+    syncWhere();
+    if (wide) {
+      const el = h('section', { class: 'jcs jci', 'data-act': 'jc-issue-page', 'aria-label': 'Report an issue' },
+        h('div', { class: 'jcs-h' },
+          h('button', { type: 'button', class: 'jcs-back', 'data-act': 'jcs-back', onclick: close }, h('span', { html: JC_IC.chev, 'aria-hidden': 'true' }), 'Back to job'),
+          h('div', { class: 'jcs-ht' }, h('b', {}, 'Report an issue'), h('small', {}, 'Tell the office what’s wrong on this job.'))),
+        form, h('div', { class: 'jcs-foot' }, h('button', { type: 'button', class: 'jcs-cancel', onclick: close }, 'Cancel'), send));
+      PR.jcIssue = r.id; PR.jcIssueEl = { id: r.id, el };
+      renderProjects();
+      setTimeout(() => document.querySelector('.pj-panel.jc .jci')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 30);
+    } else {
+      sheet('🚩 Report an issue', [form, h('div', { class: 'btns' }, h('span', { style: 'flex:1' }), send)], null);
+    }
+  }
+  // The Overview's left column (the owner's sketch, 2026-11-30): one box with who it's for on the left and what's being
+  // done on the right (the service(s), with their checklist and campaign chips, and the Job details line), then a live
+  // map of where the job is, then a row of quick-flow buttons under it.
+  const JCM_IC = {
+    nav: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-8-8 18-2-8z"/></svg>',
+    car: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16l1.5-5.2A2 2 0 0 1 8.4 9.4h7.2a2 2 0 0 1 1.9 1.4L19 16"/><rect x="3.5" y="15" width="17" height="4" rx="1.5"/><circle cx="7.5" cy="19.5" r="1.5"/><circle cx="16.5" cy="19.5" r="1.5"/></svg>',
+    phone: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+  };
+  // The owner's swap (2026-11-30): the box holds who's on the job (badge, Assigned to: `me`) and the client; the service
+  // block (`what`: the service(s), their chips, the Job details line) tops the right column instead.
+  const JCD_IC_EXPAND = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
+  function jcWho(p, t, r, b, details, me) {
+    const { cf, c, where, svcs, chips, pickClient, openClient, addService, mayAdd, toWork, want } = b;
+    const who = c ? h('div', { class: 'jcx-who' },
+      h('div', { class: 'jc-client-row' }, h('span', { class: 'jc-avatar', html: JC_IC.person, 'aria-hidden': 'true' }),
+        h('button', { type: 'button', class: 'jc-who', title: 'Open the contact', onclick: openClient }, h('b', {}, c.name || c.company || 'Client'), h('small', {}, ['Client', c.phone].filter(Boolean).join(' · ')))),
+      where ? h('div', { class: 'jcx-addr' }, h('span', { class: 'jc-pin', html: JC_IC.pin, 'aria-hidden': 'true' }), h('span', {}, where)) : null)
+      : cf ? h('button', { type: 'button', class: 'jcx-who jcx-empty', 'data-act': 'jc-add-client', onclick: pickClient },
+        h('span', { class: 'jc-avatar', html: JC_IC.person, 'aria-hidden': 'true' }), h('span', { class: 'jc-who' }, h('b', {}, '+ Add client'), h('small', {}, 'Pick someone from Contacts, or add them'))) : null;
+    const what = h('div', { class: 'jcx-what' },
+      // Each picked service is its own tile (the owner, 2026-11-30: "look like a tag or a tile, not just plain").
+      svcs.length ? h('div', { class: 'jcx-svcs', 'data-act': 'jc-job-svc' }, svcs.map((x) => h('button', { type: 'button', class: 'jcx-svc jcx-svc-tile', title: 'See it on the Work tab', onclick: toWork('.pj-svcs') },
+        h('span', { class: 'jc-avatar jc-svc-orb', 'aria-hidden': 'true' }, x.icon || '🧰'), h('span', { class: 'jc-who' }, h('b', {}, x.name), h('small', {}, 'Service')))))
+        : h('button', { type: 'button', class: 'jcx-svc jcx-empty', 'data-act': 'jc-go-svc', title: 'Services are picked on the Work tab', onclick: toWork('.pj-svcs') },
+          h('span', { class: 'jc-avatar', html: JC_IC.tab_work, 'aria-hidden': 'true' }), h('span', { class: 'jc-who' }, h('b', {}, 'No service yet'), h('small', {}, 'Pick one on the Work tab'))),
+      chips.length ? h('div', { class: 'jc-chips jcx-chips' }, ...chips) : null,
+      null);
+    return { box: h('div', { class: 'jc-client jcx', 'data-act': 'jc-who' }, h('div', { class: 'jcx-cols' }, me, who), want ? h('p', { class: 'jc-want' }, want) : null), what };
+  }
+  // A live map of the job's address (a Google Maps embed: pan and zoom in place). It sends the address to Google when
+  // the card opens; the app's own maps (Leaflet + Mapbox) need MAPBOX_TOKEN, which isn't on every server.
+  function jcMap(where) {
+    if (!where) return h('div', { class: 'jc-map jc-map-none' }, h('span', { class: 'jc-map-ic', html: JCM_IC.pin, 'aria-hidden': 'true' }), h('b', {}, 'No address yet'), h('small', {}, 'Add the job’s address in Job details, or the client’s, and the map shows here.'));
+    return h('div', { class: 'jc-map' }, h('iframe', { class: 'jc-map-frame', title: `Map of ${where}`, src: `https://www.google.com/maps?q=${encodeURIComponent(where)}&z=15&output=embed`, loading: 'lazy', referrerpolicy: 'no-referrer', allowfullscreen: '' }));
+  }
+  // Contact (the owner, 2026-11-30): a small menu by the button to call, text or email the client, each with what it
+  // uses; one they have no number or address for is greyed out with why.
+  function jcContactMenu(anchor, c, openClient) {
+    if (!c) return toast('Add a client first.');
+    const tel = c.phone ? String(c.phone).replace(/[^\d+]/g, '') : '';
+    const row = (ic, label, sub, href) => ({ label: h('span', { class: 'jcc-row' + (href ? '' : ' off') }, h('span', { class: 'jcc-ic', html: ic, 'aria-hidden': 'true' }), h('span', { class: 'jcc-t' }, h('b', {}, label), h('small', {}, sub))),
+      run: () => { if (!href) return toast(label === 'Email' ? 'No email address for them yet.' : 'No phone number for them yet.'); location.href = href; } });
+    openMenu(anchor, [
+      { head: `Contact ${c.name || c.company || 'the client'}` },
+      row(JCM_IC.phone, 'Call', c.phone || 'No phone number', tel ? 'tel:' + tel : ''),
+      row(JCR_IC.text, 'Text', c.phone || 'No phone number', tel ? 'sms:' + tel : ''),
+      row(JCR_IC.mail, 'Email', c.email || 'No email address', c.email ? 'mailto:' + c.email : ''),
+      { label: h('span', { class: 'jcc-more' }, 'Open their contact card'), run: openClient },
+    ]);
+  }
+  // Quick-flow buttons under the map: get there, tell them you're coming, call, photos, a note. On my way is a shell
+  // until the logic pass ties it to the flow's On my way step (it texts the customer an arrival time).
+  function jcFlowRow(p, t, r, b, goTab) {
+    const { c, where, mapHref } = b;
+    const btn = (k, ic, label, run, extra = {}) => h(extra.href ? 'a' : 'button', { class: 'jcf-btn', 'data-act': 'jcf-' + k, ...(extra.href ? { href: extra.href, ...(extra.self ? {} : { target: '_blank', rel: 'noopener' }) } : { type: 'button', onclick: run }), ...(extra.off ? { 'aria-disabled': 'true', title: extra.off } : {}) },
+      h('span', { class: 'jcf-ic', html: ic, 'aria-hidden': 'true' }), h('span', {}, label));
+    const off = (why) => () => toast(why);
+    return h('div', { class: 'jcf' },
+      where ? btn('directions', JCM_IC.nav, 'Directions', null, { href: mapHref }) : btn('directions', JCM_IC.nav, 'Directions', off('Add an address first.'), { off: 'Add an address first' }),
+      btn('omw', JCM_IC.car, 'On my way', () => toast('On my way will text the customer your arrival time. It’s coming with the job flow.')),
+      btn('contact', JCR_IC.contact, 'Contact', (e) => jcContactMenu(e.currentTarget, c, b.openClient), c ? {} : { off: 'No client yet' }),
+      btn('photos', JCW_IC.camera, 'Photos', () => { PR.jcwSub = 'docs'; store.set('jcwSub', 'docs'); goTab('work'); }),
+      btn('note', JCW_IC.note, 'Note', () => jcNoteSheet(r)));
+  }
+  // Finance, when the job's billing is on Quote: collect a deposit once the quote is accepted, and how much (a shell for
+  // now, remembered per job on this device; JOBCARD-ROUND.md, Later).
+  PR.jcDep = store.get('jcDep', {});
+  function jcDeposit(r) {
+    const d = { on: false, amt: '', unit: '%', ...(PR.jcDep[r.id] || {}) };
+    const save = (patch, redraw) => { PR.jcDep[r.id] = { ...d, ...patch }; store.set('jcDep', PR.jcDep); if (redraw) renderProjects(); };
+    const amt = h('input', { class: 'jcdep-amt', inputmode: 'decimal', value: d.amt, placeholder: d.unit === '%' ? '25' : '500', 'aria-label': 'Deposit amount' });
+    amt.addEventListener('change', () => save({ amt: amt.value.replace(/[^\d.]/g, '') }));
+    return h('section', { class: 'jcdep' + (d.on ? ' on' : ''), 'data-act': 'jc-deposit' },
+      h('div', { class: 'jcdep-h' },
+        h('div', { class: 'jcdep-t' }, h('b', {}, 'Collect a deposit'), h('small', {}, 'When the customer accepts the quote')),
+        h('button', { type: 'button', class: 'jcdep-toggle', role: 'switch', 'aria-checked': String(d.on), 'aria-label': 'Collect a deposit when the quote is accepted', onclick: () => save({ on: !d.on }, true) }, h('i'))),
+      d.on ? h('div', { class: 'jcdep-row' },
+        h('label', { class: 'jcdep-field' }, d.unit === '$' ? h('span', { class: 'jcdep-pre' }, '$') : null, amt, d.unit === '%' ? h('span', { class: 'jcdep-post' }, '% of the quote') : null),
+        h('div', { class: 'jcr-switch jcdep-unit', role: 'radiogroup', 'aria-label': 'Percent or a set amount' },
+          [['%', 'Percent'], ['$', 'Amount']].map(([k, label]) => h('button', { type: 'button', role: 'radio', class: 'jcr-sw' + (k === d.unit ? ' on' : ''), 'aria-checked': String(k === d.unit), onclick: () => save({ unit: k }, true) }, label)))) : null);
   }
   // The tabs under the head, each with its icon (the image's bar).
   function jcTabs(bar) {
     bar.classList.add('jc-tabs');
+    // A tab closes an open sign-off page (it goes before the tab's own click).
+    bar.addEventListener('click', (e) => { if (e.target.closest('.pj-tab')) { PR.jcSign = null; PR.jcSignEl = null; PR.jcIssue = null; PR.jcIssueEl = null; } }, true);
     for (const b of bar.querySelectorAll('.pj-tab')) { const ic = JC_IC['tab_' + b.dataset.tab]; if (ic) b.prepend(h('span', { class: 'jc-tab-ic', html: ic, 'aria-hidden': 'true' })); }
     return bar;
   }
@@ -19263,10 +20289,10 @@ Drag to move · pull the right edge to change how long` },
     const fin = job ? ['materials', 'quote', ...(amAdmin() ? ['invoices', 'cost'] : [])] : [];
     const tabs = [
       { k: 'overview', label: 'Overview', badge: board?.blocked.length ? { n: board.blocked.length, title: 'held up' } : null },
-      custFields.length ? { k: 'client', label: 'Client' } : null,
+      custFields.length && !jbIsJobList(t) ? { k: 'client', label: 'Client' } : null, // a job card's client bubble covers it
       job || camps.length || jobTasks.length || richFields.some((f) => f.type !== 'materials') || custFields.length || t.scan ? { k: 'work', label: 'Work', badge: lateTasks ? { n: lateTasks, title: 'overdue', bad: true } : null } : null,
       fin.length ? { k: 'finance', label: 'Finance', badge: (() => { const n = (PR.invoices.get(r.id) || []).filter((x) => x.overdue).length; return n ? { n, title: 'overdue', bad: true } : null; })() } : null,
-      { k: 'files', label: 'Files & notes' },
+      jbIsJobList(t) ? null : { k: 'files', label: 'Files & notes' }, // a job card's files are its Docs tile (the owner, 2026-11-30)
       { k: 'activity', label: 'Activity' },
     ].filter(Boolean);
     const tab = tabs.some((x) => x.k === PR.tabOf[r.id]) ? PR.tabOf[r.id] : 'overview';
@@ -19331,6 +20357,59 @@ Drag to move · pull the right edge to change how long` },
       isTech(p) && t.key === 'features' ? prFeatureTests(p, t, r) : null,
       prActivity(p, t, r, 'buttons'),
     ];
+    // A job card's Job details (the owner, 2026-11-30): the job's own answers, notes and presets, each edited in place.
+    // What the current phase asks for comes first, marked "This stage" (PHASE-FIELDS.md's phaseWants). For now that's
+    // a visual mark only; tying each phase's asks to the job flow builder comes later (JOBCARD-ROUND.md, Later).
+    // Assigned to, the stage and the visit day aren't repeated here: the card shows them above.
+    const jcDetails = () => {
+      const skip = (f) => f.hidden || f === stageF || f.type === 'person' || (f.key === 'scheduled' && f.type === 'date');
+      const empty = (f) => r.values[f.id] == null || r.values[f.id] === '' || (Array.isArray(r.values[f.id]) && !r.values[f.id].length);
+      const list = fields.filter((f) => !skip(f) && (inPhase.has(f.id) || forFlow(f)))
+        .sort((a, b) => (inPhase.has(b.id) - inPhase.has(a.id)) || (empty(a) - empty(b)));
+      if (!list.length && !amAdmin()) return null;
+      const filled = list.filter((f) => !empty(f)).length;
+      const shown = list;
+      const row = (f) => {
+        const req = pw.want.find((x) => x.f === f)?.req;
+        const val = h('div', { class: 'jcd-v' + (empty(f) ? ' is-empty' : '') + (f.type === 'text' && f.long ? ' long' : ''), role: 'button', tabindex: '0', 'aria-label': `${f.name}: ${empty(f) ? 'add' : 'change'}` },
+          empty(f) ? h('span', { class: 'jcd-add' }, f.type === 'select' || f.type === 'multi' ? 'Choose' : 'Add') : (prShow(p, f, r.values[f.id], r) ?? String(r.values[f.id])));
+        const edit = (e) => { if (e.target.closest('a, .pj-link')) return; prEdit(val, p, t, r, f); };
+        val.addEventListener('click', edit);
+        val.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); edit(e); } });
+        return h('div', { class: 'jcd-row' + (inPhase.has(f.id) ? ' phase' : '') + (req && empty(f) ? ' need' : ''), 'data-field': f.id },
+          h('span', { class: 'jcd-l' }, h('span', { class: 'jcd-ic', 'aria-hidden': 'true' }, PF_IC[f.type]), h('span', {}, f.name),
+            inPhase.has(f.id) ? h('small', { class: 'jcd-tag' }, req ? 'Needed now' : 'This stage') : null), val);
+      };
+      // Always open (the owner, 2026-11-30: "have job details be extended always"): every detail shows, and the list
+      // scrolls inside the rail (.jcd-scroll), so the card stays the size the left column makes it.
+      const needs = pw.want.filter((x) => x.req && empty(x.f)).length;
+      const line = null;
+      const sub = list.length ? `${filled} of ${list.length} filled in` : 'Nothing asked for yet';
+      const addBtn = () => amAdmin() ? h('button', { type: 'button', class: 'jcw-add', 'data-act': 'jcd-add-field', title: 'Add a detail every job on this board asks for', onclick: (e) => prAddDetail(e.currentTarget, p, t) }, h('span', { html: JCW_IC.plus, 'aria-hidden': 'true' }), 'Detail') : null;
+      const rowsOf = () => list.length ? h('div', { class: 'jcd-rows' }, shown.map(row)) : h('p', { class: 'jcw-quiet' }, 'Nothing asked for on this board yet.');
+      // Tapping the heading opens Job details as a page that fills the card (the owner, 2026-12-01: "have job details be
+      // clickable, expanding it to become a full job card page"), like Customer sign-off; Back, or another tab, closes it.
+      const setFull = (on) => { PR.jcDetFull = on ? r.id : null; renderProjects(); };
+      if (PR.jcDetFull === r.id) {
+        const page = h('section', { class: 'jcd jcd-page', 'data-act': 'jc-details-page', 'aria-label': 'Job details' },
+          h('div', { class: 'jcd-page-h' },
+            h('button', { type: 'button', class: 'jcs-back', 'data-act': 'jcd-back', onclick: () => setFull(false) }, h('span', { html: JC_IC.chev, 'aria-hidden': 'true' }), 'Back to job'),
+            h('span', { class: 'jcd-ht' }, h('b', {}, 'Job details'), h('small', {}, sub)),
+            needs ? h('small', { class: 'jcd-tag jcd-needs' }, `${needs} needed`) : null,
+            addBtn()),
+          h('div', { class: 'jcd-page-scroll' }, rowsOf()));
+        return { line, body: null, page };
+      }
+      const body = h('section', { class: 'jcd jcd-body open', 'data-act': 'jc-details-list' },
+        h('div', { class: 'jcd-h' },
+          h('button', { type: 'button', class: 'jcd-open', 'data-act': 'jcd-expand', title: 'Open Job details full size', onclick: () => setFull(true) },
+            h('span', { class: 'jcd-ht' }, h('b', {}, 'Job details'), h('small', {}, sub)),
+            h('span', { class: 'jcd-exp', html: JCD_IC_EXPAND, 'aria-hidden': 'true' })),
+          needs ? h('small', { class: 'jcd-tag jcd-needs' }, `${needs} needed`) : null,
+          addBtn()),
+        h('div', { class: 'jcd-scroll' }, rowsOf()));
+      return { line, body, page: null };
+    };
     // Client: who it's for, how to reach them and get there, and their other jobs on this board.
     const client = () => [
       ...custFields.map((f) => prCustomer(p, t, r, f)),
@@ -19348,7 +20427,9 @@ Drag to move · pull the right edge to change how long` },
       job ? jobServicesBlock(p, t, r) : null,
       prActivity(p, t, r, 'work'),
       !camps.length && !jobTasks.length ? h('p', { class: 'day-hint' }, 'No campaign or tasks yet. Start one with + Campaign on the Overview, and its steps show here.') : null,
-      ...richFields.filter((f) => f.type !== 'materials').map((f) => prRichBlock(p, t, r, f)),
+      // On a job card the checklist comes with the service (the owner, 2026-11-30): none picked, no checklist.
+      ...richFields.filter((f) => f.type !== 'materials' && !(jcCard && f.type === 'checklist' && !(r.serviceIds || []).length)).map((f) => prRichBlock(p, t, r, f)),
+      jcCard && richFields.some((f) => f.type === 'checklist') && !(r.serviceIds || []).length ? h('p', { class: 'day-hint', 'data-hint': 'no-service-checklist' }, 'No checklist yet: add a service and its checklist comes with it.') : null,
       t.scan ? assetMoves(p, t, r) : equipmentHere(p, t, r),
     ];
     // Finance (a job): Materials (the materials list and stock used), Quote (the price lines), Invoices, Cost.
@@ -19362,6 +20443,48 @@ Drag to move · pull the right edge to change how long` },
       fTab === 'invoices' ? prJobMoney(p, t, r, 'invoices') : null,
       fTab === 'cost' ? prJobMoney(p, t, r, 'cost') : null,
     ];
+    // A job card's Finance (the owner, 2026-12-01): a sidebar inside the page. Quote and Invoices are the main pages, each
+    // with its own button at the top (Send quote, Invoice client); Materials and Cost are side pages under "More", for
+    // owners and admins, and Materials for anyone a role gives "Prices and job money".
+    const JCF_IC = {
+      materials: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>',
+      cost: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+    };
+    const jcFinance = () => {
+      const mainK = ['quote', ...(amAdmin() ? ['invoices'] : [])];
+      const sideK = [...(amAdmin() || S.workspace?.myAccess?.prices === true ? ['materials'] : []), ...(amAdmin() ? ['cost'] : [])];
+      const k = [...mainK, ...sideK].includes(PR.finTab) ? PR.finTab : 'quote';
+      const go = (x) => { PR.finTab = x; store.set('pjFinTab', x); renderProjects(); };
+      const itemF = itemFields[0];
+      const qTot = itemF && !pricesHidden(r, itemF) ? itemsTotals(r.values[itemF.id]) : null;
+      const invs = amAdmin() ? PR.invoices.get(r.id) : null;
+      if (amAdmin() && !invs) loadInvoices(r).then(() => PR.panel === r.id && renderProjects());
+      const owed = (invs || []).filter((x) => x.status !== 'void').reduce((n, x) => n + (x.balance || 0), 0);
+      const sub = {
+        quote: (() => { const n = itemF ? (r.values[itemF.id]?.rows || []).length : 0; const what = qTot?.total ? money2(qTot.total) : n ? `${n} line${n === 1 ? '' : 's'}` : 'No lines yet'; return r.share ? 'Sent · ' + what : what; })(), // a member who can't see prices still sees how many lines
+        invoices: invs ? (invs.length ? `${plural(invs.length, 'invoice')}${owed ? ' · ' + money2(owed) + ' owed' : ''}` : 'None yet') : '…',
+        materials: 'Parts and stock used', cost: 'Margin and spend',
+      };
+      const LBL = { quote: 'Quote', invoices: 'Invoices', materials: 'Materials', cost: 'Cost' };
+      const ICO = { quote: JCR_IC.quote, invoices: JCR_IC.invoice, materials: JCF_IC.materials, cost: JCF_IC.cost };
+      const item = (x, small) => h('button', { type: 'button', class: 'jcfin-b' + (small ? ' side' : '') + (x === k ? ' on' : ''), 'data-fin': x, 'aria-current': x === k ? 'page' : null, onclick: () => go(x) },
+        h('span', { class: 'jcfin-ic', html: ICO[x], 'aria-hidden': 'true' }),
+        h('span', { class: 'jcfin-t' }, h('b', {}, LBL[x]), small ? null : h('small', {}, sub[x])));
+      const nav = h('nav', { class: 'jcfin-nav', 'aria-label': 'Finance' }, ...mainK.map((x) => item(x)), sideK.length ? h('div', { class: 'jcfin-more' }, 'More') : null, ...sideK.map((x) => item(x, true)));
+      const action = k === 'quote' && amAdmin() && itemF ? (r.share
+        ? h('span', { class: 'jcfin-acts' }, h('span', { class: 'jcfin-sent' }, h('span', { html: JCW_IC.check, 'aria-hidden': 'true' }), 'Quote sent'), h('button', { type: 'button', class: 'jcr-go jcfin-go', 'data-act': 'jcfin-copy', onclick: () => { copyText(quoteUrl(r)); toast('Link copied'); } }, h('span', { class: 'jcr-ic', html: JCR_IC.quote, 'aria-hidden': 'true' }), 'Copy link'))
+        : h('button', { type: 'button', class: 'jcr-go jcfin-go', 'data-act': 'jcfin-send', disabled: !qTot?.total, title: qTot?.total ? 'Make the customer link and copy it' : 'Add price lines first', onclick: () => quoteShare(p, r) }, h('span', { class: 'jcr-ic', html: JCR_IC.quote, 'aria-hidden': 'true' }), 'Send quote'))
+        : k === 'invoices' && amAdmin() ? h('button', { type: 'button', class: 'jcr-go jcfin-go jcfin-inv', 'data-act': 'jcfin-invoice', onclick: async () => { await PR.flush?.get(r.id)?.(); const inv = await api('POST', `/records/${r.id}/invoices`).catch((e) => toast(e.message)); if (inv) { invoiceNews(inv); invoiceSheet(inv); } } }, h('span', { class: 'jcr-ic', html: JCR_IC.invoice, 'aria-hidden': 'true' }), 'Invoice client') : null;
+      const body = k === 'quote' ? [amAdmin() || S.workspace?.myAccess?.prices === true ? jcDeposit(r) : null, ...(itemFields.length ? [itemFields.some((x) => r.values[x.id]?.rows?.length) ? quoteActions(p, t, r) : null, ...itemFields.map((x) => prItems(p, t, r, x))] : [h('p', { class: 'day-hint' }, 'No price lines on this board yet.')])]
+        : k === 'invoices' ? [prJobMoney(p, t, r, 'invoices')]
+          : k === 'cost' ? [prJobMoney(p, t, r, 'cost')]
+            : [...richFields.filter((x) => x.type === 'materials').map((x) => prRichBlock(p, t, r, x)), toolOn('inventory') && !t.scan && p.template !== 'assets' ? invJobBox(r, recName(t, r), richFields.some((x) => x.type === 'materials')) : null,
+              !richFields.some((x) => x.type === 'materials') && !toolOn('inventory') ? h('p', { class: 'day-hint' }, 'Add a materials list with + Add a detail, or turn on Inventory to track stock used on the job.') : null];
+      return [h('div', { class: 'jcfin', 'data-fin': k }, nav,
+        h('section', { class: 'jcfin-main' },
+          h('div', { class: 'jcfin-h' }, h('span', { class: 'jcfin-ht' }, h('b', {}, LBL[k]), h('small', {}, sub[k])), action),
+          h('div', { class: 'jcfin-body' }, ...body.filter(Boolean))))];
+    };
     // Files & notes: the notes doc and the docs that mention it. (What links to it from elsewhere is on the Overview.)
     const files = () => [
       h('button', { class: 'btn pj-notes', onclick: notes }, doc ? `📄 ${techDoc ? docTitle(doc) : 'Notes'} · ${docSnippet(doc) ? shortText(docSnippet(doc), 50) : 'open'}` : techDoc ? '📄 ' + techDoc[1] : '📄 Add notes (a doc)'),
@@ -19372,20 +20495,43 @@ Drag to move · pull the right edge to change how long` },
     // ----- a job's card (the owner, 2026-11-29: "this image is spot on"; docs/plans/JOBCARD-ROUND.md): the name with
     // its stage, a line of what it is, when and its files, who it's for, the next step with what to do, then the tabs. -----
     const recMenuBtn = h('button', { class: 'icon-btn', 'aria-label': 'Record options', html: I.more, onclick: (e) => openMenu(e.currentTarget, [pinRow('rec:' + r.id, recName(t, r)), { label: 'Share to chat…', run: () => shareMenu(e.target, linkToken('record', r.id)) }, t.scan ? { label: 'New label (the old one stops working)…', run: async () => { try { await api('POST', `/records/${r.id}/tag`); prLabels(p, t, [r.id]); } catch (er) { toast(er.message); } } } : null, { label: `Delete this ${(t.singular || 'record').toLowerCase()}`, danger: true, run: async () => { const y = await prCall('DELETE', '/records/' + r.id); if (y) { PR.records.set(p.id, prRecs(p.id).filter((x) => x.id !== r.id)); PR.panel = null; renderProjects(); if (y.trashed) recordTrashed(p, t, r); } } }].filter(Boolean)) });
-    const closeBtn = h('button', { class: 'icon-btn', 'aria-label': 'Close', title: PR.solo ? 'Back' : 'Close', html: PR.solo ? I.back : I.close, onclick: () => { PR.panel = null; PR.visit = null; renderProjects(); } });
+    const closeBtn = h('button', { class: 'icon-btn', 'aria-label': 'Close', title: PR.solo ? 'Back' : 'Close', html: PR.solo ? I.back : I.close, onclick: () => { PR.panel = null; PR.visit = null; PR.jcDetFull = null; PR.jcEmbed = null; PR.jcEmbedEl = null; PR.jcClient = null; PR.jcClientEl = null; renderProjects(); } });
     const jc = jbIsJobList(t) ? jobCardHead(p, t, r, { custFields, goTab }) : null;
-    const body = { overview, client, work, finance, files, activity }[tab]();
+    // ----- a job card (the owner, 2026-11-30): the head, then what the open tab shows, then the tab bar, and nothing
+    // under it. Overview: the tiles, Assigned to, the client and the job's services. Work: its own body (jcWork). The
+    // other tabs show their usual bodies, above the bar. -----
     if (jc) {
-      // The flow's steps and the visit bar sit on the Overview; the head keeps the next step in sight on every tab.
-      if (tab === 'overview') body.unshift(custFields.length ? prVisitBar(p, t, r) : null, jbRunCard(p, t, r));
+      // Customer sign-off open on this card: its page takes the content's place, whichever tab is lit.
+      const signF = PR.jcSign === r.id ? t.fields.find((x) => x.type === 'signature' && !r.values[x.id]) : null;
+      if (PR.jcSign && !signF) { PR.jcSign = null; PR.jcSignEl = null; }
+      if (PR.jcDetFull && (PR.jcDetFull !== r.id || tab !== 'overview' || signF)) PR.jcDetFull = null;
+      if (PR.jcEmbed && (PR.jcEmbed.id !== r.id || tab !== 'overview' || signF || !channelById(PR.jcEmbed.chId))) { PR.jcEmbed = null; PR.jcEmbedEl = null; }
+      if (PR.jcClient && (PR.jcClient.id !== r.id || tab !== 'overview' || signF)) { PR.jcClient = null; PR.jcClientEl = null; }
+      // Report an issue open on this card (wide screens): its page takes the content's place too.
+      const issueEl = PR.jcIssue === r.id && PR.jcIssueEl?.id === r.id && !signF ? PR.jcIssueEl.el : null;
+      if (PR.jcIssue && !issueEl && !signF) { PR.jcIssue = null; PR.jcIssueEl = null; }
+      const det = tab === 'overview' && !signF && !issueEl ? jcDetails() : null;
+      const main = signF ? [jcSignPage(p, t, r, signF)] : issueEl ? [issueEl] : PR.jcClient ? [jcClientPage(r)] : PR.jcEmbed ? [jcEmbedPage(r)] : det?.page ? [det.page] : tab === 'overview' ? (() => {
+        // The owner's swap (2026-11-30): left, the box (who's on it | the client), the map, the quick-flow row; right, the
+        // service and Job details (its list opens there), then Quote / Invoice at the foot.
+        const w = jcWho(p, t, r, jc.bits, det, h('div', { class: 'jcx-me' }, jcBadge(t, r), jc.bits.assign));
+        return [jc.next, h('div', { class: 'jc-split' }, h('div', { class: 'jc-left' }, w.box, jcMap(jc.bits.where), jcFlowRow(p, t, r, jc.bits, goTab)), jc.rail([w.what, det?.body || null]))];
+      })()
+        : tab === 'work' ? jcWork(p, t, r, { richFields, goTab, notes, doc })
+          : tab === 'finance' ? jcFinance()
+            : tab === 'activity' ? [jcActivity(p, t, r)]
+              : { client, files, activity }[tab]();
+      // On a wide screen the Work tab's Checklist | Documentation switch moves up into the head, beside the stage (the
+      // owner, 2026-12-01: "move it up higher, next to scheduled"). On a phone the head has no room, so it stays on top.
+      const headX = tab === 'work' && document.body.classList.contains('wide') && main[0]?.classList?.contains('jcw-seg') ? main.shift() : null;
       return h('aside', { class: 'pj-panel jc' + (itemFields.length || richFields.length ? ' wide' : '') + (tabBar ? ' tabbed' : ''), 'data-id': r.id, 'data-tab': tab },
         h('div', { class: 'pj-panel-h jc-tools' }, h('span', { style: 'flex:1' }), recMenuBtn, closeBtn),
-        jc.head(title), jc.meta, jc.client, jc.next,
+        jc.head(title, headX),
+        h('div', { class: 'jc-main', role: tabBar ? 'tabpanel' : null, 'data-tab': tab }, ...main.filter(Boolean)),
         tabBar ? jcTabs(tabBar) : null,
-        h('div', { class: 'pj-tab-body', role: tabBar ? 'tabpanel' : null }, ...body.filter(Boolean)),
-        h('small', { class: 'pj-meta' }, `Added by ${r.by} · ${ago(r.createdAt)}${r.updatedAt > r.createdAt + 1000 ? ` · changed ${ago(r.updatedAt)}` : ''}${r.extId ? ` · from another app (${r.extId})` : ''}`),
         jobSoloBar(p, t, r));
     }
+    const body = { overview, client, work, finance, files, activity }[tab]();
     return h('aside', { class: 'pj-panel' + (itemFields.length || richFields.length ? ' wide' : '') + (tabBar ? ' tabbed' : ''), 'data-id': r.id, 'data-tab': tab },
       h('div', { class: 'pj-panel-h' }, h('small', {}, `${t.icon || ''} ${t.singular || t.name}`), h('span', { style: 'flex:1' }),
         recMenuBtn,
@@ -19506,7 +20652,8 @@ Drag to move · pull the right edge to change how long` },
     }
     return PR.logs.get(r.id);
   }
-  const ACT_IC = { held: '⏸', override: '⚑', created: '✦', change: '↻', call: '☏', email: '✉', meeting: '👥', note: '📝', task: '✓', quote: '🧾', sign: '✍️', move: '📍', reveal: '🔒', service: '🧰' };
+  const ACT_IC = { held: '⏸', override: '⚑', created: '✦', change: '↻', call: '☏', email: '✉', meeting: '👥', note: '📝', task: '✓', quote: '🧾', sign: '✍️', move: '📍', reveal: '🔒', service: '🧰', issue: JCR_IC_ISSUE };
+  const actIc = (k) => (k === 'issue' ? h('span', { class: 'pj-tl-ic', html: ACT_IC.issue, 'aria-hidden': 'true' }) : h('span', { class: 'pj-tl-ic' }, ACT_IC[k] || '•'));
   function prLogLine(e) {
     // An automation's own lines say so (the owner, 2026-11-17: which action moved a job on, or was held back).
     const who = e.auto ? h('b', { class: 'pj-tl-auto', title: 'An automation' }, `⚙ The automation “${e.by || 'Automation'}”`) : h('b', {}, e.by || 'Someone');
@@ -19542,9 +20689,10 @@ Drag to move · pull the right edge to change how long` },
     return h('div', { class: 'pj-act' + (part ? ' pj-act-' + part : '') },
       !want('buttons') ? null : h('div', { class: 'pj-act-btns' },
         [['call', '☏ Log a call'], ['email', '✉ Email'], ['meeting', '👥 Meeting'], ['note', '📝 Note']].map(([k, label]) => h('button', { class: 'btn small', onclick: () => prLogSheet(p, t, r, k) }, label)),
-        h('button', { class: 'btn small', onclick: () => prTaskSheet(p, t, r) }, '+ Task'),
-        h('button', { class: 'btn small pj-camp-btn', title: 'Start a campaign for this job: its steps and tasks are the job’s', onclick: (e) => prCampMenu(e.currentTarget, t, r) }, '+ Campaign'),
-        h('button', { class: 'btn small pj-ai-btn', title: 'Sidekick reads the record and its history, and suggests what to do next', onclick: () => prNextStep(r) }, '✦ Next step')),
+        // Not on a job card (the owner, 2026-12-01): its Activity keeps Log a call, Email, Meeting and Note.
+        ...(jbIsJobList(t) ? [] : [h('button', { class: 'btn small', onclick: () => prTaskSheet(p, t, r) }, '+ Task'),
+          h('button', { class: 'btn small pj-camp-btn', title: 'Start a campaign for this job: its steps and tasks are the job’s', onclick: (e) => prCampMenu(e.currentTarget, t, r) }, '+ Campaign'),
+          h('button', { class: 'btn small pj-ai-btn', title: 'Sidekick reads the record and its history, and suggests what to do next', onclick: () => prNextStep(r) }, '✦ Next step')])),
       want('buttons') ? prAiCard(p, t, r) : null,
       want('work') && camps.length ? h('div', { class: 'pj-tasks pj-camps' }, h('h4', {}, 'Campaigns'), camps.map((c) => h('button', { class: 'pj-link pj-camp', 'data-camp': c.id, onclick: () => openCampaign(c.id) },
         h('span', {}, c.name), h('small', {}, [Math.round(campProgress(c) * 100) + '%', c.status === 'done' ? 'finished' : c.status === 'paused' ? 'paused' : ''].filter(Boolean).join(' · '))))) : null,
@@ -19555,9 +20703,66 @@ Drag to move · pull the right edge to change how long` },
       !want('timeline') ? null : h('div', { class: 'pj-timeline' }, h('h4', {}, 'Timeline'),
         log == null ? h('small', { class: 'day-hint' }, 'Loading…')
           : log.map((e) => { const [said, body] = prLogLine(e); return h('div', { class: 'pj-tl pj-tl-' + e.kind },
-            h('span', { class: 'pj-tl-ic' }, ACT_IC[e.kind] || '•'),
+            actIc(e.kind),
             h('div', { class: 'pj-tl-main' }, h('div', {}, said, h('small', { class: 'pj-tl-at', title: new Date(e.at).toLocaleString() }, ' · ' + ago(e.at)), mine(e) ? h('button', { class: 'linkish', onclick: () => del(e) }, 'Remove') : null), body ? h('div', { class: 'pj-tl-body' }, body) : null)); })));
   }
+  // A job card's Activity (the owner, 2026-12-01): its pages as browser-style tabs across the top (Timeline, Notes &
+  // calls, Customer, Time on site, Changes), and a super-thin rail of icon-only buttons on the left to log a call, an
+  // email, a meeting or a note. The Timeline folds a run of the same change (one person, one field, minutes apart) into
+  // one line that opens.
+  PR.jcActTab = store.get('jcActTab', 'timeline');
+  const JCA_IC = {
+    timeline: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>',
+    notes: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>',
+    customer: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>',
+    time: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    changes: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v6h6"/><path d="M20 20v-6h-6"/><path d="M20 10A8 8 0 0 0 6.3 6.3L4 10M4 14a8 8 0 0 0 13.7 3.7L20 14"/></svg>',
+    call: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>',
+    email: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+    meeting: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 6 4.8"/></svg>',
+    note: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>',
+  };
+  const JCA_SAID = ['call', 'meeting', 'note'];
+  const jcaKind = (e) => JCA_SAID.includes(e.kind) || (e.kind === 'email' && !e.what) ? 'notes'
+    : e.kind === 'quote' || e.kind === 'sign' || e.kind === 'email' ? 'customer' : 'changes';
+  function jcActivity(p, t, r) {
+    const log = prLog(r);
+    const k = ['timeline', 'notes', 'customer', 'time', 'changes'].includes(PR.jcActTab) ? PR.jcActTab : 'timeline';
+    const go = (x) => { PR.jcActTab = x; store.set('jcActTab', x); renderProjects(); };
+    const del = async (e) => { const y = await prCall('DELETE', `/records/${r.id}/log/${e.id}`); if (y) { PR.logs.set(r.id, y); renderProjects(); } };
+    const mine = (e) => ['call', 'email', 'meeting', 'note'].includes(e.kind) && (e.memberId === S.me?.memberId || amAdmin());
+    const of = (x) => (log || []).filter((e) => x === 'timeline' || jcaKind(e) === x);
+    const visits = PR.visits.get(r.id) || [];
+    const n = { timeline: (log || []).length, notes: of('notes').length, customer: of('customer').length, time: visits.length, changes: of('changes').length };
+    const TABS = [['timeline', 'Timeline'], ['notes', 'Notes & calls'], ['customer', 'Customer'], ['time', 'Time on site'], ['changes', 'Changes']];
+    const tabs = h('div', { class: 'jca-tabs', role: 'tablist', 'aria-label': 'Activity' },
+      TABS.map(([x, label]) => h('button', { type: 'button', role: 'tab', class: 'jca-tab' + (x === k ? ' on' : ''), 'aria-selected': String(x === k), 'data-act-tab': x, onclick: () => go(x) },
+        h('span', { class: 'jca-tab-ic', html: JCA_IC[x], 'aria-hidden': 'true' }), h('span', { class: 'jca-tab-l' }, label), n[x] ? h('small', { class: 'jca-n' }, String(n[x] > 99 ? '99+' : n[x])) : null)));
+    const line = (e) => { const [said, body] = prLogLine(e); return h('div', { class: 'pj-tl pj-tl-' + e.kind },
+      actIc(e.kind),
+      h('div', { class: 'pj-tl-main' }, h('div', {}, said, h('small', { class: 'pj-tl-at', title: new Date(e.at).toLocaleString() }, ' · ' + ago(e.at)), mine(e) ? h('button', { class: 'linkish', onclick: () => del(e) }, 'Remove') : null), body ? h('div', { class: 'pj-tl-body' }, body) : null)); };
+    // A run of the same change (one person, one field, within 15 minutes) folds into one line that opens.
+    const fold = (list) => {
+      const out = [];
+      const fk = (e) => String(e.field || '').split(':')[0].trim(); // 'Checklist: Photo the old panel' → Checklist
+      for (const e of list) {
+        const g = out[out.length - 1];
+        if (g && e.kind === 'change' && g.kind === 'change' && g.by === e.by && g.field === fk(e) && Math.abs((g.items.at(-1).at || 0) - (e.at || 0)) < 15 * 60e3) g.items.push(e);
+        else out.push({ kind: e.kind, by: e.by, field: fk(e), items: [e] });
+      }
+      return out.map((g) => g.items.length < 2 ? line(g.items[0]) : h('details', { class: 'jca-fold' },
+        h('summary', { class: 'pj-tl pj-tl-change' }, h('span', { class: 'pj-tl-ic' }, ACT_IC.change), h('div', { class: 'pj-tl-main' }, h('div', {}, h('b', {}, g.by || 'Someone'), ` changed ${g.field} `, h('span', { class: 'jca-fold-n' }, `${g.items.length} times`), h('small', { class: 'pj-tl-at' }, ' · ' + ago(g.items[0].at))))),
+        h('div', { class: 'jca-fold-in' }, g.items.map(line))));
+    };
+    const EMPTY = { timeline: 'Nothing has happened on this job yet.', notes: 'No calls, emails, meetings or notes yet. Log one with the buttons on the left.', customer: 'Nothing sent to the customer yet: quotes, sign-offs, invoices and emails show here.', changes: 'No changes yet.' };
+    const body = log == null && k !== 'time' ? [h('p', { class: 'jcw-quiet' }, 'Loading…')]
+      : k === 'time' ? [custFieldsOf(t).length ? prVisits(p, t, r) : h('p', { class: 'jcw-quiet' }, 'This board has no visits.')]
+        : of(k).length ? (k === 'notes' || k === 'customer' ? of(k).map(line) : fold(of(k))) : [h('p', { class: 'jcw-quiet jca-empty' }, EMPTY[k])];
+    const rail = h('nav', { class: 'jca-rail', 'aria-label': 'Log something' },
+      [['call', 'Log a call'], ['email', 'Log an email'], ['meeting', 'Log a meeting'], ['note', 'Add a note']].map(([x, label]) => h('button', { type: 'button', class: 'jca-rb', 'data-log': x, title: label, 'aria-label': label, html: JCA_IC[x], onclick: () => prLogSheet(p, t, r, x) })));
+    return h('div', { class: 'jca', 'data-act-tab': k }, rail, h('div', { class: 'jca-main' }, tabs, h('section', { class: 'jca-panel', role: 'tabpanel' }, h('div', { class: 'jca-scroll' }, ...body))));
+  }
+  const custFieldsOf = (t) => t.fields.filter((f) => f.type === 'contact');
   // + Campaign on a job: one of the saved campaigns, run for it, or a new one for it.
   function prCampMenu(anchor, t, r) {
     const tpls = S.templates || [];
@@ -20209,19 +21414,21 @@ Drag to move · pull the right edge to change how long` },
   const quoteUrl = (r) => `${location.origin}/q/${r.share.token}`;
   // The record as saved, after any lines still being typed are saved.
   const prFresh = async (p, r) => { await PR.flush?.get(r.id)?.(); return recById(p.id, r.id) || r; };
+  // Send a quote: its customer link is made (or kept) and copied. Used by the quote bar and the job card's Finance → Quote.
+  async function quoteShare(p, r) {
+    await prFresh(p, r);
+    const y = await prCall('POST', `/records/${r.id}/share`, {});
+    if (!y) return;
+    prUpsertRecord(y);
+    copyText(quoteUrl(y));
+    toast('Link copied. Send it to your customer: they can accept or decline it there.');
+    renderProjects();
+  }
   function quoteActions(p, t, r) {
     if (!amAdmin()) return null; // sending a quote and its link are owners' and admins' (docs/jobflows/PRICES.md)
     const st = prField(t, t.fields.find((f) => f.key === 'status')?.id);
     const status = st && prText(p, st, r.values[st.id]);
-    const send = async () => {
-      await prFresh(p, r);
-      const y = await prCall('POST', `/records/${r.id}/share`, {});
-      if (!y) return;
-      prUpsertRecord(y);
-      copyText(quoteUrl(y));
-      toast('Link copied. Send it to your customer: they can accept or decline it there.');
-      renderProjects();
-    };
+    const send = () => quoteShare(p, r);
     const pdf = async () => {
       r = await prFresh(p, r);
       const f = t.fields.find((x) => x.type === 'items');
@@ -20343,26 +21550,22 @@ Drag to move · pull the right edge to change how long` },
       where ? h('small', { class: 'pj-cust-at' }, where) : null);
   }
   // Pick someone from Contacts, or add them there.
+  // Customer: a small list beside the button (pickPop), searchable, the team's groups as chips, + New contact at the foot.
   async function pickContact(done) {
+    const anchor = document.activeElement?.matches?.('button, a') ? document.activeElement : null;
     if (!S.contacts) S.contacts = ctLoaded(await api('GET', '/contacts').catch(() => null)) || null;
     if (!S.contacts) return toast('Your team’s owners and admins have Contacts off for members. Ask one to set the customer.');
-    const q = h('input', { type: 'search', placeholder: 'Search name, company, phone, address', 'aria-label': 'Search contacts' });
-    const list = h('div', { class: 'pj-pick' });
-    // The team's groups narrow it down: Inspectors, Vendors…
     let grp = '';
-    const gbar = h('div', { class: 'ct-gpick pj-pick-groups' });
-    const gdraw = () => gbar.replaceChildren(...(cgroups().length ? [['', 'Everyone'], ...cgroups().map((g) => [g.id, cgLabel(g)])].map(([id, label]) => h('button', { type: 'button', class: 'chip' + (grp === id ? ' on' : ''), 'aria-pressed': String(grp === id), onclick: () => { grp = id; gdraw(); draw(); } }, label)) : []));
-    const draw = () => {
-      const n = q.value.trim().toLowerCase();
-      const hits = S.contacts.filter((x) => (!grp || (x.groups || []).includes(grp)) && (!n || [x.name, x.company, x.phone, x.email, x.address, x.city].some((v) => (v || '').toLowerCase().includes(n)))).slice(0, 40);
-      list.replaceChildren(...hits.map((x) => h('button', { type: 'button', class: 'pj-pick-row', onclick: () => { closeSheet(); done(x); } }, h('b', {}, contactName(x)), h('small', {}, [x.company !== contactName(x) ? x.company : '', x.phone, [x.address, x.city].filter(Boolean).join(', ')].filter(Boolean).join(' · ')))),
-        h('button', { type: 'button', class: 'pj-pick-row new', onclick: () => newContactFor(q.value, done, grp) }, `+ New contact${q.value.trim() ? ` “${q.value.trim()}”` : ''}`));
-    };
-    q.addEventListener('input', draw);
+    const gbar = cgroups().length ? h('div', { class: 'ct-gpick pp-chips' }) : null;
+    let el = null;
+    const gdraw = () => gbar?.replaceChildren(...[['', 'Everyone'], ...cgroups().map((g) => [g.id, cgLabel(g)])].map(([id, label]) => h('button', { type: 'button', class: 'chip' + (grp === id ? ' on' : ''), onclick: () => { grp = id; gdraw(); el?.querySelector('.pp-q')?.dispatchEvent(new Event('input')); } }, label)));
     gdraw();
-    draw();
-    sheet('Customer', [q, gbar, list]);
-    setTimeout(() => q.focus(), 50);
+    el = pickPop(anchor, {
+      title: 'Customer', placeholder: 'Search name, company, phone, address', head: gbar, empty: 'No contacts yet.',
+      groups: (n) => [['', S.contacts.filter((x) => (!grp || (x.groups || []).includes(grp)) && (!n || [x.name, x.company, x.phone, x.email, x.address, x.city].some((v) => (v || '').toLowerCase().includes(n)))).slice(0, 60)
+        .map((x) => ({ label: contactName(x), sub: [x.company !== x.name ? x.company : null, x.phone, x.city].filter(Boolean).join(' · '), run: () => done(x) }))]],
+      foot: (n, raw) => [{ label: `+ New contact${raw ? ` “${raw}”` : ''}`, run: () => newContactFor(raw || '', done, grp) }],
+    });
   }
   function newContactFor(name, done, group = '') {
     const f = { name: h('input', { value: name.trim(), placeholder: 'Pat Lee' }), phone: h('input', { type: 'tel' }), email: h('input', { type: 'email' }), address: h('input'), city: h('input') };
@@ -20533,10 +21736,10 @@ Drag to move · pull the right edge to change how long` },
         h('button', { class: 'btn small primary-btn', onclick: () => signHereSheet(p, t, r, f) }, '✍️ Sign here'),
         h('button', { class: 'btn small', onclick: () => signSendSheet(p, t, r, f) }, out ? '✉ Send again' : '✉ Send to sign')));
   }
-  // The filled-in form, read and signed on this device.
-  async function signHereSheet(p, t, r, f) {
-    let pv;
-    try { pv = await api('GET', `/signoff/${r.id}/${f.id}/preview`); } catch (e) { return toast(e.message); }
+  // The filled-in form, read and signed on this device: its parts (the form, who's signing, their email, the consent,
+  // the pad) and how it's saved, shared by the side sheet (signHereSheet) and a job card's own sign-off page (jcSignPage).
+  async function signHereParts(r, f) {
+    const pv = await api('GET', `/signoff/${r.id}/${f.id}/preview`);
     const ticks = new Set();
     const line = (l) => l.kind === 'h' ? h('h4', {}, l.text) : l.kind === 'p' ? h('p', {}, l.text)
       : l.kind === 'check' ? h('label', { class: 'pick so-check' }, (() => { const c = h('input', { type: 'checkbox' }); c.addEventListener('change', () => (c.checked ? ticks.add(l.id) : ticks.delete(l.id))); return c; })(), h('span', {}, l.text))
@@ -20549,22 +21752,67 @@ Drag to move · pull the right edge to change how long` },
     const email = h('input', { type: 'email', value: pv.signer.email, placeholder: 'Their email (for their copy)' });
     const agree = h('input', { type: 'checkbox' });
     const pad = signPad();
-    sheet(`✍️ ${f.name}`, [h('p', { class: 'day-hint' }, 'Hand them the device. They read the form, tick what applies and sign.'), doc,
-      h('label', {}, 'Who’s signing', name), h('label', {}, 'Email them a signed copy', email),
-      h('label', { class: 'pick so-consent' }, agree, h('span', {}, pv.consent)),
-      h('div', { class: 'so-pad-h' }, h('small', { class: 'hint' }, 'Sign here'), h('button', { type: 'button', class: 'pj-it-x', onclick: pad.clear }, 'Clear')), pad.pad,
-    ], async () => {
+    const save = async () => {
       if (!name.value.trim()) throw new Error('Who’s signing?');
       if (!agree.checked) throw new Error('They need to tick the box to agree to sign electronically.');
       if (!pad.inked()) throw new Error('Have them sign in the box.');
       const y = await api('POST', `/signoff/${r.id}/${f.id}/sign`, { consent: true, name: name.value.trim(), email: email.value.trim(), sig: pad.data(), checks: [...ticks] });
       prUpsertRecord(y.record);
+      return { emailed: !!email.value.trim() };
+    };
+    return { pv, doc, name, email, agree, pad, save };
+  }
+  // A job card's sign-off, on the card itself (the owner, 2026-11-30: "right there in the job card"): it takes the
+  // place of the card's content above the tabs, with the same parts as the sheet. Built once per record and kept, so a
+  // redraw from someone else's change doesn't wipe a signature half drawn; a tab, Back, or saving closes it.
+  PR.jcSign = null;
+  function jcSignPage(p, t, r, f) {
+    if (PR.jcSignEl?.id === r.id) return PR.jcSignEl.el;
+    const close = () => { PR.jcSign = null; PR.jcSignEl = null; renderProjects(); };
+    const body = h('div', { class: 'jcs-body' }, h('p', { class: 'jcw-quiet jcs-loading' }, 'Getting the form ready…'));
+    const err = h('p', { class: 'jcs-err', role: 'alert' });
+    const saveBtn = h('button', { type: 'button', class: 'jcr-go jcs-save', 'data-act': 'jcs-save', disabled: true }, h('span', { class: 'jcr-ic', html: JCR_IC.sign, 'aria-hidden': 'true' }), 'Save sign-off');
+    const el = h('section', { class: 'jcs', 'data-act': 'jc-sign-page', 'aria-label': f.name },
+      h('div', { class: 'jcs-h' },
+        h('button', { type: 'button', class: 'jcs-back', 'data-act': 'jcs-back', onclick: close }, h('span', { html: JC_IC.chev, 'aria-hidden': 'true' }), 'Back to job'),
+        h('div', { class: 'jcs-ht' }, h('b', {}, f.name || 'Customer sign-off'), h('small', {}, 'Hand them the device. They read the form, tick what applies and sign.'))),
+      body, err,
+      h('div', { class: 'jcs-foot' }, h('button', { type: 'button', class: 'jcs-cancel', onclick: close }, 'Cancel'), saveBtn));
+    PR.jcSignEl = { id: r.id, el };
+    signHereParts(r, f).then((s) => {
+      body.replaceChildren(
+        h('div', { class: 'jcs-doc' }, s.doc),
+        h('div', { class: 'jcs-who' }, h('label', {}, 'Who’s signing', s.name), h('label', {}, 'Email them a signed copy', s.email)),
+        h('label', { class: 'pick so-consent jcs-consent' }, s.agree, h('span', {}, s.pv.consent)),
+        h('div', { class: 'jcs-pad' }, h('div', { class: 'so-pad-h' }, h('small', { class: 'hint' }, 'Sign here'), h('button', { type: 'button', class: 'pj-it-x', onclick: s.pad.clear }, 'Clear')), s.pad.pad));
+      saveBtn.disabled = false;
+      saveBtn.onclick = async () => {
+        err.textContent = '';
+        saveBtn.disabled = true;
+        try {
+          const y = await s.save();
+          toast(y.emailed ? 'Signed. Their copy is on its way.' : 'Signed');
+          close();
+        } catch (e) { err.textContent = e.message; saveBtn.disabled = false; }
+      };
+    }).catch((e) => { body.replaceChildren(h('p', { class: 'jcs-err' }, e.message)); });
+    return el;
+  }
+  async function signHereSheet(p, t, r, f) {
+    let s;
+    try { s = await signHereParts(r, f); } catch (e) { return toast(e.message); }
+    sheet(`✍️ ${f.name}`, [h('p', { class: 'day-hint' }, 'Hand them the device. They read the form, tick what applies and sign.'), s.doc,
+      h('label', {}, 'Who’s signing', s.name), h('label', {}, 'Email them a signed copy', s.email),
+      h('label', { class: 'pick so-consent' }, s.agree, h('span', {}, s.pv.consent)),
+      h('div', { class: 'so-pad-h' }, h('small', { class: 'hint' }, 'Sign here'), h('button', { type: 'button', class: 'pj-it-x', onclick: s.pad.clear }, 'Clear')), s.pad.pad,
+    ], async () => {
+      const y = await s.save();
       renderProjects();
-      toast(email.value.trim() ? 'Signed. Their copy is on its way.' : 'Signed');
+      toast(y.emailed ? 'Signed. Their copy is on its way.' : 'Signed');
     }, 'Save sign-off');
     // It opens at the top of the form, not wherever the first box to tick is.
     document.activeElement?.blur();
-    doc.scrollTop = 0;
+    s.doc.scrollTop = 0;
   }
   // Sent to sign on Kloomie's signing page: from your own Gmail or Outlook when it's connected, otherwise from Kloomie.
   async function signSendSheet(p, t, r, f) {
@@ -20811,14 +22059,14 @@ Drag to move · pull the right edge to change how long` },
       return h('label', { class: 'pick' }, cb, avatar(m.id), m.name);
     }));
     const note = h('textarea', { rows: 2, placeholder: 'For whoever’s going: bring the sample book, park on the street…' });
-    note.value = v?.note || '';
+    note.value = v?.note || pre.note || '';
     const flex = h('input', { type: 'checkbox', checked: !!(v?.flex ?? pre.flex) });
     const del = v ? h('button', { type: 'button', class: 'btn small danger', 'data-label': '1' }, 'Cancel visit') : null;
     del?.addEventListener('click', () => confirmClick(del, async () => { await api('DELETE', '/visits/' + v.id).catch((e) => toast(e.message)); closeSheet(); }));
     const done = v ? h('button', { type: 'button', class: 'btn small' }, v.done ? 'Not done' : '✓ Mark done') : null;
     done?.addEventListener('click', async () => { await api('PATCH', '/visits/' + v.id, { done: !v.done }).catch((e) => toast(e.message)); closeSheet(); });
     // A new visit starts as what that kind of work usually books first: installers measure, remodels estimate, the rest service.
-    if (!v && !pre.kind && t.trade) kind.value = ['blinds', 'flooring', 'cabinets', 'windows', 'fencing', 'closets'].includes(t.trade) ? 'Measure' : ['painting', 'drywall', 'concrete', 'remodel', 'insulation', 'roofing', 'solar'].includes(t.trade) ? 'Estimate' : t.trade === 'cleaning' ? 'Cleaning' : 'Service';
+    if (!v && !pre.kind && t.trade) kind.value = visitKindFor(t);
     // Saved visit setups (2026-11-20): start a new visit from one, or save this one as a setup for next time.
     if (!SV.list && !SV.loading) loadPresets().then(() => { const box = document.querySelector('#sheet .vs-row'); if (box) box.replaceWith(setupRow()); });
     const fill = (y) => {
@@ -20862,6 +22110,87 @@ Drag to move · pull the right edge to change how long` },
       else await api('POST', `/records/${r.id}/visits`, body);
       toast(v ? 'Visit changed' : `Booked: ${kind.value} ${dueLabel(date.value).toLowerCase()}`);
     }, v ? 'Save' : 'Book it');
+  }
+  // What a new visit is for, by the job's trade: installers measure, remodels estimate, cleaners clean, the rest service.
+  const visitKindFor = (t) => !t.trade ? 'Visit' : ['blinds', 'flooring', 'cabinets', 'windows', 'fencing', 'closets'].includes(t.trade) ? 'Measure' : ['painting', 'drywall', 'concrete', 'remodel', 'insulation', 'roofing', 'solar'].includes(t.trade) ? 'Estimate' : t.trade === 'cleaning' ? 'Cleaning' : 'Service';
+  // A job card's Schedule tile opens a small calendar right there (the owner, 2026-11-30: "a way more modern simple little
+  // direct scheduler date picker … the ones my iphone use. not a whole page"): a month to tap a day on, a row of times,
+  // Book. Under the tile on a wide screen, a sheet at the bottom on a phone. With a visit booked it opens on that visit
+  // and Save moves it. It books through visitSheet's own requests; More options opens visitSheet for the rest.
+  function jcQuickSchedule(anchor, p, t, r, v) {
+    const was = document.querySelector('.jqs');
+    if (was) return was._close();
+    const today = todayKey();
+    const dur = v && v.start != null && v.end != null ? Math.max(15, v.end - v.start) : (svcMinutesOf(r) || 60);
+    const st = { day: v?.date || today, min: v?.start ?? 540 };
+    const d0 = new Date(st.day + 'T12:00:00');
+    st.y = d0.getFullYear(); st.m = d0.getMonth();
+    const wide = document.body.classList.contains('wide');
+    const pop = h('div', { class: 'jqs' + (wide ? '' : ' jqs-sheet'), role: 'dialog', 'aria-label': v ? 'Change the visit' : 'Schedule a visit' });
+    const scrim = wide ? null : h('div', { class: 'jqs-scrim', onclick: () => close() });
+    const times = []; for (let m = 6 * 60; m <= 19 * 60 + 30; m += 30) times.push(m);
+    if (!times.includes(st.min)) { times.push(st.min); times.sort((a, b) => a - b); }
+    const booked = new Set((PR.visits.get(r.id) || []).filter((x) => !x.done && x.id !== v?.id).map((x) => x.date));
+    const chev = (dir) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${dir < 0 ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'}"/></svg>`;
+    const draw = () => {
+      const first = new Date(st.y, st.m, 1), lead = first.getDay();
+      const cells = []; for (let i = 0; i < 42; i++) cells.push(new Date(st.y, st.m, 1 - lead + i));
+      const day = (d) => { const k = dayKey(d), out = d.getMonth() !== st.m, past = k < today && k !== v?.date;
+        return h('button', { type: 'button', class: 'jqs-day' + (out ? ' out' : '') + (k === today ? ' today' : '') + (k === st.day ? ' on' : '') + (booked.has(k) ? ' has' : ''), 'data-day': k, disabled: past, 'aria-pressed': String(k === st.day), 'aria-label': d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
+          onclick: () => { st.day = k; if (out) { st.y = d.getFullYear(); st.m = d.getMonth(); } draw(); } }, String(d.getDate())); };
+      const step = (n) => { const d = new Date(st.y, st.m + n, 1); st.y = d.getFullYear(); st.m = d.getMonth(); draw(); };
+      const atThisMonth = st.y === new Date().getFullYear() && st.m === new Date().getMonth();
+      const row = h('div', { class: 'jqs-times', role: 'listbox', 'aria-label': 'Time' }, times.map((m) => h('button', { type: 'button', class: 'jqs-time' + (m === st.min ? ' on' : ''), 'data-min': m, role: 'option', 'aria-selected': String(m === st.min),
+        onclick: () => { const x = row.scrollLeft; st.min = m; draw(); pop.querySelector('.jqs-times').scrollLeft = x; } }, fmtTime(m))));
+      const when = new Date(st.day + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+      pop.replaceChildren(
+        h('div', { class: 'jqs-h' },
+          h('b', { class: 'jqs-month' }, first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })),
+          h('button', { type: 'button', class: 'jqs-nav', 'aria-label': 'Last month', html: chev(-1), disabled: atThisMonth && !v, onclick: () => step(-1) }),
+          h('button', { type: 'button', class: 'jqs-nav', 'aria-label': 'Next month', html: chev(1), onclick: () => step(1) })),
+        h('div', { class: 'jqs-wk', 'aria-hidden': 'true' }, ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((x) => h('span', {}, x))),
+        h('div', { class: 'jqs-grid' }, cells.map(day)),
+        row,
+        h('div', { class: 'jqs-f' },
+          h('span', { class: 'jqs-when' }, `${when} · ${fmtTime(st.min)}–${fmtTime(st.min + dur)}`),
+          h('button', { type: 'button', class: 'jqs-more', 'data-act': 'jqs-more', onclick: () => { close(); visitSheet(p, t, r, v || null, v ? {} : { date: st.day, start: st.min, end: st.min + dur }); } }, 'More options'),
+          h('button', { type: 'button', class: 'jqs-book', 'data-act': 'jqs-book', onclick: book }, v ? 'Save' : 'Book')));
+    };
+    async function book(e) {
+      e.currentTarget.disabled = true;
+      try {
+        // A move changes only when; a new visit is what visitSheet books with nothing changed: you, the usual kind and length.
+        if (v) await api('PATCH', '/visits/' + v.id, { date: st.day, start: st.min, end: st.min + dur });
+        else await api('POST', `/records/${r.id}/visits`, { kind: visitKindFor(t), date: st.day, start: st.min, end: st.min + dur, memberIds: [S.me.memberId], note: '', flex: false });
+      } catch (er) { e.currentTarget.disabled = false; return toast(er.message); }
+      close();
+      toast(v ? 'Visit moved' : `Booked ${dueLabel(st.day).toLowerCase()} at ${fmtTime(st.min)}`);
+      await loadVisits(r, true);
+      renderProjects();
+    }
+    // Where it sits: under the tile (above it when there's no room below), kept on the screen.
+    const place = () => {
+      if (!wide) return;
+      const a = anchor.getBoundingClientRect(), w = pop.offsetWidth, ht = pop.offsetHeight;
+      const left = Math.max(8, Math.min(a.left, innerWidth - w - 8));
+      const top = a.bottom + 8 + ht <= innerHeight - 8 ? a.bottom + 8 : Math.max(8, a.top - 8 - ht);
+      Object.assign(pop.style, { left: left + 'px', top: top + 'px' });
+    };
+    // A tap outside, Esc, or the card scrolling under it closes it; Esc stops here, so the card under it stays open.
+    const outside = (e) => { if (!pop.contains(e.target) && !e.target.closest?.('[data-act=jc-schedule]')) close(); };
+    const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); } };
+    const scrolled = (e) => { if (wide && !pop.contains(e.target)) close(); };
+    function close() {
+      pop.remove(); scrim?.remove();
+      document.removeEventListener('pointerdown', outside, true); window.removeEventListener('keydown', esc, true); document.removeEventListener('scroll', scrolled, true);
+    }
+    pop._close = close;
+    draw();
+    document.body.append(...[scrim, pop].filter(Boolean));
+    place();
+    pop.querySelector('.jqs-time.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    document.addEventListener('pointerdown', outside, true); window.addEventListener('keydown', esc, true); document.addEventListener('scroll', scrolled, true);
+    pop.querySelector('.jqs-day.on, .jqs-day.today')?.focus({ preventScroll: true });
   }
   // From someone's Day: the job, open on that visit.
   // A job card pops up over the page it was tapped on (the owner, 2026-11-29: "the job card to pop up where ever its
@@ -20930,98 +22259,273 @@ Drag to move · pull the right edge to change how long` },
   function openChecklist(campaignId) {
     CLS.open = campaignId || null;
     CLS.tab = campaignId ? 'running' : 'saved';
-    if (toolOpen !== 'checklist') { clearCovers(); openTool('checklist'); } else renderTool(true);
+    if (splitOpen !== 'checklist' && toolOpen !== 'checklist') openTool('checklist'); else renderTool(true);
   }
   const clsRunning = () => S.campaigns.filter((c) => c.type === 'checklist');
   const clsTasks = (c) => goalsOf(c.id).flatMap((g) => tasksOf(g.id)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt - b.createdAt);
   const clsMay = (x) => amAdmin() || x.byId === S.me?.memberId;
+  // The Checklist tool's lists, in the job card's checklist look (the owner, 2026-12-02), and drawn the same in the
+  // split as on the page (the old ones leaned on the Jobs page's #tool styles, which the split doesn't have).
   function checklistTool() {
+    if (CLS.ed) return clsBuilder();
     if (CLS.open) { const c = S.campaigns.find((x) => x.id === CLS.open); if (c) return clsRunView(c); CLS.open = null; }
     const run = clsRunning(), going = run.filter((c) => c.status !== 'done');
-    const tabs = h('div', { class: 'seg cls-tabs', role: 'tablist' }, [['saved', 'Saved', CLS.list?.length], ['running', 'Running', going.length]].map(([k, l, n]) => h('button', { class: CLS.tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(CLS.tab === k), 'data-cls': k, onclick: () => { CLS.tab = k; store.set('clsTab', k); renderTool(true); } }, l, n ? h('small', { class: 'cls-n' }, ` ${n}`) : null)));
-    return [tabs, ...(CLS.tab === 'running' ? clsRunningList(run) : clsSavedList())];
+    const tabs = h('div', { class: 'jcw-seg clt-tabs', role: 'tablist', 'aria-label': 'Checklists' }, [['saved', 'Saved', CLS.list?.length], ['running', 'Running', going.length]].map(([k, l, n]) => h('button', { type: 'button', class: 'jcw-seg-b' + (CLS.tab === k ? ' on' : ''), role: 'tab', 'aria-selected': String(CLS.tab === k), 'data-cls': k, onclick: () => { CLS.tab = k; store.set('clsTab', k); renderTool(true); } }, l, n ? h('small', { class: 'clt-n' }, String(n)) : null)));
+    const newBtn = h('button', { type: 'button', class: 'jcr-go clt-new', 'data-act': 'new-checklist', onclick: () => clsEdit(null) }, h('span', { class: 'jcr-ic', html: JCW_IC.plus, 'aria-hidden': 'true' }), 'New checklist');
+    return [h('div', { class: 'clt' }, h('div', { class: 'clt-top' }, tabs, h('span', { class: 'clb-gap' }), newBtn), ...(CLS.tab === 'running' ? clsRunningList(run) : clsSavedList()))];
   }
   function clsSavedList() {
-    if (!CLS.list) { clsLoad().then(() => toolOpen === 'checklist' && renderTool()); return [h('p', { class: 'day-hint' }, 'Loading…')]; }
-    const card = (x) => h('div', { class: 'cls-card kl-tile', 'data-checklist': x.id, style: `--orb:${ORB_C.green}` },
-      h('button', { type: 'button', class: 'cls-card-main', onclick: () => (clsMay(x) ? clsEdit(x) : clsStart(x)) },
-        h('span', { class: 'jb-card-top' }, h('span', { class: 'kl-orb', 'aria-hidden': 'true' }, '✅'), h('span', { class: 'jb-card-t' }, h('b', {}, x.name), h('small', {}, `${x.items.length} item${x.items.length === 1 ? '' : 's'}${x.by ? ' · by ' + (x.byId === S.me?.memberId ? 'you' : x.by) : ''}`))),
-        h('ol', { class: 'cls-peek' }, x.items.slice(0, 4).map((i) => h('li', {}, i.text)), x.items.length > 4 ? h('li', { class: 'muted' }, `+${x.items.length - 4} more`) : null)),
-      h('span', { class: 'cls-card-acts' },
-        h('button', { type: 'button', class: 'btn small primary-btn', 'data-act': 'cls-start', onclick: () => clsStart(x) }, '▶ Start'),
-        h('button', { type: 'button', class: 'btn small', 'data-act': 'cls-apply', onclick: () => clsApply(x) }, '+ To a job'),
-        clsMay(x) ? h('button', { type: 'button', class: 'btn small', 'data-act': 'cls-edit', onclick: () => clsEdit(x) }, 'Edit') : null));
+    if (!CLS.list) { clsLoad().then(() => (toolOpen === 'checklist' || splitOpen === 'checklist') && renderTool()); return [h('p', { class: 'jcw-quiet' }, 'Loading…')]; }
+    const card = (x) => h('section', { class: 'jcw-hero cls-card clt-card', 'data-checklist': x.id },
+      h('button', { type: 'button', class: 'clt-card-h', title: clsMay(x) ? 'Edit' : 'Start', onclick: () => (clsMay(x) ? clsEdit(x) : clsStart(x)) },
+        h('span', { class: 'kl-orb clb-orb', 'aria-hidden': 'true', style: `--orb:${ORB_C.green}` }, '✅'),
+        h('span', { class: 'clt-card-t' }, h('b', {}, x.name), h('small', {}, [`${x.items.length} step${x.items.length === 1 ? '' : 's'}`, x.sub || null, (() => { const n = (SVC.list || []).filter((s) => s.checklistId === x.id).length; return n ? `${n} service${n === 1 ? '' : 's'}` : null; })()].filter(Boolean).join(' · ')))),
+      x.items.length ? h('div', { class: 'jcw-rows clt-peek' }, x.items.slice(0, 3).map((i, n) => h('div', { class: 'jcw-row clt-peek-row' }, h('span', { class: 'jcw-box clb-n', 'aria-hidden': 'true' }, String(n + 1)), h('span', { class: 'jcw-text' }, i.text))),
+        x.items.length > 3 ? h('small', { class: 'clt-more' }, `+ ${x.items.length - 3} more`) : null) : h('p', { class: 'jcw-quiet' }, 'No steps yet.'),
+      // To a service first (the owner, 2026-12-02: "we can add to a job, that's ok, but first option should be add to a
+      // service"), for owners and admins; then To a job, Start and Edit.
+      h('div', { class: 'clt-acts' },
+        // Services and category moved to the top of the builder (the owner, 2026-12-02); here: Start, To a job, Edit.
+        h('button', { type: 'button', class: 'jcr-go clt-go', 'data-act': 'cls-start', onclick: () => clsStart(x) }, h('span', { class: 'jcr-ic', html: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>', 'aria-hidden': 'true' }), 'Start'),
+        h('button', { type: 'button', class: 'jce-btn', 'data-act': 'cls-apply', onclick: (e) => clsApply(x, e.currentTarget) }, h('span', { html: JCW_IC.plus, 'aria-hidden': 'true' }), 'To a job'),
+        clsMay(x) ? h('button', { type: 'button', class: 'jce-btn', 'data-act': 'cls-edit', onclick: () => clsEdit(x) }, 'Edit') : null));
     return [
-      h('div', { class: 'jb-bar' }, h('p', { class: 'day-hint cls-lede' }, 'Lists of tasks you use again: a truck check, a move-out clean, an install. Start one to tick it off, put one on a job, or give one to a service.'), h('span', { class: 'jb-bar-gap' }), h('button', { class: 'btn primary-btn', 'data-act': 'new-checklist', onclick: () => clsEdit(null) }, '+ New checklist')),
-      CLS.list.length ? h('div', { class: 'jb-rows jb-cards cls-cards' }, CLS.list.map(card)) : h('div', { class: 'jf-empty kl-tile' }, h('span', { class: 'kl-orb', 'aria-hidden': 'true', style: `--orb:${ORB_C.green}` }, '✅'), h('div', {}, h('b', {}, 'No saved checklists yet'), h('p', { class: 'muted' }, 'Make one with + New checklist.'))),
+      h('p', { class: 'clt-lede' }, 'Lists of steps you use again: a truck check, a move-out clean, an install. Start one to tick it off, put one on a job, or give one to a service.'),
+      CLS.list.length ? (() => {
+        // Grouped by category (the owner, 2026-12-02), then the ones with none under "Other".
+        if (!SVC.list) svcLoad().then(() => (toolOpen === 'checklist' || splitOpen === 'checklist') && renderTool());
+        const cats = [...new Set(CLS.list.map((x) => x.category).filter(Boolean))].sort((p, q) => p.localeCompare(q));
+        if (!cats.length) return h('div', { class: 'clt-cards' }, CLS.list.map(card));
+        const grp = (title, list) => list.length ? h('section', { class: 'clt-cat' }, h('div', { class: 'jcw-group-h clt-cat-h' }, h('span', {}, title), h('small', {}, String(list.length))), h('div', { class: 'clt-cards' }, list.map(card))) : null;
+        return h('div', { class: 'clt-cats' }, ...cats.map((c) => grp(c, CLS.list.filter((x) => x.category === c))), grp('Other', CLS.list.filter((x) => !x.category)));
+      })()
+        : h('section', { class: 'jcw-hero jcw-empty clt-empty' }, h('span', { class: 'jcw-empty-orb', html: JCW_IC.clip, 'aria-hidden': 'true' }), h('b', {}, 'No saved checklists yet'), h('p', {}, 'Make one with New checklist: name it, add its steps, save.')),
     ];
   }
   function clsRunningList(run) {
     const going = run.filter((c) => c.status !== 'done'), done = run.filter((c) => c.status === 'done');
     const jobName = (c) => { const id = c.jobId || c.recordId; const j = id && (JB.jobs || []).find((x) => x.id === id); return j ? j.name : id ? 'A job' : null; };
-    const tr = (c) => {
-      const ts = clsTasks(c), n = ts.filter((t) => t.done).length;
-      return h('tr', { class: 'jb-row jb-tr cls-tr' + (c.status === 'done' ? ' off' : ''), 'data-run': c.id },
-        h('td', { class: 'jb-td-job' }, h('button', { type: 'button', class: 'jb-main', onclick: () => openChecklist(c.id) }, h('span', { class: 'jb-ic', 'aria-hidden': 'true' }, '✅'), h('b', {}, c.name))),
-        h('td', { 'data-col': 'progress' }, h('span', { class: 'jb-flowl' }, h('span', { class: 'lead-bar', style: '--c:var(--accent)' }, h('i', { style: `width:${ts.length ? Math.round((n / ts.length) * 100) : 0}%` })), h('small', { class: 'muted' }, `${n}/${ts.length}`))),
-        h('td', { 'data-col': 'who' }, c.assigneeId ? memberName(c.assigneeId) : h('span', { class: 'muted' }, 'Anyone')),
-        h('td', { 'data-col': 'job' }, jobName(c) || h('span', { class: 'muted' }, '—')),
-        h('td', { 'data-col': 'started' }, c.start ? dueLabel(c.start) : ''));
+    const row = (c) => {
+      const ts = clsTasks(c), n = ts.filter((t) => t.done).length, all = ts.length > 0 && n === ts.length;
+      return h('button', { type: 'button', class: 'jcw-row cls-tr clt-run' + (c.status === 'done' ? ' off' : ''), 'data-run': c.id, onclick: () => openChecklist(c.id) },
+        h('span', { class: 'kl-orb clt-run-orb', 'aria-hidden': 'true', style: `--orb:${ORB_C.green}` }, '✅'),
+        h('span', { class: 'clt-run-t' }, h('b', {}, c.name), h('small', {}, [c.assigneeId ? 'For ' + memberName(c.assigneeId) : 'For anyone', jobName(c), c.start ? dueLabel(c.start) : null].filter(Boolean).join(' · '))),
+        h('span', { class: 'jcw-prog clt-run-prog' + (all ? ' full' : '') }, h('span', { class: 'jcw-prog-track' }, h('i', { style: `width:${ts.length ? Math.round((n / ts.length) * 100) : 0}%` })), h('span', { class: 'jcw-prog-n' }, `${n}/${ts.length}`)));
     };
-    if (!run.length) return [h('div', { class: 'jf-empty kl-tile' }, h('span', { class: 'kl-orb', 'aria-hidden': 'true', style: `--orb:${ORB_C.green}` }, '▶'), h('div', {}, h('b', {}, 'Nothing running'), h('p', { class: 'muted' }, 'Start a saved checklist and it shows here until it’s done.')))];
-    return [h('div', { class: 'jb-table-wrap' }, h('table', { class: 'jb-table cls-table' },
-      h('thead', {}, h('tr', {}, ...['Checklist', 'Done', 'For', 'Job', 'Started'].map((x) => h('th', { scope: 'col' }, h('span', { class: 'jf-th' }, x))))),
-      h('tbody', {}, ...going.map(tr), ...(done.length ? [h('tr', { class: 'jb-grp' }, h('td', { colspan: 5 }, h('b', {}, 'Done'), h('small', { class: 'muted' }, ` ${done.length}`))), ...done.map(tr)] : []))))];
+    if (!run.length) return [h('section', { class: 'jcw-hero jcw-empty clt-empty' }, h('span', { class: 'jcw-empty-orb', html: JCW_IC.clip, 'aria-hidden': 'true' }), h('b', {}, 'Nothing running'), h('p', {}, 'Start a saved checklist and it shows here, ready to tick off.'))];
+    return [h('div', { class: 'jcw-rows clt-runs' }, ...going.map(row)), done.length ? h('div', { class: 'jcw-group-h clt-done-h' }, h('span', {}, 'Done'), h('small', {}, String(done.length))) : null, done.length ? h('div', { class: 'jcw-rows clt-runs' }, ...done.map(row)) : null];
   }
-  // One running checklist: its tasks to tick, one to add, and Done.
+  // One running checklist: the job card's checklist (a progress bar, a big row per step ticked with one tap, Add a step).
   function clsRunView(c) {
-    const ts = clsTasks(c), n = ts.filter((t) => t.done).length;
+    const ts = clsTasks(c), n = ts.filter((t) => t.done).length, all = ts.length > 0 && n === ts.length;
     const g = goalsOf(c.id)[0];
-    const add = h('input', { name: 'clsadd', placeholder: '+ Add a task, then Enter', maxlength: 200, class: 'cls-add' });
+    const may = amAdmin() || c.ownerId === S.me?.memberId || c.assigneeId === S.me?.memberId;
+    const add = h('input', { class: 'jcw-add-step', name: 'clsadd', placeholder: 'Add a step…', maxlength: 200, 'aria-label': 'Add a step' });
     add.addEventListener('keydown', async (e) => {
       if (e.key !== 'Enter' || !add.value.trim() || !g) return;
       e.preventDefault();
-      try { upsertTask(await api('POST', '/tasks', { goalId: g.id, text: add.value.trim(), order: ts.length, assigneeId: c.assigneeId || null })); add.value = ''; renderTool(true); setTimeout(() => $('#tool input[name=clsadd]')?.focus(), 20); } catch (er) { toast(er.message); }
+      try { upsertTask(await api('POST', '/tasks', { goalId: g.id, text: add.value.trim(), order: ts.length, assigneeId: c.assigneeId || null })); add.value = ''; renderTool(true); setTimeout(() => document.querySelector('#split input[name=clsadd], #tool input[name=clsadd]')?.focus(), 20); } catch (er) { toast(er.message); }
     });
-    const tick = async (t, cb) => { try { upsertTask(await api('PATCH', '/tasks/' + t.id, { done: cb.checked })); renderTool(true); } catch (er) { cb.checked = !cb.checked; toast(er.message); } };
-    const may = amAdmin() || c.ownerId === S.me?.memberId || c.assigneeId === S.me?.memberId;
-    return [
-      h('div', { class: 'jb-titlebar cls-head' }, h('button', { type: 'button', class: 'icon-btn jb-back', 'aria-label': 'Back to Running', html: I.back || '‹', onclick: () => { CLS.open = null; renderTool(true); } }),
-        h('span', { class: 'kl-orb cls-orb', 'aria-hidden': 'true', style: `--orb:${ORB_C.green}` }, '✅'), h('div', { class: 'cls-head-t' }, h('b', {}, c.name), h('small', { class: 'muted' }, [c.assigneeId ? 'For ' + memberName(c.assigneeId) : 'For anyone', c.status === 'done' ? 'Done' : `${n} of ${ts.length} done`].join(' · '))),
-        may ? h('button', { type: 'button', class: 'btn small' + (c.status === 'done' ? '' : ' primary-btn'), 'data-act': 'cls-done', onclick: async () => { try { const y = await api('PATCH', '/campaigns/' + c.id, { status: c.status === 'done' ? 'active' : 'done' }); S.campaigns = S.campaigns.map((x) => (x.id === y.id ? y : x)); renderTool(true); } catch (er) { toast(er.message); } } }, c.status === 'done' ? 'Reopen' : 'Mark done') : null),
-      h('div', { class: 'cls-bar' }, h('i', { style: `width:${ts.length ? Math.round((n / ts.length) * 100) : 0}%` })),
-      h('ul', { class: 'cls-items' }, ts.map((t) => { const cb = h('input', { type: 'checkbox', checked: !!t.done }); cb.addEventListener('change', () => tick(t, cb)); return h('li', { class: 'cls-item' + (t.done ? ' done' : ''), 'data-task': t.id }, h('label', {}, cb, h('span', {}, t.text)), t.done && t.doneBy ? h('small', { class: 'muted' }, t.doneBy) : null); })),
-      g && c.status !== 'done' ? add : null,
-    ].filter(Boolean);
+    const tick = async (t, el) => { el.classList.toggle('done'); el.classList.add('pop'); try { upsertTask(await api('PATCH', '/tasks/' + t.id, { done: !t.done })); renderTool(true); } catch (er) { el.classList.toggle('done'); toast(er.message); } };
+    const row = (t) => { const el = h('div', { class: 'jcw-row cls-item' + (t.done ? ' done' : ''), 'data-task': t.id },
+      h('button', { type: 'button', class: 'jcw-hit', role: 'checkbox', 'aria-checked': String(!!t.done), disabled: c.status === 'done', onclick: () => tick(t, el) }, h('span', { class: 'jcw-box', html: JCW_IC.check, 'aria-hidden': 'true' }), h('span', { class: 'jcw-text' }, t.text)),
+      t.done && t.doneBy ? h('small', { class: 'jcw-meta' }, String(t.doneBy).split(' ')[0]) : null); return el; };
+    return [h('div', { class: 'clb clt-runview' },
+      h('div', { class: 'clb-top cls-head' },
+        h('button', { type: 'button', class: 'jcs-back jb-back', 'aria-label': 'Back to Running', onclick: () => { CLS.open = null; renderTool(true); } }, h('span', { html: JC_IC.chev, 'aria-hidden': 'true' }), 'Running'),
+        h('span', { class: 'clb-gap' }),
+        may ? h('button', { type: 'button', class: c.status === 'done' ? 'jce-btn' : 'jcr-go clt-go', 'data-act': 'cls-done', onclick: async () => { try { const y = await api('PATCH', '/campaigns/' + c.id, { status: c.status === 'done' ? 'active' : 'done' }); S.campaigns = S.campaigns.map((x) => (x.id === y.id ? y : x)); renderTool(true); } catch (er) { toast(er.message); } } }, c.status === 'done' ? 'Reopen' : 'Mark done') : null),
+      h('section', { class: 'jcw-hero clb-hero' + (all ? ' all-done' : '') },
+        h('div', { class: 'clb-head' }, h('span', { class: 'kl-orb clb-orb', 'aria-hidden': 'true', style: `--orb:${ORB_C.green}` }, '✅'),
+          h('span', { class: 'clt-card-t' }, h('b', { class: 'clt-run-name' }, c.name), h('small', {}, [c.assigneeId ? 'For ' + memberName(c.assigneeId) : 'For anyone', c.status === 'done' ? 'Done' : null].filter(Boolean).join(' · ')))),
+        ts.length ? h('div', { class: 'jcw-prog' + (all ? ' full' : '') }, h('div', { class: 'jcw-prog-track' }, h('i', { style: `width:${Math.round((n / ts.length) * 100)}%` })), h('span', { class: 'jcw-prog-n' }, all ? 'All done' : `${n}/${ts.length}`)) : null,
+        ts.length ? h('div', { class: 'jcw-rows cls-items' }, ts.map(row)) : h('p', { class: 'jcw-quiet' }, 'No steps yet.'),
+        g && c.status !== 'done' ? h('label', { class: 'jcw-add-row clb-add' }, h('span', { class: 'jcw-add-ic', html: JCW_IC.plus, 'aria-hidden': 'true' }), add) : null))];
   }
-  // Build a saved checklist: its name, and items to add, reword, move and remove.
+  // Build a saved checklist (the owner, 2026-12-02: "the design of creating one: start with a similar look of the
+  // checklist on the job cards, Work tab"). A page in the tool (or the split): the name big at the top, then the steps
+  // as the job card's rows (a circle, the words, ⋯ to reword, move or remove), "Add a step…" at the foot (paste several
+  // lines to add them all), and Save. Nothing is saved until Save; Back with changes asks first.
   function clsEdit(x) {
-    const name = h('input', { name: 'clsname', value: x?.name || '', placeholder: 'Morning truck check', maxlength: 80 });
-    const items = (x?.items || []).map((i) => ({ id: i.id, text: i.text }));
-    const box = h('ol', { class: 'cls-ed' });
-    const add = h('input', { name: 'clsnew', placeholder: 'Add an item, then Enter (paste several lines to add them all)', maxlength: 2000 });
-    const draw = () => box.replaceChildren(...items.map((it, i) => {
-      const inp = h('input', { value: it.text, maxlength: 200, 'aria-label': `Item ${i + 1}` });
-      inp.addEventListener('input', () => { it.text = inp.value; });
-      const mv = (d) => { const j = i + d; if (j < 0 || j >= items.length) return; [items[i], items[j]] = [items[j], items[i]]; draw(); };
-      return h('li', { class: 'cls-ed-row' }, inp, h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Move up', disabled: i === 0, onclick: () => mv(-1) }, '↑'), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Move down', disabled: i === items.length - 1, onclick: () => mv(1) }, '↓'), h('button', { type: 'button', class: 'pj-it-x', 'aria-label': 'Remove', onclick: () => { items.splice(i, 1); draw(); } }, '×'));
-    }));
-    const take = () => { const lines = add.value.split('\n').map((t) => t.trim()).filter(Boolean); if (!lines.length) return; items.push(...lines.map((text) => ({ text }))); add.value = ''; draw(); };
+    CLS.ed = { id: x?.id || null, name: x?.name || '', items: (x?.items || []).map((i) => ({ id: i.id, text: i.text, tools: [...(i.tools || [])], docs: [...(i.docs || [])] })), signoff: { on: !!x?.signoff?.on, who: x?.signoff?.who === 'crew' ? 'crew' : 'customer' }, reminders: [...(x?.reminders || [])], category: x?.category || '', sub: x?.sub || '', svc: null, svc0: null, dirty: false, focus: x ? null : 'name' };
+    if (splitOpen !== 'checklist' && toolOpen !== 'checklist') openTool('checklist'); else renderTool(true);
+  }
+  // The builder's foot (the owner, 2026-12-02: "options to turn on if sign off / acknowledgement is needed after this
+  // checklist is complete, and a spot to add the before you leave reminders, or any reminders and tips"): a switch for a
+  // sign-off when it's done (the customer signs, or the crew confirms the work), and a list of reminders and tips that
+  // show in the job card's "Before you leave".
+  // The builder's top (the owner, 2026-12-02: "move those drop down options to the top of the create checklist card, and
+  // it should be add service, add category or some sub"): the services that use this checklist, as chips with + Service,
+  // and its category and sub-category. Services follow on Save (a service holds one checklist, so picking one that uses
+  // another switches it).
+  function clbWhere(E, changed, redraw) {
+    if (!SVC.list) { svcLoad().then(() => { if (CLS.ed === E) redraw(); }); }
+    if (!E.svc && SVC.list) { E.svc0 = new Set(E.id ? SVC.list.filter((s) => s.checklistId === E.id).map((s) => s.id) : []); E.svc = new Set(E.svc0); }
+    const svcs = (SVC.list || []).filter((s) => !s.archived);
+    const on = svcs.filter((s) => E.svc?.has(s.id));
+    const chip = (s) => h('span', { class: 'clb-chip', 'data-svc': s.id }, h('span', { 'aria-hidden': 'true' }, s.icon || '🧰'), h('span', {}, s.name),
+      amAdmin() ? h('button', { type: 'button', class: 'clb-chip-x', html: JCW_IC.x, 'aria-label': `Take ${s.name} off`, onclick: () => { E.svc.delete(s.id); changed(); redraw(); } }) : null);
+    const addSvc = (e) => pickPop(e.currentTarget, { title: 'Add to a service', placeholder: 'Search services', empty: 'No services yet. Make them in Jobs → Services.',
+      groups: (q) => [['', svcs.filter((s) => !E.svc.has(s.id) && (!q || s.name.toLowerCase().includes(q))).map((s) => ({ label: `${s.icon || '🧰'} ${s.name}`,
+        sub: s.checklistId && s.checklistId !== E.id ? `Uses “${s.checklistName || (CLS.list || []).find((c) => c.id === s.checklistId)?.name || 'another checklist'}”: switches on Save` : 'No checklist yet',
+        run: () => { E.svc.add(s.id); changed(); redraw(); } }))]] });
+    const cats = [...new Set((CLS.list || []).map((c) => c.category).filter(Boolean))].sort((p, q) => p.localeCompare(q));
+    const subs = [...new Set((CLS.list || []).filter((c) => c.category === E.category).map((c) => c.sub).filter(Boolean))].sort((p, q) => p.localeCompare(q));
+    const pickWord = (anchor, title, have, set) => pickPop(anchor, { title, placeholder: 'Search or type a new one',
+      groups: (q) => [['', have.filter((w) => !q || w.toLowerCase().includes(q)).map((w) => ({ label: w, run: () => set(w) }))]],
+      foot: (q, raw) => (q && !have.some((w) => w.toLowerCase() === q) ? [{ label: `+ New “${raw}”`, run: () => set(raw) }] : []) }); // raw: as typed, not lower-cased
+    const setCat = (w) => { E.category = w.slice(0, 40); E.sub = ''; changed(); redraw(); };
+    const setSub = (w) => { E.sub = w.slice(0, 40); changed(); redraw(); };
+    return h('section', { class: 'clb-where', 'data-act': 'cls-where' },
+      h('div', { class: 'clb-where-row' },
+        h('span', { class: 'clb-where-l' }, 'Services'),
+        h('span', { class: 'clb-chips' }, ...(SVC.list ? on.map(chip) : [h('small', { class: 'muted' }, 'Loading…')]),
+          amAdmin() && SVC.list ? h('button', { type: 'button', class: 'clb-add-pill', 'data-act': 'cls-add-service', onclick: addSvc }, h('span', { html: JCW_IC.plus, 'aria-hidden': 'true' }), on.length ? 'Service' : 'Add to a service') : null)),
+      h('div', { class: 'clb-where-row' },
+        h('span', { class: 'clb-where-l' }, 'Category'),
+        h('span', { class: 'clb-chips' },
+          E.category ? h('span', { class: 'clb-chip clb-cat' }, h('span', {}, E.category), h('button', { type: 'button', class: 'clb-chip-x', html: JCW_IC.x, 'aria-label': 'Clear the category', onclick: () => { E.category = ''; E.sub = ''; changed(); redraw(); } }))
+            : h('button', { type: 'button', class: 'clb-add-pill', 'data-act': 'cls-add-category', onclick: (e) => pickWord(e.currentTarget, 'Category', cats, setCat) }, h('span', { html: JCW_IC.plus, 'aria-hidden': 'true' }), 'Add a category'),
+          E.category ? h('span', { class: 'clb-sep', 'aria-hidden': 'true' }, '›') : null,
+          E.category ? (E.sub ? h('span', { class: 'clb-chip clb-sub' }, h('span', {}, E.sub), h('button', { type: 'button', class: 'clb-chip-x', html: JCW_IC.x, 'aria-label': 'Clear the sub-category', onclick: () => { E.sub = ''; changed(); redraw(); } }))
+            : h('button', { type: 'button', class: 'clb-add-pill', 'data-act': 'cls-add-sub', onclick: (e) => pickWord(e.currentTarget, `Sub-category of ${E.category}`, subs, setSub) }, h('span', { html: JCW_IC.plus, 'aria-hidden': 'true' }), 'Sub-category')) : null)));
+  }
+  function clbFinish(E, changed, redraw) {
+    const so = E.signoff;
+    const sw = h('button', { type: 'button', class: 'jcdep-toggle clb-sw', role: 'switch', 'aria-checked': String(so.on), 'aria-label': 'A sign-off when the checklist is done', 'data-act': 'cls-signoff', onclick: () => { so.on = !so.on; changed(); redraw(); } }, h('i'));
+    const who = so.on ? h('div', { class: 'jcr-switch clb-who', role: 'radiogroup', 'aria-label': 'Who signs off' },
+      [['customer', 'Customer signs'], ['crew', 'Crew confirms']].map(([k, l]) => h('button', { type: 'button', role: 'radio', class: 'jcr-sw' + (so.who === k ? ' on' : ''), 'aria-checked': String(so.who === k), 'data-who': k, onclick: () => { so.who = k; changed(); redraw(); } }, l))) : null;
+    const rem = h('input', { class: 'clb-rem-in', name: 'clsrem', placeholder: 'Add a reminder or tip… (e.g. Sweep up, gates closed)', maxlength: 120, 'aria-label': 'Add a reminder or tip' });
+    rem.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !rem.value.trim()) return; e.preventDefault(); const t = rem.value.trim(); if (!E.reminders.some((y) => y.toLowerCase() === t.toLowerCase())) { E.reminders.push(t); changed(); } redraw('rem'); });
+    if (E.focus === 'rem') setTimeout(() => { const i = document.querySelector('.clb input[name=clsrem]'); i?.focus(); }, 30);
+    return h('section', { class: 'clb-finish', 'data-act': 'cls-finish' },
+      h('div', { class: 'clb-fin-h' }, h('b', {}, 'When it’s done'), h('small', {}, 'What happens after the last step')),
+      h('div', { class: 'clb-fin-row' + (so.on ? ' on' : '') },
+        h('span', { class: 'clb-fin-ic', html: JCR_IC.sign, 'aria-hidden': 'true' }),
+        h('span', { class: 'clb-fin-t' }, h('b', {}, 'Sign-off when it’s done'), h('small', {}, so.on ? (so.who === 'crew' ? 'The crew confirms the work is done before it’s marked complete.' : 'The customer signs before the work is marked complete.') : 'Off: the work can be marked complete without one.')),
+        sw),
+      who,
+      h('div', { class: 'clb-fin-row clb-fin-rems' },
+        h('span', { class: 'clb-fin-ic', html: JCW_IC.list || JC_IC.tab_work, 'aria-hidden': 'true' }),
+        h('span', { class: 'clb-fin-t' }, h('b', {}, 'Reminders & tips'), h('small', {}, 'Shown on the job under “Before you leave”.'))),
+      E.reminders.length ? h('ul', { class: 'jcw-rems clb-rems' }, E.reminders.map((t, i) => h('li', { class: 'jcw-rem' }, h('span', { class: 'jcw-rem-dot', 'aria-hidden': 'true' }), h('span', { class: 'jcw-text' }, t),
+        h('button', { type: 'button', class: 'jcw-more-b', html: JCW_IC.x, 'aria-label': `Take “${t}” off`, onclick: () => { E.reminders.splice(i, 1); changed(); redraw(); } })))) : null,
+      h('label', { class: 'jcw-add-row clb-add clb-rem-add' }, h('span', { class: 'jcw-add-ic', html: JCW_IC.plus, 'aria-hidden': 'true' }), rem));
+  }
+  function clsBuilder() {
+    const E = CLS.ed;
+    const x = E.id ? (CLS.list || []).find((z) => z.id === E.id) : null;
+    const redraw = (focus) => { E.focus = focus || null; renderTool(true); };
+    const changed = () => { E.dirty = true; };
+    const back = (btn) => { const go = () => { CLS.ed = null; renderTool(true); }; E.dirty ? confirmClick(btn, go) : go(); };
+    const name = h('input', { class: 'clb-name', name: 'clsname', value: E.name, placeholder: 'Name it: Morning truck check', maxlength: 80, 'aria-label': 'Checklist name' });
+    name.addEventListener('input', () => { E.name = name.value; changed(); });
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); document.querySelector('.clb input[name=clsnew]')?.focus(); } });
+    const save = async (btn) => {
+      const nm = E.name.trim();
+      if (!nm) { toast('Give the checklist a name.'); return name.focus(); }
+      btn.disabled = true;
+      try {
+        const body = { name: nm, category: E.category || '', sub: E.sub || '', signoff: E.signoff, reminders: E.reminders, items: E.items.filter((i) => i.text.trim()).map((i) => ({ ...(i.id ? { id: i.id } : {}), text: i.text.trim(), tools: i.tools || [], docs: (i.docs || []).map((d) => ({ id: d.id })) })) };
+        const y = E.id ? await api('PATCH', '/checklists/' + E.id, body) : await api('POST', '/checklists', body);
+        CLS.list = [...(CLS.list || []).filter((z) => z.id !== y.checklist.id), y.checklist].sort((p, q) => p.name.localeCompare(q.name));
+        if (E.svc && amAdmin()) {
+          const add = [...E.svc].filter((id) => !E.svc0.has(id)), drop = [...E.svc0].filter((id) => !E.svc.has(id));
+          for (const id of add) await api('PATCH', '/services/' + id, { checklistId: y.checklist.id }).catch((er) => toast(er.message));
+          for (const id of drop) await api('PATCH', '/services/' + id, { checklistId: null }).catch((er) => toast(er.message));
+          if (add.length || drop.length) SVC.list = null;
+        }
+        CLS.ed = null;
+        toast(E.id ? 'Saved' : 'Checklist saved');
+        renderTool(true);
+      } catch (er) { btn.disabled = false; toast(er.message); }
+    };
+    const remove = (btn) => confirmClick(btn, async () => {
+      try { await api('DELETE', '/checklists/' + E.id); CLS.list = (CLS.list || []).filter((z) => z.id !== E.id); CLS.ed = null; renderTool(true); toast('Removed. Checklists already running keep their tasks.'); } catch (er) { toast(er.message); }
+    });
+    const move = (i, d) => { const j = i + d; if (j < 0 || j >= E.items.length) return; [E.items[i], E.items[j]] = [E.items[j], E.items[i]]; changed(); redraw(); };
+    const reword = (i, rowEl) => {
+      const inp = h('input', { class: 'jcw-edit', value: E.items[i].text, maxlength: 200, 'aria-label': 'Reword the step' });
+      let done = false;
+      const fin = (keep) => { if (done) return; done = true; const t = inp.value.trim(); if (keep && t && t !== E.items[i].text) { E.items[i].text = t; changed(); } redraw(); };
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fin(true); } if (e.key === 'Escape') { e.stopPropagation(); fin(false); } });
+      inp.addEventListener('blur', () => fin(true));
+      rowEl.replaceChildren(inp);
+      inp.focus(); inp.select();
+    };
+    // A step's tools (the owner, 2026-12-02): + adds one (Camera, Hard stop); each added tool shows as a chip, tap it to
+    // take it off, and a + after them adds another while any are left.
+    // A doc: pick a file, it goes up into Folders & Docs → Checklist docs, and the step keeps it (up to 5).
+    const addDoc = (it) => {
+      const inp = h('input', { type: 'file', hidden: true });
+      inp.addEventListener('change', async () => {
+        const file = inp.files?.[0];
+        inp.remove();
+        if (!file) return;
+        try {
+          const dirId = await stepDocsDir();
+          const up = await uploadFile(file, { dirId, stackId: null, channelId: null });
+          takeDoc(it, { id: up.id, name: up.name || file.name, kind: 'file' });
+        } catch (er) { toast(er.message); }
+      });
+      document.body.append(inp);
+      inp.click();
+    };
+    const takeDoc = (it, d) => {
+      if ((it.docs || []).some((y) => y.id === d.id)) return toast('That doc is on this step already.');
+      it.docs = [...(it.docs || []), d];
+      if (!(it.tools || []).includes('doc')) it.tools = [...(it.tools || []), 'doc'];
+      changed(); redraw();
+      toast('Doc added to the step');
+    };
+    const toolChips = (it) => {
+      const have = it.tools || [];
+      const left = STEP_TOOLS.filter((k) => (k === 'doc' ? (it.docs || []).length < 5 : !have.includes(k)));
+      const plus = left.length ? h('button', { type: 'button', class: 'clb-tool-add', 'data-act': 'cls-add-tool', 'aria-label': 'Add a tool to this step', title: 'Add a tool to this step', html: JCW_IC.plus,
+        onclick: (e) => { const btn = e.currentTarget; openMenu(btn, [{ head: 'Add to this step' }, ...left.map((k) => ({ label: STEP_TOOL[k].menu, run: () => {
+          if (k === 'doc') return setTimeout(() => openMenu(btn, [{ head: 'A doc for this step' }, { label: '💻  Upload from this device', run: () => addDoc(it) }, { label: '📚  Internal docs', run: () => pickStepDoc((d) => takeDoc(it, d), (it.docs || []).map((y) => y.id), btn) }]), 0);
+          it.tools = [...have, k]; changed(); redraw();
+        } }))]); } }) : null;
+      const docChip = (d) => h('button', { type: 'button', class: 'clb-tool clb-tool-doc', 'data-tool': 'doc', 'data-doc': d.id, title: d.name, 'aria-label': `Doc ${d.name}`,
+        onclick: (e) => openMenu(e.currentTarget, [{ head: d.name }, { label: 'Open', run: () => openStepDoc(d) }, { label: 'Take it off this step', danger: true, run: () => { it.docs = (it.docs || []).filter((y) => y.id !== d.id); if (!it.docs.length) it.tools = (it.tools || []).filter((y) => y !== 'doc'); changed(); redraw(); } }]) },
+        h('span', { html: STEP_TOOL.doc.ic, 'aria-hidden': 'true' }), h('span', { class: 'clb-tool-l' }, d.name));
+      return h('span', { class: 'clb-tools' }, ...(it.docs || []).map(docChip), ...have.filter((k) => k !== 'doc').map((k) => h('button', { type: 'button', class: 'clb-tool clb-tool-' + k, 'data-tool': k, title: STEP_TOOL[k].about + ' Tap to take it off.', 'aria-label': `${STEP_TOOL[k].label}: take it off`,
+        onclick: () => { it.tools = have.filter((y) => y !== k); changed(); redraw(); } }, h('span', { html: STEP_TOOL[k].ic, 'aria-hidden': 'true' }), h('span', { class: 'clb-tool-l' }, STEP_TOOL[k].label))), plus);
+    };
+    const row = (it, i) => {
+      const el = h('div', { class: 'jcw-row clb-row' + ((it.tools || []).includes('stop') ? ' is-stop' : ''), 'data-step': String(i) },
+        h('button', { type: 'button', class: 'jcw-hit', title: 'Reword', onclick: () => reword(i, el) },
+          h('span', { class: 'jcw-box clb-n', 'aria-hidden': 'true' }, String(i + 1)), h('span', { class: 'jcw-text' }, it.text)),
+        toolChips(it),
+        h('button', { type: 'button', class: 'clb-mv', 'aria-label': 'Move up', title: 'Move up', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
+        h('button', { type: 'button', class: 'clb-mv', 'aria-label': 'Move down', title: 'Move down', disabled: i === E.items.length - 1, onclick: () => move(i, 1) }, '↓'));
+      const more = h('button', { type: 'button', class: 'jcw-more-b', html: JCW_IC.more, 'aria-label': 'Change this step', title: 'Reword, move, remove',
+        onclick: () => openMenu(more, [{ label: 'Reword', run: () => reword(i, el) }, i > 0 ? { label: 'Move up', run: () => move(i, -1) } : null, i < E.items.length - 1 ? { label: 'Move down', run: () => move(i, 1) } : null, { label: 'Remove', danger: true, run: () => { E.items.splice(i, 1); changed(); redraw(); } }].filter(Boolean)) });
+      el.append(more);
+      return el;
+    };
+    const add = h('input', { class: 'jcw-add-step', name: 'clsnew', placeholder: 'Add a step… (paste several lines to add them all)', maxlength: 2000, 'aria-label': 'Add a step' });
+    const take = () => { const lines = add.value.split('\n').map((t) => t.trim()).filter(Boolean); if (!lines.length) return; E.items.push(...lines.map((text) => ({ text: text.slice(0, 200) }))); changed(); redraw('add'); };
     add.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); take(); } });
     add.addEventListener('paste', () => setTimeout(() => { if (add.value.includes('\n')) take(); }, 0));
-    draw();
-    const del = x ? h('button', { type: 'button', class: 'btn small danger', 'data-label': '1' }, 'Remove checklist') : null;
-    del?.addEventListener('click', () => confirmClick(del, async () => { try { await api('DELETE', '/checklists/' + x.id); closeSheet(); CLS.list = (CLS.list || []).filter((z) => z.id !== x.id); renderTool(); toast('Removed. Checklists already running keep their tasks.'); } catch (er) { toast(er.message); } }));
-    sheetOrPage(x ? 'Edit checklist' : 'New checklist', [h('label', {}, 'Name', name), h('div', { class: 'pj-label' }, 'Items'), box, add, h('small', { class: 'muted' }, 'Running checklists keep the tasks they started with; changes are for the next start.'), del].filter(Boolean), async () => {
-      take();
-      const body = { name: name.value, items: items.map((i) => (i.id ? { id: i.id, text: i.text } : i.text)) };
-      const y = x ? await api('PATCH', '/checklists/' + x.id, body) : await api('POST', '/checklists', body);
-      CLS.list = [...(CLS.list || []).filter((z) => z.id !== y.checklist.id), y.checklist].sort((a, b) => a.name.localeCompare(b.name));
-      if (toolOpen === 'checklist') renderTool();
-      toast(x ? 'Saved' : 'Checklist saved');
-      return y.checklist;
-    }, x ? 'Save' : 'Save checklist');
-    if (!x) setTimeout(() => name.focus(), 50);
+    const n = E.items.length;
+    setTimeout(() => { const t = E.focus === 'add' ? add : E.focus === 'name' ? name : null; if (t?.isConnected) t.focus(); E.focus = null; }, 20);
+    const saveBtn = h('button', { type: 'button', class: 'jcr-go clb-save', 'data-act': 'cls-save', onclick: (e) => save(e.currentTarget) }, h('span', { class: 'jcr-ic', html: JCW_IC.check, 'aria-hidden': 'true' }), E.id ? 'Save' : 'Save checklist');
+    return [h('div', { class: 'clb', 'data-checklist': E.id || 'new' },
+      h('div', { class: 'clb-top' },
+        h('button', { type: 'button', class: 'jcs-back', 'data-act': 'cls-back', onclick: (e) => back(e.currentTarget) }, h('span', { html: JC_IC.chev, 'aria-hidden': 'true' }), 'Checklists'),
+        h('span', { class: 'clb-gap' }),
+        x ? h('button', { type: 'button', class: 'btn small danger clb-del', 'data-label': '1', 'data-act': 'cls-remove', onclick: (e) => remove(e.currentTarget) }, 'Remove') : null,
+        saveBtn),
+      clbWhere(E, changed, redraw),
+      h('section', { class: 'jcw-hero clb-hero' },
+        h('div', { class: 'clb-head' }, h('span', { class: 'kl-orb clb-orb', 'aria-hidden': 'true', style: `--orb:${ORB_C.green}` }, '✅'), name,
+          h('small', { class: 'clb-count' + (n ? '' : ' none') }, n ? `${n} step${n === 1 ? '' : 's'}` : 'No steps yet')),
+        h('div', { class: 'jcw-bar clb-line', 'aria-hidden': 'true' }),
+        n ? h('div', { class: 'jcw-rows clb-rows' }, E.items.map(row)) : h('p', { class: 'jcw-quiet clb-empty' }, 'Add the first step below. Each one is a task someone ticks off on a job or a run.'),
+        h('label', { class: 'jcw-add-row clb-add' }, h('span', { class: 'jcw-add-ic', html: JCW_IC.plus, 'aria-hidden': 'true' }), add)),
+      clbFinish(E, changed, redraw),
+      h('p', { class: 'clb-note' }, 'Running checklists keep the steps they started with; changes are for the next start, job or service.'))];
   }
   // Start one: for whom (or anyone), when it's due, and the job it's for.
   async function clsStart(x) {
@@ -21038,16 +22542,40 @@ Drag to move · pull the right edge to change how long` },
     }, 'Start it');
   }
   // Put its items on a job's Checklist (each once).
-  async function clsApply(x) {
+  // To a service: the team's services in a small list beside the button; picking one makes this its checklist (a
+  // service has one: one with another says so, and is switched). Its next jobs bring these steps.
+  async function clsToService(x, anchor) {
+    const list = ((await svcLoad(true)) || []).filter((s) => !s.archived); // fresh each time: a change elsewhere clears the cached list
+    if (!list.length && SVC.list === null) return toast('Couldn’t load your services. Try again.');
+    const give = async (s) => {
+      try {
+        const y = await api('PATCH', '/services/' + s.id, { checklistId: x.id });
+        const sv = y.service || y;
+        void sv; SVC.list = null; // fetched again next time
+        toast(`“${s.name}” now uses “${x.name}”. Its next jobs get these steps.`);
+        renderTool(true);
+      } catch (er) { toast(er.message); }
+    };
+    pickPop(anchor, { title: `Add “${x.name}” to a service`, placeholder: 'Search services', empty: 'No services yet. Make them in Jobs → Services.',
+      groups: (s) => [['', list.filter((v) => !s || v.name.toLowerCase().includes(s)).map((v) => ({ label: `${v.icon || '🧰'} ${v.name}`,
+        sub: v.checklistId === x.id ? 'Uses this checklist already' : v.checklistId ? `Uses “${v.checklistName || (CLS.list || []).find((c) => c.id === v.checklistId)?.name || 'another checklist'}”: picking switches it` : 'No checklist yet',
+        run: () => (v.checklistId === x.id ? toast('That service uses it already.') : give(v)) }))]] });
+  }
+  // + To a job: a small list of jobs beside the button (pickPop); picking one puts the checklist's steps on its Checklist.
+  async function clsApply(x, anchor) {
     if (!JB.jobs) { jbLoad(); for (let i = 0; i < 40 && !JB.jobs; i++) await new Promise((ok) => setTimeout(ok, 150)); }
     const jobs = (JB.jobs || []).slice(0, 300);
     if (!jobs.length) return toast('No jobs yet to put it on.');
-    const job = h('select', { name: 'clsapplyjob', 'aria-label': 'Job' }, jobs.map((j) => h('option', { value: j.id }, j.name || 'Job')));
-    sheet(`Add “${x.name}” to a job`, [h('label', {}, 'Job', job), h('small', { class: 'muted' }, 'Its items go on the job’s Checklist, after what’s there. One that’s already there isn’t added twice.')], async () => {
-      const y = await api('POST', `/checklists/${x.id}/apply`, { recordId: job.value });
-      if (y.record) prUpsertRecord(y.record);
-      toast(y.added ? `Added ${y.added} item${y.added === 1 ? '' : 's'} to the job’s checklist` : 'The job already has all of them');
-    }, 'Add them');
+    const put = async (j) => {
+      try {
+        const y = await api('POST', `/checklists/${x.id}/apply`, { recordId: j.id });
+        if (y.record) prUpsertRecord(y.record);
+        toast(y.added ? `Added ${y.added} step${y.added === 1 ? '' : 's'} to “${j.name || 'the job'}”` : 'That job already has all of them');
+      } catch (er) { toast(er.message); }
+    };
+    const cl = (j) => (typeof j.client === 'object' ? j.client?.name || j.client?.company : j.client) || '';
+    pickPop(anchor, { title: `Add “${x.name}” to a job`, placeholder: 'Search jobs or clients', groups: (s) => [['', jobs.filter((j) => !s || [j.name, cl(j)].some((v) => String(v || '').toLowerCase().includes(s))).slice(0, 60)
+      .map((j) => ({ label: j.name || 'Job', sub: [cl(j), j.stage].filter(Boolean).join(' · '), run: () => put(j) }))]] });
   }
 
   // Services (the owner, 2026-11-29): what the business sells. Each is price lines from Money → Items, a checklist, a usual
@@ -21090,7 +22618,7 @@ Drag to move · pull the right edge to change how long` },
     return box;
   }
   const svcMinutesOf = (r) => (r?.serviceIds || []).reduce((n, id) => n + (SVC.list?.find((x) => x.id === id)?.minutes || 0), 0);
-  const JB = { tab: store.get('jbTab', 'jobs'), jobs: null, flows: null, items: null, q: '', flow: '', edit: null, loading: false, runs: new Map(), runBusy: new Set(), pick: {}, ov: null, clients: null, move: null, pipe: null, cq: '', sched: store.get('jbSched', 'day'), day: todayKey(), wk: null, mv: store.get('jbMapView', 'today'), mday: todayKey(), mund: false, mwho: '', mp: null };
+  const JB = { tab: store.get('jbTab', 'jobs'), jobs: null, flows: null, items: null, q: '', flow: '', edit: null, loading: false, runs: new Map(), runBusy: new Set(), pick: {}, ov: null, clients: null, move: null, pipe: null, cq: '', sched: store.get('jbSched', 'day'), day: todayKey(), wk: null, mv: store.get('jbMapView', 'today'), mday: todayKey(), mund: false, mwho: '', mp: null, issues: null, issueStage: store.get('jbIssueStage', 'open'), issueMine: !!store.get('jbIssueMine', false) };
   const JB_KIND = { client: ['👤', 'Add client info'], details: ['📝', 'Add job info'], book: ['🗓', 'Book a visit'], remind: ['🔔', 'Visit reminder'], omw: ['🚗', 'On my way'], work: ['🧰', 'Do the work'], signoff: ['✍️', 'Customer signs off'], quote: ['📨', 'Send the quote'], invoice: ['🧾', 'Send the invoice'], payment: ['💵', 'Collect payment'], review: ['⭐', 'Review request'], tasks: ['☑️', 'Tasks'], campaign: ['🚀', 'Run a campaign'], gearOut: ['📤', 'Gear check-out'], gearIn: ['📥', 'Gear check-in'], custom: ['⭐', 'Your own step'] };
   const JB_HOW = { remind: 'Kloomie emails (or texts) the customer at 9am the day before the next visit.', omw: 'Done when someone taps On my way on the job’s visit.', review: 'Kloomie asks the customer for a review, a while after the step before it is done.', client: 'Done when a client is on the job.', details: 'Done when the fields you pick are filled in.', book: 'Done when a visit is booked.', work: 'Done when the job’s checklist is ticked (and photos are on it, if you ask for them).', signoff: 'Done when the customer signs.', quote: 'Done when the customer accepts the quote. The accepted quote is the price.', invoice: 'Done when an invoice is sent.', payment: 'Done when the job’s invoices are paid in full.', tasks: 'Done when its tasks are done or skipped.', campaign: 'Starts a campaign from a saved one, linked to the job, when the job gets here. Done when that campaign is done.', gearOut: 'Done when the gear it lists has gone out to the job (checked out in Inventory).', gearIn: 'Done when everything checked out to the job is back.', custom: 'Done when someone taps Done, after its checklist.' };
   const JB_NEXT = { omw: '🚗 On my way', client: 'Add the client', details: 'Fill in the job', book: 'Book the visit', work: 'Open the checklist', signoff: 'Get it signed', quote: 'Send the quote', invoice: 'Make the invoice', payment: 'Record the payment', tasks: 'See the tasks', campaign: '🚀 Open the campaign', gearOut: '📤 Check out gear', gearIn: '📥 Check gear in', custom: 'Done' };
@@ -21117,7 +22645,7 @@ Drag to move · pull the right edge to change how long` },
     });
   }
   let jbSoonT = null;
-  const jbSoon = () => { clearTimeout(jbSoonT); jbSoonT = setTimeout(() => { JB.ov = null; JB.mp = null; JB.clients = null; JB.wk = null; if (toolOpen === 'jobs' && !JB.edit) jbLoad(true); else JB.jobs = null; }, 400); };
+  const jbSoon = () => { clearTimeout(jbSoonT); jbSoonT = setTimeout(() => { JB.ov = null; JB.mp = null; JB.clients = null; JB.wk = null; if (toolOpen === 'jobs' && !JB.edit) jbLoad(true); else JB.jobs = null; jbIssuesSoon(); }, 400); };
   // A job this person no longer may see (PHASE5.md §5): out of everything the app holds, and its window closed.
   function jbGone(msg) {
     // Its chat goes too (JOBCHAT.md §8.14): closed if it's open, its feed, stack and their things out of the app, and
@@ -21165,7 +22693,7 @@ Drag to move · pull the right edge to change how long` },
     const admin = amAdmin();
     // Overview is a column beside the jobs now (the owner, 2026-11-29: "combine overview page with the main jobs sub
     // page making the overview a column widget tile to the right").
-    return [['jobs', 'Jobs'], ['map', 'Map'],
+    return [['jobs', 'Jobs'], ['map', 'Map'], ['issues', 'Issues'],
       // Items went to Money with Quotes and Invoices (the owner, 2026-11-29). Services: what you sell, for New job.
       ...(admin ? [['services', 'Services'], ['flows', 'Job Flows']] : [])];
   };
@@ -21179,8 +22707,57 @@ Drag to move · pull the right edge to change how long` },
     const tab = list.some(([k]) => k === JB.tab) ? JB.tab : 'jobs';
     const tabs = h('div', { class: 'seg jb-tabs', role: 'tablist' }, list.map(([k, l]) => h('button', { class: tab === k ? 'on' : null, role: 'tab', 'aria-selected': String(tab === k), 'data-jb': k, onclick: () => { JB.tab = k; if (k !== 'jobs') JB.pipe = null; store.set('jbTab', k); renderTool(true); } }, l)));
     // Quotes and Invoices are Finance's lists, here too (PHASE2.md §5); Items is the business's price list.
-    const body = tab === 'map' ? jbMapTab() : tab === 'flows' ? jbFlowsList() : tab === 'services' ? jbServicesTab() : jbJobsPage();
+    const body = tab === 'map' ? jbMapTab() : tab === 'issues' ? jbIssues() : tab === 'flows' ? jbFlowsList() : tab === 'services' ? jbServicesTab() : jbJobsPage();
     return [tabs, ...body].filter(Boolean);
+  }
+
+  // Issues (2026-12-02): every job's issues you can see, in one list. One fetch (all stages, "Mine" asked of the
+  // server); the counts and the stage filter are done here. Refetched when a job record changes or an issue is acted on.
+  let jbIssT = null, jbIssSeq = 0;
+  function jbIssuesLoad() {
+    const seq = ++jbIssSeq;
+    JB.issuesBusy = true;
+    api('GET', '/issues' + (JB.issueMine ? '?mine=1' : '')).then((list) => { if (seq === jbIssSeq) { JB.issues = Array.isArray(list) ? list : []; JB.issuesErr = false; } }).catch((e) => { if (seq === jbIssSeq) { JB.issues = JB.issues || []; JB.issuesErr = true; toast(e.message); } }).finally(() => { if (seq === jbIssSeq) { JB.issuesBusy = false; jbRender(); } });
+  }
+  function jbIssuesSoon() {
+    clearTimeout(jbIssT);
+    if (toolOpen !== 'jobs' || JB.tab !== 'issues') { JB.issues = null; return; }
+    jbIssT = setTimeout(jbIssuesLoad, 300);
+  }
+  function jbIssues() {
+    if (!JB.issues) { if (!JB.issuesBusy) jbIssuesLoad(); return [h('p', { class: 'day-hint' }, 'Loading…')]; }
+    const admin = amAdmin(), all = JB.issues, st = JB.issueStage in JCI_STAGE ? JB.issueStage : 'open';
+    const n = (k) => all.filter((i) => i.stage === k).length;
+    const seg = h('div', { class: 'seg jbi-seg', role: 'tablist' }, Object.entries(JCI_STAGE).map(([k, l]) => h('button', { type: 'button', class: st === k ? 'on' : null, role: 'tab', 'aria-selected': String(st === k), 'data-stage': k, onclick: () => { JB.issueStage = k; store.set('jbIssueStage', k); renderTool(true); } }, `${l} ${n(k)}`)));
+    const mine = h('button', { type: 'button', class: 'jbi-mine' + (JB.issueMine ? ' on' : ''), 'aria-pressed': String(!!JB.issueMine), 'data-act': 'jbi-mine', onclick: () => { JB.issueMine = !JB.issueMine; store.set('jbIssueMine', JB.issueMine); JB.issues = null; jbIssuesLoad(); renderTool(true); } }, 'Mine');
+    const rows = all.filter((i) => i.stage === st);
+    // The job's record, if this device has it; else just its id (the server does the work and sends the record back).
+    const recOf = (is) => recEverywhere(is.recordId)?.r || { id: is.recordId, projectId: is.projectId, issues: [] };
+    // Step names when the job's record is loaded here; else a count.
+    const stepsOf = (is) => {
+      if (!is.steps?.length) return 'Whole job';
+      const f = recEverywhere(is.recordId);
+      const t = f?.p && prType(f.p, f.r.typeId);
+      return t ? jciStepNames(t, f.r, is) : `${is.steps.length} step${is.steps.length === 1 ? '' : 's'}`;
+    };
+    // Land on the card's Work tab, on Issues, with that issue open (the card keeps its tab per job in PR.tabOf).
+    const openCard = (is) => { PR.jcwSub = 'issues'; store.set('jcwSub', 'issues'); PR.tabOf[is.recordId] = 'work'; store.set('pjTabs', PR.tabOf); PR.jciOpen = { rid: is.recordId, iid: is.id }; openJob(is.projectId, is.recordId); };
+    const row = (is) => {
+      const who = is.assignee ? jciMember(is.assignee) || 'Assigned' : '';
+      const live = is.stage !== 'dispod';
+      return h('div', { class: 'jbi-row' + (is.stage === 'dispod' ? ' closed' : ''), 'data-issue': is.id },
+        h('span', { class: 'jbi-mark', 'aria-hidden': 'true' }, is.stop ? '⛔' : '📝'),
+        h('div', { class: 'jbi-t' },
+          h('div', { class: 'jbi-top' }, h('b', {}, `#${is.n}`), h('button', { type: 'button', class: 'jbi-job', title: 'Open the job', onclick: () => openCard(is) }, is.job || 'Job'),
+            h('small', {}, stepsOf(is))),
+          h('span', { class: 'jbi-x' }, is.text),
+          h('small', {}, `${is.by || 'Someone'} · ${ago(is.at)}`)),
+        h('div', { class: 'jbi-acts' },
+          admin && live ? h('button', { type: 'button', class: 'btn small', 'data-act': 'jbi-assign', onclick: (e) => jciAssignPop(e.currentTarget, recOf(is), is) }, who ? `${who} ▾` : 'Assign ▾') : who ? h('span', { class: 'jbi-who' }, who) : null,
+          admin && live ? h('button', { type: 'button', class: 'btn small', 'data-act': 'jbi-dispo', onclick: (e) => jcDispoPop(e.currentTarget, recOf(is), is) }, 'Dispo ▾') : null));
+    };
+    return [h('div', { class: 'jbi-bar' }, seg, mine),
+      rows.length ? h('div', { class: 'jbi-list' }, rows.map(row)) : h('p', { class: 'day-hint' }, JB.issuesErr ? 'Couldn’t load issues.' : `No ${JCI_STAGE[st].toLowerCase()} issues${JB.issueMine ? ' for you' : ''}.`)];
   }
 
   // Overview (PHASE5.md §1): the pipeline in counts; each opens Jobs → Jobs showing those jobs.
@@ -21671,7 +23248,14 @@ Drag to move · pull the right edge to change how long` },
   // Next: the sheet or the tab that does the step. Nothing here ticks a step off; the server does when it's done.
   async function jbAction(p, t, r, s) {
     switch (s.kind) {
-      case 'client': return jbTabTo(r, 'client');
+      // A job card has no Client tab (its client bubble covers it, with + Add client when no one's set): the step opens
+      // the Overview and points at the bubble.
+      case 'client': {
+        if (!jbIsJobList(t)) return jbTabTo(r, 'client');
+        jbTabTo(r, 'overview');
+        setTimeout(() => { const el = document.querySelector('.pj-panel.jc .jc-client'); el?.classList.add('jc-flash'); setTimeout(() => el?.classList.remove('jc-flash'), 1200); }, 60);
+        return;
+      }
       case 'details': jbTabTo(r, 'overview'); return setTimeout(() => $('#projects .pj-fields')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80);
       case 'book': return visitSheet(p, t, r);
       case 'work': case 'signoff': case 'tasks': return jbTabTo(r, 'work');
@@ -21744,13 +23328,11 @@ Drag to move · pull the right edge to change how long` },
     return jbOpenChat(r.id, r.chatId, 'files');
   }
   // Pin the job to a chat (PHASE4.md §4): whoever can see the job there sees its name and the step it's at.
-  function jbPinToChat(r) {
-    const chans = S.workspace?.channels || [];
-    const sel = h('select', { 'aria-label': 'Chat' }, h('option', { value: 'general' }, '# general'), chans.map((c) => h('option', { value: c.id }, '# ' + c.name)));
-    sheet('Pin to a chat', [h('label', {}, 'Chat', sel), h('small', { class: 'muted' }, 'People in the chat who can’t see this job get a locked chip.')], async () => {
-      const y = await api('POST', `/channels/${sel.value}/pins`, { kind: 'job', id: r.id });
-      toast(y.narrower ? 'Pinned. Not everyone in that chat can see this job.' : 'Pinned');
-    }, 'Pin it');
+  // Pin to a chat: a small list of the team's chats beside the button (pickPop).
+  function jbPinToChat(r, anchor) {
+    const chans = [{ id: 'general', name: 'general' }, ...(S.workspace?.channels || []).filter((c) => !c.archived)];
+    const pin = async (c) => { try { const y = await api('POST', `/channels/${c.id}/pins`, { kind: 'job', id: r.id }); toast(y.narrower ? `Pinned to #${c.name}. Not everyone in that chat can see this job.` : `Pinned to #${c.name}`); } catch (er) { toast(er.message); } };
+    pickPop(anchor, { title: 'Pin to a chat', placeholder: 'Search chats', groups: (s) => [['', chans.filter((c) => !s || c.name.toLowerCase().includes(s)).map((c) => ({ label: '# ' + c.name, run: () => pin(c) }))]] });
   }
   async function jbOpenById(id) {
     let j = (JB.jobs || []).find((x) => x.id === id);
@@ -21962,31 +23544,75 @@ Drag to move · pull the right edge to change how long` },
       SVC.list.length ? h('div', { class: 'jb-rows jb-cards svc-cards' }, cards) : h('p', { class: 'day-hint' }, 'No services yet. Add your first: a tune-up, a deep clean, an install…'),
     ];
   }
+  // The service editor as a card (the owner, 2026-12-02: "make it a card similar to our job card and client card", and
+  // "when selecting a checklist we should be able to choose from our checklists from the Checklist tool, or create one
+  // right there"). The job card's size and place; the name and icon at the top with Save; what's billed on the left; the
+  // checklist on the right: the picked one as a little checklist card, Change (a small list of the saved checklists, by
+  // category), or Create one here (name and steps, saved into the Checklist tool and picked).
   function svcEdit(x) {
     jbItemsLoad();
     if (!CLS.list) clsLoad().then(() => { if (clBox.isConnected) drawCl(); });
-    // Its saved checklist (the Checklist tool, JOBCARD-ROUND.md): pick one, or make one here without leaving.
     let clId = x?.checklistId || '', clMaking = false;
-    const clBox = h('div', { class: 'svc-cl' });
+    const clBox = h('div', { class: 'svc-cl sve-cl' });
+    const pickCl = (anchor) => pickPop(anchor, { title: 'Pick a checklist', placeholder: 'Search checklists', empty: 'No saved checklists yet: create one here.',
+      groups: (q) => {
+        const hit = (c) => !q || c.name.toLowerCase().includes(q) || (c.category || '').toLowerCase().includes(q);
+        const all = (CLS.list || []).filter(hit);
+        const cats = [...new Set(all.map((c) => c.category).filter(Boolean))].sort((p, r) => p.localeCompare(r));
+        const row = (c) => ({ label: c.name, sub: [`${c.items.length} step${c.items.length === 1 ? '' : 's'}`, c.sub].filter(Boolean).join(' · '), icon: JCW_IC.list, run: () => { clId = c.id; drawCl(); } });
+        return [...cats.map((k) => [k, all.filter((c) => c.category === k).map(row)]), [cats.length ? 'Other' : '', all.filter((c) => !c.category).map(row)]];
+      },
+      foot: () => [{ label: '+ Create one here', run: () => { clMaking = true; drawCl(); } }, ...(clId ? [{ label: 'No checklist', run: () => { clId = ''; drawCl(); } }] : [])] });
     const drawCl = () => {
-      const sel = h('select', { name: 'svccl', 'aria-label': 'Saved checklist' }, h('option', { value: '' }, CLS.list ? 'No saved checklist' : 'Loading…'), ...(CLS.list || []).map((c) => h('option', { value: c.id, selected: c.id === clId }, `${c.name} · ${c.items.length} item${c.items.length === 1 ? '' : 's'}`)));
-      sel.addEventListener('change', () => { clId = sel.value; drawCl(); });
       const cur = (CLS.list || []).find((c) => c.id === clId);
-      const peek = cur ? h('ol', { class: 'jb-preview svc-cl-peek' }, cur.items.map((i) => h('li', {}, i.text))) : null;
-      if (!clMaking) return clBox.replaceChildren(h('div', { class: 'svc-cl-row' }, sel, h('button', { type: 'button', class: 'btn small', 'data-act': 'svc-new-cl', onclick: () => { clMaking = true; drawCl(); setTimeout(() => $('#sheet input[name=nclname]')?.focus(), 30); } }, '+ New checklist')), peek || '');
-      const nm = h('input', { name: 'nclname', value: name.value.trim(), placeholder: 'Checklist name', maxlength: 80 });
-      const its = h('textarea', { name: 'nclitems', rows: 4, placeholder: 'One item a line' });
-      const go = h('button', { type: 'button', class: 'btn small primary-btn', 'data-act': 'svc-make-cl' }, 'Save checklist');
-      go.addEventListener('click', async () => {
-        go.disabled = true;
-        try {
-          const y = await api('POST', '/checklists', { name: nm.value, items: its.value.split('\n') });
-          CLS.list = [...(CLS.list || []), y.checklist].sort((a, b) => a.name.localeCompare(b.name));
-          clId = y.checklist.id; clMaking = false; drawCl();
-          toast(`“${y.checklist.name}” saved in Tools → Checklist`);
-        } catch (e) { toast(e.message); go.disabled = false; }
-      });
-      clBox.replaceChildren(h('div', { class: 'svc-newitem' }, nm, its, h('div', { class: 'svc-newitem-row' }, h('small', { class: 'muted' }, 'It’s saved in Tools → Checklist too.'), h('span', { style: 'flex:1' }), h('button', { type: 'button', class: 'btn small', onclick: () => { clMaking = false; drawCl(); } }, 'Cancel'), go)));
+      if (clMaking) {
+        // Create one here: a name (the service's, to start) and its steps, the Checklist builder's rows in little.
+        const its = [];
+        const nm = h('input', { name: 'nclname', class: 'sve-cl-name', value: name.value.trim(), placeholder: 'Checklist name', maxlength: 80, 'aria-label': 'Checklist name' });
+        const rows = h('div', { class: 'jcw-rows sve-cl-rows' });
+        const drawRows = () => rows.replaceChildren(...its.map((t, i) => h('div', { class: 'jcw-row clb-row' }, h('span', { class: 'jcw-hit' }, h('span', { class: 'jcw-box clb-n', 'aria-hidden': 'true' }, String(i + 1)), h('span', { class: 'jcw-text' }, t)),
+          h('button', { type: 'button', class: 'jcw-more-b', html: JCW_IC.x, 'aria-label': `Take “${t}” off`, onclick: () => { its.splice(i, 1); drawRows(); } }))));
+        const add = h('input', { class: 'jcw-add-step', name: 'nclitems', placeholder: 'Add a step… (paste several lines)', maxlength: 2000, 'aria-label': 'Add a step' });
+        const take = () => { const l = add.value.split('\n').map((t) => t.trim()).filter(Boolean); if (!l.length) return; its.push(...l.map((t) => t.slice(0, 200))); add.value = ''; drawRows(); add.focus(); };
+        add.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); take(); } });
+        add.addEventListener('paste', () => setTimeout(() => { if (add.value.includes('\n')) take(); }, 0));
+        const go = h('button', { type: 'button', class: 'jcr-go sve-go', 'data-act': 'svc-make-cl' }, h('span', { class: 'jcr-ic', html: JCW_IC.check, 'aria-hidden': 'true' }), 'Save checklist');
+        go.addEventListener('click', async () => {
+          take();
+          if (!its.length) return toast('Add a step or two first.');
+          go.disabled = true;
+          try {
+            const y = await api('POST', '/checklists', { name: nm.value, items: its });
+            CLS.list = [...(CLS.list || []), y.checklist].sort((p, r) => p.name.localeCompare(r.name));
+            clId = y.checklist.id; clMaking = false; drawCl();
+            toast(`“${y.checklist.name}” saved in Tools → Checklist`);
+          } catch (er) { toast(er.message); go.disabled = false; }
+        });
+        clBox.replaceChildren(h('section', { class: 'jcw-hero sve-cl-card sve-cl-new' },
+          h('div', { class: 'clb-head' }, h('span', { class: 'kl-orb clb-orb', 'aria-hidden': 'true', style: `--orb:${ORB_C.green}` }, '✅'), nm),
+          rows, h('label', { class: 'jcw-add-row clb-add' }, h('span', { class: 'jcw-add-ic', html: JCW_IC.plus, 'aria-hidden': 'true' }), add),
+          h('div', { class: 'sve-cl-acts' }, h('small', { class: 'muted' }, 'Saved in Tools → Checklist too.'), h('span', { style: 'flex:1' }), h('button', { type: 'button', class: 'jce-btn', onclick: () => { clMaking = false; drawCl(); } }, 'Cancel'), go)));
+        drawRows();
+        setTimeout(() => (nm.value ? add : nm).focus(), 30);
+        return;
+      }
+      if (!cur) {
+        clBox.replaceChildren(h('section', { class: 'jcw-hero jcw-empty sve-cl-none' }, h('span', { class: 'jcw-empty-orb', html: JCW_IC.clip, 'aria-hidden': 'true' }), h('b', {}, 'No checklist yet'), h('p', {}, 'The work for this service, ticked off on each job.'),
+          h('div', { class: 'sve-cl-acts center' },
+            h('button', { type: 'button', class: 'jcr-go sve-go', 'data-act': 'svc-pick-cl', onclick: (e) => pickCl(e.currentTarget) }, h('span', { class: 'jcr-ic', html: JCW_IC.list, 'aria-hidden': 'true' }), 'Choose a checklist'),
+            h('button', { type: 'button', class: 'jce-btn', 'data-act': 'svc-new-cl', onclick: () => { clMaking = true; drawCl(); } }, h('span', { html: JCW_IC.plus, 'aria-hidden': 'true' }), 'Create one here'))));
+        return;
+      }
+      clBox.replaceChildren(h('section', { class: 'jcw-hero sve-cl-card', 'data-checklist': cur.id },
+        h('div', { class: 'clb-head' }, h('span', { class: 'kl-orb clb-orb', 'aria-hidden': 'true', style: `--orb:${ORB_C.green}` }, '✅'),
+          h('span', { class: 'clt-card-t' }, h('b', {}, cur.name), h('small', {}, [`${cur.items.length} step${cur.items.length === 1 ? '' : 's'}`, cur.category ? cur.category + (cur.sub ? ' › ' + cur.sub : '') : null].filter(Boolean).join(' · ')))),
+        h('ol', { class: 'jcw-rows svc-cl-peek sve-cl-peek' }, cur.items.map((i, n) => h('li', { class: 'jcw-row clt-peek-row' }, h('span', { class: 'jcw-box clb-n', 'aria-hidden': 'true' }, String(n + 1)), h('span', { class: 'jcw-text' }, i.text),
+          ...(i.tools || []).filter((k) => STEP_TOOL[k]).map((k) => h('span', { class: 'sve-tool', title: STEP_TOOL[k].label, html: STEP_TOOL[k].ic }))))),
+        h('div', { class: 'sve-cl-acts' },
+          h('button', { type: 'button', class: 'jce-btn', 'data-act': 'svc-pick-cl', onclick: (e) => pickCl(e.currentTarget) }, 'Change'),
+          h('button', { type: 'button', class: 'jce-btn', 'data-act': 'svc-edit-cl', title: 'Open it in Tools → Checklist', onclick: () => clsEdit(cur) }, 'Edit in Checklist'),
+          h('span', { style: 'flex:1' }),
+          h('button', { type: 'button', class: 'linkish', 'data-act': 'svc-no-cl', onclick: () => { clId = ''; drawCl(); } }, 'Remove'))));
     };
     const lines = (x?.lines || []).map((l) => ({ itemId: l.itemId, qty: l.qty }));
     const name = h('input', { name: 'svcname', value: x?.name || '', placeholder: 'AC tune-up', maxlength: 80 });
@@ -22022,7 +23648,7 @@ Drag to move · pull the right edge to change how long` },
     // lines yet starts it with the service's name, so a one-price service is a name and a price.
     let making = false;
     const newItem = () => {
-      if (!making) return h('button', { type: 'button', class: 'pj-newrow', 'data-act': 'svc-new-item', onclick: () => { making = true; draw(); setTimeout(() => $('#sheet input[name=niprice]')?.focus(), 30); } }, '+ New item (adds it to Money → Items too)');
+      if (!making) return h('button', { type: 'button', class: 'pj-newrow', 'data-act': 'svc-new-item', onclick: () => { making = true; draw(); setTimeout(() => document.querySelector('#svcEd input[name=niprice]')?.focus(), 30); } }, '+ New item (adds it to Money → Items too)');
       const nm = h('input', { name: 'niname', value: lines.length ? '' : name.value.trim(), placeholder: 'Item name', maxlength: 120 });
       const pr = h('input', { name: 'niprice', type: 'number', min: 0, step: '0.01', placeholder: 'Price $', inputmode: 'decimal' });
       const un = h('input', { name: 'niunit', placeholder: 'each, hour, job…', maxlength: 20 });
@@ -22047,25 +23673,48 @@ Drag to move · pull the right edge to change how long` },
     if (!JB.items) { const wait = setInterval(() => { if (JB.items || !box.isConnected) { clearInterval(wait); if (box.isConnected) draw(); } }, 200); }
     draw();
     drawCl();
-    const del = x ? h('button', { type: 'button', class: 'btn small danger', 'data-label': '1' }, 'Remove service') : null;
-    del?.addEventListener('click', () => confirmClick(del, async () => { await api('DELETE', '/services/' + x.id).then(() => { closeSheet(); svcLoad(true).then(jbRender); toast('Service removed. Jobs that used it keep their lines.'); }).catch((e) => toast(e.message)); }));
-    sheetOrPage(x ? 'Edit service' : 'New service', [
-      h('div', { class: 'svc-name-row' }, h('label', {}, 'Icon', icon), h('label', {}, 'Name', name)),
-      h('label', {}, 'What’s included', about),
-      h('div', { class: 'pj-label' }, 'What the customer is billed', h('small', { class: 'muted' }, ' · from Money → Items')), box, h('div', { class: 'svc-total-row' }, 'Total ', total),
-      h('div', { class: 'pj-label' }, 'Checklist', h('small', { class: 'muted' }, ' · the work for this service, ticked on the job')), clBox,
-      h('label', {}, 'Extra steps for this service only', steps),
-      h('div', { class: 'pj-label' }, 'Usual length', h('small', { class: 'muted' }, ' · fills in a visit’s time; change it per job')), h('div', { class: 'row2 svc-len' }, h('label', {}, 'Hours', hrs), h('label', {}, 'Minutes', mins)),
-      flows.length ? h('label', {}, 'Its jobs start on', flow) : null,
-      del,
-    ].filter(Boolean), async () => {
-      const minutes = (Number(hrs.value) || 0) * 60 + (Number(mins.value) || 0);
-      const body = { name: name.value, icon: icon.value, description: about.value, lines: lines.filter((l) => l.qty > 0), checklist: steps.value.split('\n'), checklistId: clId || null, minutes, flowId: flow.value || null };
-      const y = x ? await api('PATCH', '/services/' + x.id, body) : await api('POST', '/services', body);
-      SVC.list = [...(SVC.list || []).filter((z) => z.id !== y.service.id), y.service].sort((a, b) => a.name.localeCompare(b.name));
-      jbRender();
-      toast(x ? 'Saved' : 'Service added');
-    }, x ? 'Save' : 'Add service');
+    // The card itself: the job card's size and place (.cc-card .cc-pop), with its own scrim; Esc or ✕ closes it.
+    const close = () => { root.remove(); document.removeEventListener('keydown', esc, true); };
+    const esc = (e) => { if (e.key !== 'Escape' || document.querySelector('.pp') || !$('#menu').classList.contains('hidden') || document.querySelector('#sheet:not(.hidden)')) return; e.stopPropagation(); e.preventDefault(); close(); };
+    const save = async (btn) => {
+      if (!name.value.trim()) { toast('Give the service a name.'); return name.focus(); }
+      btn.disabled = true;
+      try {
+        const minutes = (Number(hrs.value) || 0) * 60 + (Number(mins.value) || 0);
+        const body = { name: name.value, icon: icon.value, description: about.value, lines: lines.filter((l) => l.qty > 0), checklist: steps.value.split('\n'), checklistId: clId || null, minutes, flowId: flow.value || null };
+        const y = x ? await api('PATCH', '/services/' + x.id, body) : await api('POST', '/services', body);
+        SVC.list = [...(SVC.list || []).filter((z) => z.id !== y.service.id), y.service].sort((p, r) => p.name.localeCompare(r.name));
+        jbRender();
+        toast(x ? 'Saved' : 'Service added');
+        close();
+      } catch (er) { btn.disabled = false; toast(er.message); }
+    };
+    const del = x ? h('button', { type: 'button', class: 'btn small danger', 'data-label': '1', 'data-act': 'svc-remove' }, 'Remove service') : null;
+    del?.addEventListener('click', () => confirmClick(del, async () => { await api('DELETE', '/services/' + x.id).then(() => { close(); svcLoad(true).then(jbRender); toast('Service removed. Jobs that used it keep their lines.'); }).catch((e) => toast(e.message)); }));
+    icon.classList.add('sve-icon');
+    const pickIcon = h('button', { type: 'button', class: 'sve-icon-pick', title: 'Pick an icon', 'aria-label': 'Pick an icon', html: JCW_IC.plus, onclick: () => iconLibrary(icon.value, (v) => { icon.value = v; }) });
+    name.classList.add('sve-name');
+    const sec = (title, sub, ...kids) => h('section', { class: 'sve-sec' }, h('div', { class: 'sve-sec-h' }, h('b', {}, title), sub ? h('small', {}, sub) : null), ...kids);
+    const card = h('aside', { class: 'cc-card cc-pop sve', role: 'dialog', 'aria-label': x ? 'Edit service' : 'New service' },
+      h('div', { class: 'sve-head' },
+        h('span', { class: 'sve-orb' }, icon, pickIcon),
+        h('div', { class: 'sve-title' }, h('small', {}, x ? 'Service' : 'New service'), name),
+        h('button', { type: 'button', class: 'jcr-go sve-save', 'data-act': 'svc-save', onclick: (e) => save(e.currentTarget) }, h('span', { class: 'jcr-ic', html: JCW_IC.check, 'aria-hidden': 'true' }), x ? 'Save' : 'Add service'),
+        h('button', { type: 'button', class: 'icon-btn cc-x', 'aria-label': 'Close', html: I.close, onclick: close })),
+      h('div', { class: 'sve-body' },
+        h('div', { class: 'sve-col' },
+          sec('What’s included', 'For you and your team', about),
+          sec('What the customer is billed', 'From Money → Items', box, h('div', { class: 'svc-total-row' }, 'Total ', total)),
+          sec('Usual length', 'Fills in a visit’s time; change it per job', h('div', { class: 'row2 svc-len' }, h('label', {}, 'Hours', hrs), h('label', {}, 'Minutes', mins))),
+          flows.length ? sec('Its jobs start on', null, flow) : null,
+          del),
+        h('div', { class: 'sve-col' },
+          sec('Checklist', 'The work for this service, ticked on the job', clBox),
+          sec('Extra steps for this service only', 'One a line; they go after the checklist', steps))));
+    const root = h('div', { id: 'svcEd', class: 'cc-root cc-root-pop' }, h('div', { class: 'cc-scrim', onclick: close }), card);
+    $('#svcEd')?.remove();
+    document.body.append(root);
+    document.addEventListener('keydown', esc, true);
     if (!x) setTimeout(() => name.focus(), 50);
   }
 

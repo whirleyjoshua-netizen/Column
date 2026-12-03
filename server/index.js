@@ -21,7 +21,7 @@ import { fileText, officeKind } from './extract.js';
 import { PdfError, loadPdf, stampPdf, arrangePages, addCertificate, pageCount, writeDoc, writeForm } from './pdf.js';
 import { docTemplatesModule } from './doctemplates.js';
 import { routesOn, dayRoute, driveDistance, geocodeOnce } from './routes.js';
-import { projectsModule } from './projects.js';
+import { projectsModule, stepLocked } from './projects.js';
 import { invoicesModule } from './invoices.js';
 import { jobFlowsModule, isJobRun } from './jobflows.js';
 import { playbookList, playbookOutline } from './playbooks.js';
@@ -4076,6 +4076,13 @@ function jcToField(c, by) {
     const x = { id: t.itemId, text: cleanText(t.text, 200) || 'Step', done: !!t.done };
     if (t.done) { x.by = t.doneBy || had.get(t.itemId)?.by || undefined; x.at = t.doneAt || had.get(t.itemId)?.at || Date.now(); if (!x.by) delete x.by; }
     if (t.skipped) x.skip = true;
+    // What the server keeps on a step and never takes from the task: the services that brought it, added on the job,
+    // its tools (a hard stop among them) and docs. Rebuilding without them dropped a Hard stop on the first tick.
+    const w = had.get(t.itemId);
+    if (Array.isArray(w?.svc) && w.svc.length) x.svc = w.svc;
+    if (w?.hand) x.hand = true;
+    if (Array.isArray(w?.tools) && w.tools.length) x.tools = w.tools;
+    if (Array.isArray(w?.docs) && w.docs.length) x.docs = w.docs;
     return x;
   });
   if (JSON.stringify(items) === JSON.stringify(rec.values[f.id]?.items || [])) return;
@@ -7251,7 +7258,7 @@ const signPath = (x, signed) => path.join(FILES_DIR, `sign-${x.id}${signed ? '-s
 const signLink = (x) => `${PUBLIC_URL}/sign/${x.token}`;
 const signStatus = (x) => (['sent', 'viewed'].includes(x.status) && x.expiresAt < Date.now() ? 'expired' : x.status);
 function publicSign(x) {
-  const { wsId, token, ...rest } = x;
+  const { wsId, token, stackId, ...rest } = x; // stackId: where the signed copy is kept, the server's own
   return { ...rest, status: signStatus(x), link: signLink(x) };
 }
 const signNews = (x) => { broadcast(x.wsId, { type: 'sign', sign: publicSign(x), forMember: x.memberId }); SIGNOFF.sync(x); };
@@ -9630,7 +9637,7 @@ async function api(req, res, url) {
   }
   if (a === 'profile' && b === 'settings') return profileSettings(req, res, ws, auth);
   if (a === 'profile' && b === 'proofs') return proofApi(req, res, ws, auth, c);
-  if (a === 'projects' || a === 'records' || a === 'integrations' || a === 'project-templates' || a === 'profile') {
+  if (a === 'projects' || a === 'records' || a === 'issues' || a === 'integrations' || a === 'project-templates' || a === 'profile') {
     const out = await PJ.route(req, res, parts, auth, ws);
     if (out !== null) return;
   }
@@ -9887,6 +9894,8 @@ async function api(req, res, url) {
       const t = applyTask({ id: rid(), wsId: ws.id, by: auth.member, memberId: auth.memberId, createdAt: Date.now(), text: '', done: false, doneAt: null, due: null, priority: 0, goalId: null, assigneeId: null }, await readJson(req, 50_000));
       if (!canSee(auth, 'task', t)) return send(res, 404, { error: 'Goal not found' });
       if (t.goalId && !plansCampaign(campOfGoal(t.goalId), auth)) return send(res, 403, { error: PLAN_ONLY });
+      // Done on arrival into a job's Checklist: a locked step (hard stop, stop-work issue) refuses it, as PATCH does.
+      { const jr = t.done && taskCamp(t)?.jobId && db.records[taskCamp(t).jobId], jf = jr && jcField(jr), its = jf ? jr.values[jf.id]?.items || [] : [], why = jf && stepLocked(jr, [...its, { id: '', text: t.text, done: false }], its.length); if (why) return send(res, 409, { error: why }); }
       if (t.assigneeId || t.roleId || t.castId) t.assignedBy = auth.memberId;
       noteWork(t, null);
       db.tasks[t.id] = t;
@@ -9937,6 +9946,9 @@ async function api(req, res, url) {
       if (openSubs.length) return send(res, 409, { error: `Finish its subtasks first: ${openSubs.slice(0, 3).map((x) => `“${clipText(x.text, 50)}”`).join(', ')}${openSubs.length > 3 ? ` and ${openSubs.length - 3} more` : ''}.` });
       const waits = body.done && !t.done && !passesSteps(camp, auth) && taskWaitsOn(t);
       if (waits) return send(res, 409, { error: `This is waiting on “${clipText(waits.title || waits.text, 80)}”. That has to be done first.` });
+      { const jr = body.done && !t.done && camp?.jobId && db.records[camp.jobId], jf = jr && jcField(jr), its = jf ? jr.values[jf.id]?.items || [] : [], ji = its.findIndex((x) => x.id === t.itemId), why = ji >= 0 && stepLocked(jr, its, ji); if (why) return send(res, 409, { error: why }); } // a job's step: its hard stop and stop-work issues (projects.js stepLocked)
+      // A done task moved into a job's Checklist goal is a new step ticked: the same lock applies.
+      { const tc = body.goalId && body.goalId !== t.goalId && (body.done === undefined ? t.done : body.done) && campOfGoal(body.goalId), jr = tc?.jobId && db.records[tc.jobId], jf = jr && jcField(jr), its = jf ? jr.values[jf.id]?.items || [] : [], why = jf && stepLocked(jr, [...its, { id: '', text: t.text, done: false }], its.length); if (why) return send(res, 409, { error: why }); }
       if (body.sendBack !== undefined && !(t.submitted && maySignOff(t, auth))) return send(res, 403, { error: 'Only whoever signs it off can send it back.' });
       const next = applyTask({ ...t }, body);
       if (body.done) delete next.status;
@@ -13922,7 +13934,7 @@ const STOCK = inventoryModule({ db, save, broadcast, rid, cleanText, readJson, s
   labelQr: (tag) => 'data:image/svg+xml;base64,' + Buffer.from(qrSvg(`${PUBLIC_URL}/a/${tag}`, { scale: 8 })).toString('base64'),
   projectFor: (pid, wsId, memberId) => { const p = db.projects[pid]; return p && p.wsId === wsId && PJ.sees(p, memberId) ? { p, records: Object.values(db.records).filter((r) => r.projectId === p.id) } : null; } });
 const CL = checklistsModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, start: (ws, auth, x) => startChecklist(ws, auth, x) });
-const SV = servicesModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, checklistItems: (ws, id) => CL.itemsOf(ws, id), checklistName: (id) => db.checklists?.[id]?.name || null, activeFlow: (f) => (f?.activeVersionId ? db.jobFlowVersions[f.activeVersionId] : null) });
+const SV = servicesModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, checklistItems: (ws, id) => CL.itemsOf(ws, id), checklistTools: (ws, id) => CL.toolsOf(ws, id), checklistName: (id) => db.checklists?.[id]?.name || null, activeFlow: (f) => (f?.activeVersionId ? db.jobFlowVersions[f.activeVersionId] : null) });
 const JF = jobFlowsModule({ services: { jobParts: (ws, ids) => SV.jobParts(ws, ids) }, mayItems: (ws, auth) => mayDo(ws.id, auth.memberId, 'quotes') || mayDo(ws.id, auth.memberId, 'invoices'), jobChat: { ensure: (ws, rec) => jobChatEnsure(ws, rec), get: (ws, auth, rec) => jobChatGet(ws, auth, rec), made: (rec) => jobMade(rec) }, jobDir: { ensure: (ws, rec) => jobDirEnsure(ws, rec), of: (ws, rec) => ws.dirs.find((x) => x.recordId === rec.id) || null }, memberMay: (ws, auth, k) => memberMay(ws, auth, k), sendGate: (...a) => sendGate(...a), custPreview: (...a) => custPreview(...a), custDigest: (...a) => custDigest(...a), notify: (...a) => notify(...a), notifyAdmins: (...a) => notifyAdmins(...a), db, save, broadcast, rid, cleanText, readJson, send, isAdmin, PJ, toolsOf, goalsInOrder, tasksInOrder, applyTask, publicTask: (t) => publicTask(t), canSeeTask: (auth, t) => canSee(auth, 'task', t), stepsSoon: (w) => stepsSoon(w), sweepNow: (w, by, byId) => jobSteps(w, by, byId), visitsOf: (id) => visitsOf(id), needsMet: (g) => needsMet(g), noteWork: (t, was) => noteWork(t, was), makeInvoice: (...a) => INV.makeFor(...a), sendInvoice: (...a) => INV.sendIt(...a), invoiceTotals: (inv) => INV.totals(inv), invoiceUrl: (inv) => INV.publicInvoice(inv).url, flowTell: (...a) => flowTell(...a), flowReach: (c) => flowReach(c), flowMsg, customerOf: (rec) => jobCustomer(rec), teamClock: (ws) => ({ today: dayIn(tzOf(ws)), tomorrow: dayIn(tzOf(ws), Date.now() + 864e5), min: localNow(tzOf(ws), Date.now()).min }), teamReviewUrl: (ws) => custMsgsOf(ws).reviewUrl || '', saveNow: () => writeNow(), sendable: (ws) => !offline(ws.id) && !billingOf(ws).readOnly, shareRecord: (...a) => PJ.shareRecord(...a), quoteUrlOf: (rec) => (rec.share?.token ? `${PUBLIC_URL}/q/${rec.share.token}` : null), itemsTotals: (v) => PJ.itemsTotals(v), priceChanged: (ws, auth, x) => priceChanged(ws, auth, x), publicUrl: PUBLIC_URL, stock: STOCK,
   geocode: (addr) => (routesOn() ? geocodeOnce(addr, 5000) : Promise.resolve(undefined)), mapsOn: () => routesOn(),
   presetsOf: (wsId) => presetsOf(wsId), templateFor: (ws, auth, id) => { const t = db.templates[id]; return t && t.wsId === ws.id && seesTemplate(t, auth.memberId) ? t : null; },

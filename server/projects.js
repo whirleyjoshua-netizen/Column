@@ -354,6 +354,27 @@ export const TEMPLATES = {
   },
 };
 
+// A job's issues not yet dispo'd (the owner, 2026-12-02): while any is, the flow's Work step isn't met (jobflows.js).
+export const openIssues = (rec) => (rec?.issues || []).filter((x) => x.stage !== 'dispod');
+// Job Flows' own steps, reachable from here without an import cycle (jobflows.js sets requote: a change order's new quote).
+export const jobHooks = {};
+// Why items[i] of a job's checklist can't be ticked, or null: one rule on every path (the tick, a whole-list save, the
+// API, agents, a step's task; tests/job_issues.mjs, tests/step_tools.mjs). First a hard stop (an earlier unticked,
+// needed step with the 'stop' tool), then a stop-work issue not yet dispo'd: it locks from the earliest of its steps
+// still on the list; with none of them left (or none named) it locks every step.
+export function stepLocked(rec, items, i) {
+  const stop = items.slice(0, i).find((y) => !y.done && !y.skip && y.tools?.includes('stop'));
+  if (stop) return `Finish “${stop.text}” first: it’s a hard stop.`;
+  for (const x of openIssues(rec)) {
+    if (!x.stop) continue;
+    const at = (x.steps || []).map((id) => items.findIndex((y) => y.id === id)).filter((n) => n >= 0);
+    if (!at.length) return `Issue #${x.n} is stopping work on this job. It opens again once it’s dispo’d.`;
+    const from = Math.min(...at);
+    if (i >= from) return `Issue #${x.n} is stopping work from “${items[from].text}”. It opens again once it’s dispo’d.`;
+  }
+  return null;
+}
+
 export function projectsModule({ jobService = null, quoteSheet = null, quotePdf = null, quoteFile = null, depositMake = null, depositOf = null, trashRecord = null, mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, onStageRenamed = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
   const bad = (msg) => badRequest(msg);
   db.projects ||= {};
@@ -728,6 +749,12 @@ export function projectsModule({ jobService = null, quoteSheet = null, quotePdf 
     if (f.type === 'formula' && f.format === 'date') return calcOne(p, t, rec, f) || null;
     return null;
   }
+
+  // ---------- issues on a job (the owner, 2026-12-02) ----------
+  const ISSUE_KINDS = ['parts', 'extra', 'damage', 'safety', 'customer', 'other'];
+  const ISSUE_STAGES = ['open', 'assigned', 'resolved', 'dispod'];
+  const ISSUE_DISPOS = ['fixed', 'use_as_is', 'change_order', 'return_visit', 'declined', 'vendor'];
+  const newIssueNo =(rec) => Math.max(0, ...(rec.issues || []).map((i) => i.n || 0)) + 1;
 
   // ---------- a record's timeline ----------
   // What happened to a record, newest first: made, fields changed, quotes sent and answered, calls and emails
@@ -1275,6 +1302,10 @@ export function projectsModule({ jobService = null, quoteSheet = null, quotePdf 
         // Who ticked a step and when are the server's (the team audit, 2026-11-28): a step already ticked keeps its own;
         // a new tick takes the name of whoever is saving (`by`, from the route) and now, never what was sent.
         const had = new Map((rec?.values?.[f.id]?.items || []).map((x) => [x.id, x]));
+        // Which services brought a step is the server's too (services.js): kept from the step it was, never sent.
+        for (const x of items) { const was = had.get(x.id); if (Array.isArray(was?.svc) && was.svc.length) x.svc = was.svc; if (was?.hand || (!was && isJobT(t))) x.hand = true; if (Array.isArray(was?.tools) && was.tools.length) x.tools = was.tools; if (Array.isArray(was?.docs) && was.docs.length) x.docs = was.docs; } // tools, docs: the step's, from its saved checklist (checklists.js), never sent
+        // A step newly ticked here meets the same lock as the tick route (a hard stop, a stop-work issue): 409.
+        items.forEach((x, i) => { const why = x.done && !had.get(x.id)?.done && stepLocked(rec, items, i); if (why) throw Object.assign(bad(why), { status: 409 }); });
         for (const x of items) {
           if (!x.done) continue;
           const was = had.get(x.id);
@@ -1762,6 +1793,23 @@ export function projectsModule({ jobService = null, quoteSheet = null, quotePdf 
       }
       return send(res, 200, out.sort((x, y) => y.createdAt - x.createdAt).slice(0, 100));
     }
+    // Issues across jobs (the owner, 2026-12-02): every issue on the jobs this person sees (the same test as the job list),
+    // newest first, each with its job's id, project and name. ?stage= one of open|assigned|resolved|dispod; ?mine=1 is theirs.
+    if (a === 'issues' && !b && m === 'GET') {
+      const q = new URL(req.url, 'http://x').searchParams;
+      const stage = q.get('stage');
+      if (stage && !ISSUE_STAGES.includes(stage)) return send(res, 400, { error: 'Open, assigned, resolved or dispod.' });
+      const out = [];
+      for (const r of Object.values(db.records)) {
+        if (r.wsId !== ws.id || !r.issues?.length) continue;
+        const p = db.projects[r.projectId];
+        if (!p || !sees(p, auth.memberId)) continue;
+        const t = typeOf(p, r.typeId);
+        if (!isJobT(t) || !seesJob(r, auth.memberId, p, t)) continue;
+        for (const i of r.issues) if ((!stage || i.stage === stage) && (q.get('mine') !== '1' || i.assignee === auth.memberId)) out.push({ ...i, recordId: r.id, projectId: p.id, job: recName(p, r) });
+      }
+      return send(res, 200, out.sort((x, y) => y.at - x.at).slice(0, 1000));
+    }
     // A scanned label: the item it's on, for someone on its team who sees its project (anyone else: not found).
     // The item is marked seen, by whom and when, so the team knows what hasn't been checked on in a while.
     if (a === 'records' && b === 'by-tag' && m === 'POST') {
@@ -2052,12 +2100,14 @@ export function projectsModule({ jobService = null, quoteSheet = null, quotePdf 
           text = cleanText(body.text, 200);
           if (!text) return send(res, 400, { error: 'Write the step.' });
           if (items.length >= 100) return send(res, 400, { error: 'A checklist holds 100 steps.' });
-          items.push({ id: rid(6), text, done: false });
+          items.push({ id: rid(6), text, done: false, ...(isJobT(t) ? { hand: true } : {}) }); // hand: added on the job, not by a service
         } else {
           const i = items.findIndex((x) => x.id === String(body.itemId || ''));
           if (i < 0) return send(res, 404, { error: 'That step is gone.' });
           text = items[i].text;
-          const keep = items[i].skip ? { skip: true } : {};
+          const keep = { ...(items[i].skip ? { skip: true } : {}), ...(Array.isArray(items[i].svc) ? { svc: items[i].svc } : {}), ...(items[i].hand ? { hand: true } : {}), ...(Array.isArray(items[i].tools) && items[i].tools.length ? { tools: items[i].tools } : {}), ...(Array.isArray(items[i].docs) && items[i].docs.length ? { docs: items[i].docs } : {}) };
+          // A hard stop or a stop-work issue (the owner, 2026-12-02): stepLocked, the same on every path.
+          if (op === 'tick' && !items[i].done) { const why = stepLocked(rec, items, i); if (why) return send(res, 409, { error: why }); } // svc: the services that brought it; hand: added on the job
           if (op === 'remove') items.splice(i, 1);
           else if (op === 'tick') { if (!items[i].done) items[i] = { id: items[i].id, text, done: true, by: auth.member, at: Date.now(), ...keep }; }
           else if (op === 'untick') items[i] = { id: items[i].id, text, done: false, ...keep };
@@ -2137,7 +2187,7 @@ export function projectsModule({ jobService = null, quoteSheet = null, quotePdf 
         const held = holdDiscount(ws, auth, p, t, rec, body.values, req, body);
         if (held) return send(res, held.status, held.body);
         const before = { ...rec.values };
-        applyValues(ws, p, t, rec, body.values, { addChoices: false, by: auth.member });
+        try { applyValues(ws, p, t, rec, body.values, { addChoices: false, by: auth.member }); } catch (e) { rec.values = before; throw e; }
         if (quoteLocked(t, rec, before)) {
           rec.values = before;
           return send(res, 400, { error: 'The customer accepted this quote, so its lines can’t change. Make a new quote for the changes.' });
@@ -2160,6 +2210,107 @@ export function projectsModule({ jobService = null, quoteSheet = null, quotePdf 
         if (trashRecord) { trashRecord(ws, auth, rec); recordsChanged(rec.projectId); return send(res, 200, { ok: true, trashed: true }); }
         recordGone(rec, auth.member);
         return send(res, 200, { ok: true });
+      }
+      // Issues on a job (the owner, 2026-12-02): whoever sees the job reads them; whoever may tick its steps reports one.
+      if (c === 'issues' && !d && m === 'GET') return isJobT(t) ? send(res, 200, [...(rec.issues || [])].reverse()) : send(res, 404, { error: 'Only jobs have issues.' });
+      if (c === 'issues' && !d && m === 'POST') {
+        if (!isJobT(t)) return send(res, 404, { error: 'Only jobs have issues.' });
+        if (!mayEditJob(rec, auth, p, t) && !visitorsOf(rec.id)?.has(auth.memberId)) return send(res, 403, { error: 'Only the people on this job can report an issue.' });
+        const body = await readJson(req, 20_000);
+        if (!ISSUE_KINDS.includes(body.kind)) return send(res, 400, { error: 'Say what kind of issue it is.' });
+        const text = cleanText(body.text, 1000);
+        if (!text) return send(res, 400, { error: 'Write what’s wrong.' });
+        if ((rec.issues || []).length >= 200) return send(res, 400, { error: 'A job holds 200 issues.' });
+        const stepIds = new Map();
+        for (const f of t.fields) if (f.type === 'checklist') for (const x of rec.values[f.id]?.items || []) stepIds.set(x.id, x.text);
+        const steps = [...new Set((Array.isArray(body.steps) ? body.steps : []).map(String))].filter((x) => stepIds.has(x)).slice(0, 100);
+        const photos = [...new Set((Array.isArray(body.photos) ? body.photos : []).map(String))].filter((x) => db.items[x]?.wsId === ws.id && db.items[x].type === 'file').slice(0, 10);
+        for (const x of photos) db.items[x].pinned = true;
+        const L = body.loc, loc = L && typeof L === 'object' && typeof L.lat === 'number' && typeof L.lng === 'number' && Number.isFinite(L.lat) && Number.isFinite(L.lng) ? { lat: L.lat, lng: L.lng, acc: typeof L.acc === 'number' && Number.isFinite(L.acc) ? L.acc : null } : null;
+        const issue = {
+          id: rid(6), n: newIssueNo(rec), kind: body.kind, text, steps, stop: body.stop === true, photos, at: Date.now(), by: auth.member, memberId: auth.memberId, loc,
+          stage: 'open', assignee: null, assignedAt: null, assignedBy: null, resolvedAt: null, resolvedBy: null, resolveNote: '', dispo: null, dispoNote: '', dispoAt: null, dispoBy: null, links: {},
+        };
+        rec.issues = [...(rec.issues || []), issue];
+        logTo(rec, { kind: 'issue', note: `reported issue #${issue.n}${issue.stop ? ' (stop work)' : ''}${steps.length ? ' · ' + steps.map((x) => stepIds.get(x)).join(', ') : ''}`, issueId: issue.id, by: auth.member, memberId: auth.memberId });
+        rec.updatedAt = Date.now();
+        recordNews(rec, 'record.updated', auth.member);
+        return send(res, 200, { issue, record: publicRecord(rec, viewOf(ws.id, auth.memberId)) });
+      }
+      // Move an issue along (the owner, 2026-12-02): admins assign and dispo; the assignee (or an admin) resolves; the
+      // reporter or an admin edits. Nothing moves backward, and a dispo'd issue is closed.
+      if (c === 'issues' && d && m === 'PATCH') {
+        if (!isJobT(t)) return send(res, 404, { error: 'Only jobs have issues.' });
+        const issue = (rec.issues || []).find((x) => x.id === d);
+        if (!issue) return send(res, 404, { error: 'That issue is gone.' });
+        const body = await readJson(req, 20_000);
+        const admin = ['owner', 'admin'].includes(auth.role);
+        const now = Date.now();
+        let note, changeNote;
+        if (body.op === 'assign') {
+          if (!admin) return send(res, 403, { error: 'Only owners and admins assign an issue.' });
+          if (issue.stage !== 'open' && issue.stage !== 'assigned') return send(res, 409, { error: 'That issue is already ' + issue.stage + '.' });
+          const who = typeof body.assignee === 'string' ? memberOf(ws.id, body.assignee) : null;
+          if (!who || !seesRec(rec, who.id)) return send(res, 400, { error: 'Pick someone who can see this job.' });
+          issue.stage = 'assigned'; issue.assignee = who.id; issue.assignedAt = now; issue.assignedBy = auth.member;
+          note = `assigned issue #${issue.n} to ${who.name}`;
+        } else if (body.op === 'resolve') {
+          if (!admin && !(issue.stage === 'assigned' && issue.assignee === auth.memberId)) return send(res, 403, { error: 'Only whoever it’s assigned to, or an admin, resolves an issue.' });
+          if (issue.stage !== 'open' && issue.stage !== 'assigned') return send(res, 409, { error: 'That issue is already ' + issue.stage + '.' });
+          issue.stage = 'resolved'; issue.resolvedAt = now; issue.resolvedBy = auth.member; issue.resolveNote = cleanText(body.note, 1000);
+          note = `resolved issue #${issue.n}${issue.resolveNote ? ': ' + issue.resolveNote : ''}`;
+        } else if (body.op === 'dispo') {
+          if (!admin) return send(res, 403, { error: 'Only owners and admins decide what happens to an issue.' });
+          if (!ISSUE_DISPOS.includes(body.dispo)) return send(res, 400, { error: 'Pick what was done about it.' });
+          const dn = cleanText(body.note, 1000);
+          if (!dn) return send(res, 400, { error: 'Write what was decided.' });
+          if (issue.stage === 'dispod') return send(res, 409, { error: 'That issue is already closed.' });
+          if (!issue.resolvedAt) { issue.resolvedAt = now; issue.resolvedBy = auth.member; }
+          issue.stage = 'dispod'; issue.dispo = body.dispo; issue.dispoNote = dn; issue.dispoAt = now; issue.dispoBy = auth.member;
+          note = `closed issue #${issue.n} as ${body.dispo.replace(/_/g, ' ')}: ${dn}`;
+          // A change order puts the extra work on the job's quote as a line, qty 1, price 0 (the owner fills the price in).
+          // A quote that's been sent or answered is made new first; if that can't be (an invoice), the dispo still stands.
+          if (body.dispo === 'change_order') {
+            const items = t.fields.find((x) => x.type === 'items');
+            let why = items ? null : 'This job has no price lines, so add the extra work by hand.';
+            let fresh = false;
+            const INVOICED = 'This job has an invoice, so add the extra work to the invoice.';
+            if (items && Object.values(db.invoices || {}).some((i) => i.recordId === rec.id && i.status !== 'void')) why = INVOICED;
+            else if (items && (rec.share || rec.answer)) {
+              const out = jobHooks.requote ? jobHooks.requote(ws, rec, auth) : { error: 'A new quote can’t be made right now.' };
+              if (out.error) why = out.status === 409 && /invoice/i.test(out.error) ? INVOICED : out.error;
+              else fresh = true;
+            }
+            if (items && !why && ((rec.values[items.id] && rec.values[items.id].rows) || []).length >= 200) why = 'The quote holds 200 lines, so add the extra work by hand.';
+            if (items && !why) {
+              const cur = rec.values[items.id] && typeof rec.values[items.id] === 'object' ? rec.values[items.id] : { rows: [] };
+              const rowId = rid(6);
+              // The line goes in as it's kept (cents), so the quote's tax, discount and deposit stay as they were.
+              rec.values[items.id] = { ...cur, rows: [...(cur.rows || []), { id: rowId, desc: 'Extra work: ' + cleanText(issue.text, 480), qty: 1, unit: '', price: 0 }] };
+              issue.links = { ...(issue.links || {}), quoteLineId: rowId, ...(fresh ? { quoteId: rec.id } : {}) };
+              note += ' (added to the quote)';
+            }
+            if (why) changeNote = why;
+          }
+        } else if (body.op === 'edit') {
+          if (!admin && issue.memberId !== auth.memberId) return send(res, 403, { error: 'Only whoever reported it, or an admin, edits an issue.' });
+          if (issue.stage === 'dispod') return send(res, 409, { error: 'That issue is closed.' });
+          const next = {};
+          if (body.kind !== undefined) { if (!ISSUE_KINDS.includes(body.kind)) return send(res, 400, { error: 'Say what kind of issue it is.' }); next.kind = body.kind; }
+          if (body.text !== undefined) { next.text = cleanText(body.text, 1000); if (!next.text) return send(res, 400, { error: 'Write what’s wrong.' }); }
+          if (body.steps !== undefined) {
+            const ids = new Set();
+            for (const f of t.fields) if (f.type === 'checklist') for (const x of rec.values[f.id]?.items || []) ids.add(x.id);
+            next.steps = [...new Set((Array.isArray(body.steps) ? body.steps : []).map(String))].filter((x) => ids.has(x)).slice(0, 100);
+          }
+          if (body.photos !== undefined) { next.photos = [...new Set((Array.isArray(body.photos) ? body.photos : []).map(String))].filter((x) => db.items[x]?.wsId === ws.id && db.items[x].type === 'file').slice(0, 10); for (const x of next.photos) db.items[x].pinned = true; }
+          Object.assign(issue, next);
+          note = `edited issue #${issue.n}`;
+        } else return send(res, 400, { error: 'Assign, resolve, dispo or edit.' });
+        logTo(rec, { kind: 'issue', note, issueId: issue.id, by: auth.member, memberId: auth.memberId });
+        rec.updatedAt = now;
+        recordNews(rec, 'record.updated', auth.member);
+        return send(res, 200, { issue, record: publicRecord(rec, viewOf(ws.id, auth.memberId)), ...(changeNote ? { note: changeNote } : {}) });
       }
       if (c === 'log' && m === 'GET') return send(res, 200, logFor(rec, auth.memberId));
       // Logging a call, email, meeting or note on the record; a follow-up date makes a task.
@@ -2746,7 +2897,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
         if (rec) {
           if (!mayEditJob(rec, auth, p, t)) return send(res, 403, { error: JOB_LOCKED });
           const before = { ...rec.values };
-          applyValues(ws, p, t, rec, fields, { addChoices: true, by: auth.member });
+          try { applyValues(ws, p, t, rec, fields, { addChoices: true, by: auth.member }); } catch (e) { rec.values = before; throw e; }
           if (quoteLocked(t, rec, before)) { rec.values = before; throw bad('The customer accepted this quote, so its lines can’t change.'); }
           { const gate = stageGate?.(rec, before, null); if (gate) { rec.values = before; return send(res, gate.status, { error: gate.error, steps: gate.steps, ...(gate.missing?.length ? { missing: gate.missing } : {}) }); } }
           logChanges(ws, p, t, rec, before, auth.member);
@@ -2792,7 +2943,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
       if (pricedWrite(ws.id, auth.memberId, p, t, inFields(t, body.fields), rec)) return send(res, 403, PRICES_403);
       { const held = holdDiscount(ws, auth, p, t, rec, inFields(t, body.fields), null, null); if (held) return send(res, held.status, held.body); }
       const before = { ...rec.values };
-      applyValues(ws, p, t, rec, inFields(t, body.fields), { addChoices: true, by: auth.member });
+      try { applyValues(ws, p, t, rec, inFields(t, body.fields), { addChoices: true, by: auth.member }); } catch (e) { rec.values = before; throw e; }
       if (quoteLocked(t, rec, before)) { rec.values = before; throw bad('The customer accepted this quote, so its lines can’t change.'); }
       { const gate = stageGate?.(rec, before, null); if (gate) { rec.values = before; return send(res, gate.status, { error: gate.error, steps: gate.steps, ...(gate.missing?.length ? { missing: gate.missing } : {}) }); } }
       logChanges(ws, p, t, rec, before, auth.member);

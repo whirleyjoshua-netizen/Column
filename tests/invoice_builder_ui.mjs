@@ -61,8 +61,8 @@ try {
   await A.ev(`document.querySelector('#tool [data-fin=invoices]').click(); true`);
   await A.until(`!!document.querySelector('#tool [data-act=new-invoice]')`, 8000);
   await A.ev(`document.querySelector('#tool [data-act=new-invoice]').click(); true`);
-  await A.until(`[...document.querySelectorAll('#sheet .pj-pick-row')].some((b) => /Ann Olsen/.test(b.textContent))`, 8000);
-  await A.ev(`[...document.querySelectorAll('#sheet .pj-pick-row')].find((b) => /Ann Olsen/.test(b.textContent)).click(); true`);
+  await A.until(`[...document.querySelectorAll('.pp .pj-pick-row')].some((b) => /Ann Olsen/.test(b.textContent))`, 8000);
+  await A.ev(`[...document.querySelectorAll('.pp .pj-pick-row')].find((b) => /Ann Olsen/.test(b.textContent)).click(); true`);
   ok(await A.until(`!!document.querySelector('#tool .ib') && document.querySelector('#tool [data-ib=to-name]')?.value === 'Ann Olsen' && document.querySelector('#tool [data-ib=to-email]')?.value === ${JSON.stringify(annEmail)}`, 10000), '+ New invoice opens Ann’s draft in the invoice builder, made out to her');
   const inv0 = (await api('GET', '/invoices'))[0];
   // Title and a line; the preview follows.

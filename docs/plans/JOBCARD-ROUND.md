@@ -122,3 +122,78 @@ your notes under your own part.
 - When your piece is ready or pushed, tell column-e1 the commit. Tell whoever's piece depends on yours.
 - If a question comes up, decide it the way this platform has been designed: the tool's own rule on every path,
   visibility travelling with the data, plain words, nothing silently skipped. If it's still unclear, ask column-e1.
+
+## The design-first pass (2026-11-30, column-1d and column-da, in the owner's two tabs)
+
+The owner is reworking the job card's look first ("we just design visual right now, once we do logic it'll make
+sense"). On a job card now:
+- **Overview:** four tiles (Schedule, Time work, Feed, Docs), Assigned to, the client bubble, the service bubble, and
+  **Job details**: the job's own answers and notes, edited in place. What the current phase asks for comes first,
+  marked "This stage" or "Needed now".
+- **Work:** two sub-tabs. **Checklist** has the services strip and the checklist as the centrepiece, grouped by the
+  service each step came with. **Documentation** is a bare shell for now: Before, During, After, and work notes.
+- The open tab's content sits above the tab bar, with nothing under it. There's no Mark Complete, no run card and
+  no Tasks card.
+
+## Later (the logic pass)
+
+- **Job details ↔ the job flow builder.** Each phase in the builder says which details it asks for. Today Job
+  details only marks them (phaseWants, PHASE-FIELDS.md). Wire the builder's per-phase asks into it properly: preset
+  answers, notes, what's required before the job moves on.
+- **Flow steps are off the card** (no run card, no Mark Complete) until this pass. Steps are done from the Jobs
+  list's Next. tests/jobs_ui.mjs is known to fail until then; it's in run.sh (Mac), not ci.sh.
+- **Untagged checklist steps.** The trade's default checklist (field.list, seeded on new jobs in server/projects.js
+  newRecord) and "apply a saved checklist to a job" (server/checklists.js apply) still add steps with no service.
+  Reconcile them with "the checklist comes with the service". The card shows them under "Other steps" for now.
+- **The client's other jobs** (the old Client tab) aren't shown anywhere on the card.
+- **Documentation:** real Before / During / After photo sets (today the slots open the job's files), captions,
+  work notes as a log, and what the customer sees.
+- **Tasks** have no place on the card since the owner removed the Tasks card from Work.
+- **Overview rail (2026-11-30).** Assigned to (a dropdown), Message, Map and Add a service moved out of the bubbles
+  into a right-hand rail, with a Quote ⇄ Invoice switch and a Send quote / Invoice client button. The switch is kept
+  per job on this device (store 'jcBill'), and the button only opens Finance at Quote or Invoices. Later: keep it
+  on the job, and have it really send the quote or make the invoice.
+- **Collect a deposit (Finance, Quote mode).** It's a shell kept on this device (store 'jcDep'). The quote already has a
+  real "Deposit on accepting" setting (the team's / percent / amount) at the bottom of its price lines. The card
+  should drive that one, not keep its own.
+- **The checklist on a job card** shows only steps a service brought (svc) or that someone added on the job (hand: a
+  new tag the server puts on op 'add', kept through tick, edit and save). The template's default steps are still
+  seeded on the server and hidden on the card. Stopping that seeding (newRecord, kind steps, the checklist route's
+  fallback) breaks job_checklist, job_tasks, kind_steps, checklists and jobflow_run, which ci.sh runs. Do it in this
+  pass, with those tests.
+- **Finishing the work (Work → Checklist's foot, 2026-11-30).** "Before you leave" reminders (a starting list,
+  editable by admins; ticks per job), Customer sign-off and Report an issue (both moved here from the Overview rail),
+  and Mark work complete, which waits for every shown step and reminder. Today the reminders, their ticks and "work
+  complete" are kept on this device (store 'jcwRem', 'jcwRemOn', 'jcwDone'). Later: keep them on the team and the job;
+  have Mark work complete finish the flow's "Do the work" step (and move the stage, if the flow says so); decide
+  whether the sign-off is required first; and decide what Report an issue sends, and to whom.
+- **The rail's badge** shows initials; members have no photo yet (m.photo is read if it's ever stored).
+- **A step's photos (2026-12-01).** Each checklist step has a camera. The photo really goes up into the job's Files
+  (its chat's), named after the step, but which step it documents is kept on this device (store 'jcwStepPics'). Later:
+  keep the photos on the step itself (the checklist route), show them in Documentation by step, and let a step say
+  "needs a photo" before it can be ticked (the flow's work step already has a photos setting).
+- **More than one person on a job (2026-12-01).** The person field stays the lead (what the server reads for who sees
+  the job, "my jobs", flows and agents). Extra people, the crew, are picked in the same Assigned to picker and shown as
+  stacked badges, but kept on this device (store 'jcCrew'). Later: keep the crew on the job, and decide what being on the
+  crew gives (seeing the job, notices, their "my jobs", the Jobs list's Assigned column).
+- **Finance on the job card (2026-12-01).** A sidebar inside the page: Quote and Invoices are the main pages (Send quote /
+  Copy link and Invoice client at the top of each), Materials and Cost under More (owners and admins; Materials also
+  for a role with "Prices and job money"). Quote / Invoice left the Overview's rail. The rail's old switch store
+  ('jcBill') is no longer read.
+- **Mock data on localhost (2026-12-01, for building only).** Three jobs named "Mock · …" on the Electrical Jobs board
+  (Panel upgrade, EV charger install, Kitchen lighting repair), their "(mock)" contacts, two "Mock · …" services, one
+  draft invoice on the Panel upgrade, chat messages, visits and checklist steps. All on the local 4747 data only. Remove
+  them before any real use of that data: delete the three jobs, the two services and the three contacts.
+- **Step tools (2026-12-02).** In the Checklist builder each step has a + for tools: Camera, Hard stop and Doc (the
+  admin uploads a file into Folders & Docs → Checklist docs; up to 5 a step). They're kept on the saved checklist
+  (server/checklists.js) and ride onto a job's checklist with the step, whether a service brings the checklist or it's
+  added "To a job". On the job card a step shows only the tools it was given: a camera that opens straight to the
+  camera, its docs as chips, and a hard stop that locks the steps after it (the server refuses those ticks too).
+  tests/step_tools.mjs. Not yet: tools on checklists started from the Checklist tool (▶ Start, which makes tasks).
+- **When a checklist is done (2026-12-02).** The builder's foot: "Sign-off when it's done" (customer signs, or crew
+  confirms) and "Reminders & tips", saved on the checklist (server/checklists.js: signoff, reminders). On a job whose
+  service uses it, the tips top "Before you leave", and Mark work complete waits for the customer's signature or the
+  crew's confirm. The crew's confirm is kept on this device (store 'jcwAck') for now. Later: keep it on the job, and
+  make the flow's sign-off step and the job's stage follow it.
+- **Job issues, later (2026-12-02).** Notices when an issue is reported or assigned (push, email, text). Videos and
+  voice notes on an issue. Reopening an issue that was dispo'd.

@@ -765,7 +765,7 @@ export function agentsModule({ autoEvents = [], sees = () => true, offWhy = () =
       async run(cx, a) {
         const at = PJ.recordAt(String(a.id), cx.ws.id, cx.memberId);
         if (!at) throw new Error('No record with that id that you can see.');
-        const values = valuesFor(cx, at.t, a.values);
+        const values = valuesFor(cx, at.t, a.values, at.rec);
         const before = Object.fromEntries(Object.keys(values).map((k) => { const v = at.rec.values[k] ?? null; return [k, v != null && at.t.fields.find((f) => f.id === k)?.type === 'money' ? v / 100 : v]; }));
         const r = await cx.call('PATCH', '/api/records/' + at.rec.id, { values });
         return done(r, { kind: 'record', id: at.rec.id, label: String(at.rec.values[at.t.primary] ?? '') }, { undo: { method: 'PATCH', path: '/api/records/' + at.rec.id, body: { values: before } } });
@@ -1389,7 +1389,7 @@ export function agentsModule({ autoEvents = [], sees = () => true, offWhy = () =
     return { p, t };
   }
   // Field names and plain values (choice labels, names, dollars) to what Kloomie keeps.
-  function valuesFor(cx, t, vals) {
+  function valuesFor(cx, t, vals, rec = null) {
     const out = {};
     const bad = [];
     for (const [k, v] of Object.entries(vals || {})) {
@@ -1409,7 +1409,14 @@ export function agentsModule({ autoEvents = [], sees = () => true, offWhy = () =
         if (c) out[f.id] = c.id; else bad.push(`${k} (${isAdminId(cx.ws.id, cx.memberId) ? 'save the contact first' : 'only owners and admins pick contacts'})`);
       }
       else if (f.type === 'link') out[f.id] = (Array.isArray(v) ? v : [v]).map((x) => (PJ.recordAt(String(x), cx.ws.id, cx.memberId) ? x : Object.values(db.records).find((r) => r.typeId === f.target && r.wsId === cx.ws.id && PJ.seesRec(r, cx.memberId) && (same(recTitle(r.id), x) || Object.values(r.values).some((y) => typeof y === 'string' && y.includes('@') && same(y, x))))?.id)).filter(Boolean);
-      else if (f.type === 'checklist') out[f.id] = { items: (Array.isArray(v) ? v : String(v).split('\n')).map((x) => (typeof x === 'object' ? { text: cleanText(x.text, 300), done: !!x.done } : { text: cleanText(String(x).replace(/^[-*\s[\]x]+/i, ''), 300) })).filter((x) => x.text).slice(0, 60) };
+      else if (f.type === 'checklist') {
+        const items = (Array.isArray(v) ? v : String(v).split('\n')).map((x) => (typeof x === 'object' ? { text: cleanText(x.text, 300), done: !!x.done } : { text: cleanText(String(x).replace(/^[-*\s[\]x]+/i, ''), 300) })).filter((x) => x.text).slice(0, 60);
+        // A step already on the record keeps its id (matched by its text, each once), so the server keeps what it holds
+        // on that step (its tools, a hard stop among them) and the hard stop rule sees it.
+        const left = [...(rec?.values?.[f.id]?.items || [])];
+        for (const x of items) { const k = left.findIndex((y) => y.id && same(y.text, x.text)); if (k >= 0) { x.id = left[k].id; left.splice(k, 1); } }
+        out[f.id] = { items };
+      }
       else out[f.id] = String(v).slice(0, 8000);
     }
     if (bad.length && !Object.keys(out).length) throw new Error(`None of those fields fit. Not known or not settable: ${bad.join('; ')}. Fields: ${t.fields.map((f) => f.name).join(', ')}.`);

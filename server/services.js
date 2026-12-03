@@ -6,7 +6,7 @@
 // POST /jobs (jobflows.js) asks jobParts() for the lines and checklist a job starts with.
 const MAX_SERVICES = 300, MAX_LINES = 30, MAX_STEPS = 40, MAX_PER_JOB = 10;
 
-export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, activeFlow, checklistItems = () => null, checklistName = () => null }) {
+export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, activeFlow, checklistItems = () => null, checklistTools = () => ({}), checklistName = () => null }) {
   db.services ||= {};
   const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
   const mine = (ws, id) => { const s = db.services[id]; return s && s.wsId === ws.id ? s : null; };
@@ -74,6 +74,8 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
     return out;
   }
 
+  // A step's tools and docs as they go onto a job's checklist (jobflows.js uses it for a new job too).
+  const stepExtras = (x) => ({ ...(x?.tools?.length ? { tools: x.tools } : {}), ...(x?.docs?.length ? { docs: x.docs } : {}) });
   // What a new job gets from its services: price lines (rows like a flow's default items, at today's prices) and the
   // checklist (each step once, in order). Refused if a service or one of its items is gone or archived.
   function jobParts(ws, ids) {
@@ -84,7 +86,7 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
       if (!s || s.archived) throw bad('One of those services is gone. Pick again.');
       return s;
     });
-    const rows = [], steps = [];
+    const rows = [], steps = [], stepSvc = {}, stepTools = {}; // stepTools: a step's text (lower case) → { tools, docs }, from the saved checklist // stepSvc: each step's text (lower case) → the services that bring it
     for (const s of list) {
       for (const l of s.lines) {
         const it = itemOf(ws, l.itemId);
@@ -94,9 +96,14 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
       // Its own steps, then its saved checklist's (JOBCARD-ROUND.md), each step once.
       const saved = s.checklistId ? checklistItems(ws, s.checklistId) : [];
       if (s.checklistId && !saved) throw bad(`“${s.name}” uses a checklist that was removed. Pick another in Jobs → Services.`);
-      for (const x of [...s.checklist, ...saved]) if (!steps.includes(x)) steps.push(x);
+      if (s.checklistId) for (const [k, v] of Object.entries(checklistTools(ws, s.checklistId) || {})) { const was = stepTools[k] || { tools: [] }; stepTools[k] = { tools: [...new Set([...was.tools, ...v.tools])], ...((was.docs || v.docs) ? { docs: [...(was.docs || []), ...(v.docs || []).filter((d) => !(was.docs || []).some((e) => e.id === d.id))] } : {}) }; }
+      for (const x of [...s.checklist, ...saved]) {
+        if (!steps.includes(x)) steps.push(x);
+        const k = x.trim().toLowerCase();
+        if (!(stepSvc[k] ||= []).includes(s.id)) stepSvc[k].push(s.id);
+      }
     }
-    return { serviceIds: list.map((s) => s.id), rows, steps, minutes: list.reduce((n, s) => n + (s.minutes || 0), 0) };
+    return { serviceIds: list.map((s) => s.id), rows, steps, stepSvc, stepTools, minutes: list.reduce((n, s) => n + (s.minutes || 0), 0) };
   }
 
   const tell = (ws) => broadcast(ws.id, { type: 'services' });
@@ -107,7 +114,10 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
   // (the lines come from Money → Items, never from what they send). Adding puts its lines on the job's price lines
   // (marked service: id) and its checklist steps on the job's Checklist, each step once. Removing takes off its lines
   // that aren't taken (an accepted quote stays as accepted) or invoiced yet (on an invoice made after they were
-  // added); its steps stay, since they're work already listed. Each change goes in the job's history. Answers
+  // added). The checklist comes with the service (the owner, 2026-11-30: "if no service is selected there should be
+  // no checklist"): each step it brings is marked with it (svc: [ids]), and taking it off takes off its steps, ticked
+  // or not, except one another service on the job also brings. Steps the job had of its own (no svc) stay. Each change
+  // goes in the job's history. Answers
   // { status, body }, body.note saying what was left alone and why.
   function onJob(ws, auth, rec, p, t, sid, add) {
     if (!PJ.isJobT(t)) return { status: 400, body: { error: 'Services go on jobs.' } };
@@ -141,9 +151,13 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
         }
       }
       if (kf && parts.steps.length) {
-        const cur = rec.values[kf.id]?.items ? rec.values[kf.id].items : (kf.list || []).map((text, i) => ({ id: `s${i}`, text, done: false }));
+        const cur = (rec.values[kf.id]?.items || []).map((x) => {
+          // A step it shares with a service already on the job gets this one too, so it stays while either is on.
+          const k = String(x.text).trim().toLowerCase();
+          return Array.isArray(x.svc) && parts.stepSvc[k] && !x.svc.includes(s.id) ? { ...x, svc: [...x.svc, s.id] } : x;
+        });
         const have = new Set(cur.map((x) => String(x.text).trim().toLowerCase()));
-        const more = parts.steps.filter((x) => !have.has(x.trim().toLowerCase())).map((text) => ({ id: rid(6), text, done: false }));
+        const more = parts.steps.filter((x) => !have.has(x.trim().toLowerCase())).map((text) => ({ id: rid(6), text, done: false, svc: [s.id], ...stepExtras(parts.stepTools?.[text.trim().toLowerCase()]) }));
         rec.values[kf.id] = { items: [...cur, ...more].slice(0, 100) };
       }
       rec.serviceIds = [...ids, s.id];
@@ -164,6 +178,17 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
         if (keep.some((row) => row.service === sid)) note = 'Its lines that are on an invoice stay.';
         rec.values[lf.id] = { ...rec.values[lf.id], rows: keep };
       }
+    }
+    if (kf && rec.values[kf.id]?.items?.some((x) => Array.isArray(x.svc) && x.svc.includes(sid))) {
+      const items = [];
+      let gone = 0;
+      for (const x of rec.values[kf.id].items) {
+        if (!Array.isArray(x.svc) || !x.svc.includes(sid)) { items.push(x); continue; }
+        const left = x.svc.filter((y) => y !== sid);
+        if (left.length) items.push({ ...x, svc: left }); else gone++;
+      }
+      rec.values[kf.id] = { items };
+      if (gone) note = [note, `Its ${gone} checklist step${gone === 1 ? '' : 's'} went with it.`].filter(Boolean).join(' ');
     }
     rec.serviceIds = ids.filter((x) => x !== sid);
     return out(note, s, 'removed');

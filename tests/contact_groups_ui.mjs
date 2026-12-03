@@ -125,7 +125,7 @@ try {
   await A.tap(`[...document.querySelectorAll('#projects .pj-cust .linkish')].find((b) => b.textContent === 'Pick a customer')`);
   ok(await A.until(`[...document.querySelectorAll('#sheet .pj-pick-groups .chip')].map((b) => b.textContent).join('|') === 'Everyone|⚖️ Legal & accounting'`), 'Pick a customer has the groups to narrow it');
   await A.tap(`[...document.querySelectorAll('#sheet .pj-pick-groups .chip')].find((b) => b.textContent.includes('Legal'))`);
-  ok(await A.until(`[...document.querySelectorAll('#sheet .pj-pick-row:not(.new) b')].map((b) => b.textContent).join() === 'Ana Attorney'`), 'Legal shows only Ana');
+  ok(await A.until(`[...document.querySelectorAll('.pp .pj-pick-row:not(.new) b')].map((b) => b.textContent).join() === 'Ana Attorney'`), 'Legal shows only Ana');
   await A.ev(`document.querySelector('#sheet .sheet-close, #sheet [aria-label=Close]')?.click(); true`);
   // A member with Contacts on (2026-11-20, What members can use): sees the groups and people, can't change them.
   const st = await api('GET', '/state');

@@ -85,13 +85,17 @@ try {
   r = await olive('POST', `/records/${job.id}/services/${tune.id}`);
   ok(r.status === 404, 'another team doesn’t see the job: ' + r.status + ' ' + JSON.stringify(r.body));
 
-  // Removing: its lines go, its steps stay.
+  // Removing: its lines go, and so do its checklist steps (the owner, 2026-11-30: "the checklist comes with the
+  // service. If no service is selected there should be no checklist"), except a step another service on it also brings.
   await dana('POST', `/records/${job.id}/checklist/${checkF}`, { op: 'tick', itemId: x.values[checkF].items.find((i) => i.text === 'Seal joints').id });
   r = await luis('DELETE', `/records/${job.id}/services/${seal.id}`);
   ok(r.status === 200, 'Luis takes Duct sealing off: ' + r.status);
   x = await rec();
   ok(JSON.stringify(x.serviceIds) === JSON.stringify([tune.id]) && x.values[itemsF].rows.length === 2 && !x.values[itemsF].rows.some((row) => row.service === seal.id), 'its line is gone, the tune-up’s stay');
-  ok(x.values[checkF].items.some((i) => i.text === 'Seal joints' && i.done), 'its steps stay (work already listed, ticked or not)');
+  ok(!x.values[checkF].items.some((i) => i.text === 'Seal joints'), 'its own step goes with it, ticked or not: ' + JSON.stringify(x.values[checkF].items.map((i) => i.text)));
+  ok(x.values[checkF].items.some((i) => i.text === 'Replace filter') && x.values[checkF].items.some((i) => i.text === 'Check refrigerant'), 'a step the tune-up also brings (“Replace filter”) stays, and so do the tune-up’s');
+  ok(x.values[checkF].items.some((i) => i.text === 'Call ahead'), 'the job’s own step (not from a service) stays');
+  ok(/checklist/i.test(r.body?.note || ''), 'and it says its steps went: ' + r.body?.note);
   ok((await log())[0]?.kind === 'service' && /Duct sealing/.test(JSON.stringify((await log())[0])), 'the history says so');
   ok((await dana('DELETE', `/records/${job.id}/services/${seal.id}`)).status === 404, 'taking off one it doesn’t have: not on this job');
 
@@ -106,6 +110,7 @@ try {
   r = await dana('DELETE', `/records/${job.id}/services/${seal.id}`);
   x = await rec();
   ok(!x.values[itemsF].rows.some((row) => row.service === seal.id), 'a line added after the invoice was made isn’t invoiced: it goes');
+  ok(!x.serviceIds.length && JSON.stringify(x.values[checkF].items.map((i) => i.text)) === JSON.stringify(['Call ahead']), 'with no service left, no service’s steps are left: ' + JSON.stringify(x.values[checkF].items.map((i) => i.text)));
 
   // An accepted quote's lines stay as accepted.
   const j2 = (await dana('POST', `/projects/${p.id}/records`, { typeId: tp.id, values: { [tp.primary]: 'Ruiz house' } })).body;
