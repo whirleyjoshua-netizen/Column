@@ -56,6 +56,7 @@ import { agentsModule, AGENTS, AGENT_LIST, agentDef } from './agents.js';
 import { bookingsModule } from './bookings.js';
 import { shiftsModule } from './shifts.js';
 import { timeClockModule } from './timeclock.js';
+import { jobTimeModule } from './jobtime.js';
 import { servicesModule } from './services.js';
 import { checklistsModule } from './checklists.js';
 import { analyticsModule } from './analytics.js';
@@ -604,7 +605,7 @@ const toolsOf = (ws) => Object.fromEntries(TOOL_KEYS.map((k) => [k, ws.settings?
 // everything. A tool off for the whole team (toolsOf) stays off for everyone.
 const MEMBER_DEFAULTS = { contacts: false, projects: true, camps: true, docs: true, chat: true, column: true, templates: true, inventory: true, bills: true, meetings: true, map: true, vault: true, whiteboard: true, teamSchedule: false, teamKpis: false, agentBuild: true };
 const MEMBER_LABEL = { prices: 'Prices and job money', allJobs: 'Every job', quotes: 'Quotes', invoices: 'Invoices', budgets: 'Budgets', contacts: 'Contacts', projects: 'Boards', camps: 'Campaigns', docs: 'Folders & Docs', chat: 'Chat', column: 'Stacks', templates: 'Templates', inventory: 'Inventory', bills: 'Finance', meetings: 'Meeting notes', map: 'Map', vault: 'Vault', whiteboard: 'Whiteboard', teamSchedule: 'The team’s schedule', teamKpis: 'The team’s numbers (Analytics)', agentBuild: 'Building your own agents' };
-const MEMBER_ROUTES = { contacts: ['contacts', 'contact-groups'], projects: ['projects', 'project-templates', 'records', 'jobs', 'job-flows', 'job-items'], camps: ['board', 'playbooks'], docs: ['docs', 'folders', 'dirs', 'doc-templates'], column: ['stacks'], templates: ['msg-templates'], inventory: ['inventory'], bills: ['money', 'bills', 'budgets', 'finance'], meetings: ['meetings'], map: ['trips', 'pins', 'zones', 'mileage', 'map'], vault: ['vault'], whiteboard: ['boards'], teamSchedule: ['workload', 'forecast', 'hours'] };
+const MEMBER_ROUTES = { contacts: ['contacts', 'contact-groups'], projects: ['projects', 'project-templates', 'records', 'jobs', 'job-flows', 'job-items', 'job-time'], camps: ['board', 'playbooks'], docs: ['docs', 'folders', 'dirs', 'doc-templates'], column: ['stacks'], templates: ['msg-templates'], inventory: ['inventory'], bills: ['money', 'bills', 'budgets', 'finance'], meetings: ['meetings'], map: ['trips', 'pins', 'zones', 'mileage', 'map'], vault: ['vault'], whiteboard: ['boards'], teamSchedule: ['workload', 'forecast', 'hours'] };
 const memberAccessOf = (ws) => Object.fromEntries(Object.keys(MEMBER_DEFAULTS).map((k) => [k, typeof ws.settings?.memberAccess?.[k] === 'boolean' ? ws.settings.memberAccess[k] : MEMBER_DEFAULTS[k]]));
 // By role (the team audit, 2026-11-28, step 2): a role turns any switch on or off for the people who have it, and two
 // only a role gives: prices (job prices and money, sending quotes) and allJobs (see and change every job). One of
@@ -9740,6 +9741,8 @@ async function api(req, res, url) {
   }
   // The time clock (the team audit, step 7): clock in and out, timesheets, fixing a punch.
   if (a === 'clock') return TC.route(req, res, ws, auth, b, c);
+  // Job time: timers and time logged on a job, apart from the clock (server/jobtime.js).
+  if (a === 'job-time') return JT.route(req, res, ws, auth, b, c);
   if (a === 'hours' && m === 'GET') {
     if (!memberMay(ws, auth, 'teamSchedule')) return send(res, 403, { error: memberOff('teamSchedule') });
     const week = new URL(req.url, 'http://x').searchParams.get('week');
@@ -13748,6 +13751,16 @@ const POSTIZ = postizModule({ bind: OAUTH_BIND, db, save, broadcast, cleanText, 
 // Work shifts, usual hours and time off (shifts.js): the Team page's Shifts.
 const SHIFTS = shiftsModule({ db, save, broadcast, readJson, send, isAdmin, rid, cleanText, notify: (...a) => notify(...a), memberMay, memberOff, isDay, addDays, teamDay, keep: (...a) => RULES.keep(...a) });
 const TC = timeClockModule({ db, save, broadcast, rid, send, readJson, isAdmin, teamDay, PJ, jobLabel, cleanText, isDay });
+const JT = jobTimeModule({ db, save, broadcast, rid, send, readJson, isAdmin, teamDay, PJ, jobLabel, cleanText, isDay });
+// A job's labor for its costing: each person's job time on it where they have any, else their clocked time there.
+function laborMinutes(recId) {
+  const jt = JT.jobMinutes(recId), clock = TC.jobMinutes(recId);
+  if (!jt) return clock;
+  const out = new Map(clock || []);
+  for (const [m, n] of jt) out.set(m, n);
+  out.from = 'job time';
+  return out;
+}
 // Calendly and Cal.com (bookings.js): bookings land on contacts, and on a job's visits or the host's day.
 const visitKindFor = (title) => VISIT_KINDS.find((k) => k !== 'Visit' && new RegExp(`\\b${k}\\b`, 'i').test(title)) || 'Visit';
 const contactField = (rec) => { const p = db.projects[rec.projectId]; return typeOfP(p, rec.typeId)?.fields.find((f) => f.type === 'contact') || null; };
@@ -13978,7 +13991,7 @@ async function invRemind(ws, inv) {
   return tellCustomer(ws, rec, c, { ...msg, by: 'Kloomie' });
 }
 const DT = docTemplatesModule({ invoiceDataFor: (ws, id) => { const inv = db.invoices[id]; return inv && inv.wsId === ws.id ? INV.docOf(inv) : null; }, mayInvoices: (ws, auth) => mayDo(ws.id, auth.memberId, 'invoices'), quoteDataFor: (ws, recId) => PJ.quoteDataFor(ws, recId), quotePdfFor: (res, ws, recId) => PJ.quotePdfFor(res, ws, recId), mayQuotes: (ws, auth) => mayDo(ws.id, auth.memberId, 'quotes'), db, save, rid, readJson, send, isAdmin, broadcast, imageType, logoPath, logoUrl, brandOf, docsOf, fsp });
-const INV = invoicesModule({ emailIt: (...a) => invEmail(...a), remindSend: (...a) => invRemind(...a), sheetOf: (ws, data) => DT.sheet(ws, 'invoice', data), pdfOf: (ws, data) => DT.pdf(ws, 'invoice', data), sendPdf: DT.sendPdf, mayInvoice: (ws, auth) => isAdmin(auth) || mayDo(ws.id, auth.memberId, 'invoices'), clockMinutes: (recId) => TC.jobMinutes(recId), docsOf, bizHtml, onInvoice: (inv) => { JF.invoiceNews(inv); stepsSoon(inv.wsId); }, flowDueDays: (rec) => JF.dueDaysFor(rec), bindInvoice: (rec, inv, stepId) => JF.bindInvoice(rec, inv, stepId), proofUrl: (ws) => pagesProof(ws), stockCost: (recId) => STOCK.stockCost(recId), jobMoney: (recId) => jobMoney(recId), notifyAdmins: (...a) => notifyAdmins(...a), jobBack: (rec) => jobBack(rec), onPaymentGone: (...a) => QB.paymentGone(...a), db, save, broadcast, rid, hold, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall: stripe.callWith, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, publicUrl: PUBLIC_URL, emit: (...a) => { PJ.emit(...a); QB.soon(a[0]); try { eventFromHook(a[0], a[1], a[2], a[3]); } catch (e) { alarm('An automation event failed to build', e); } },
+const INV = invoicesModule({ emailIt: (...a) => invEmail(...a), remindSend: (...a) => invRemind(...a), sheetOf: (ws, data) => DT.sheet(ws, 'invoice', data), pdfOf: (ws, data) => DT.pdf(ws, 'invoice', data), sendPdf: DT.sendPdf, mayInvoice: (ws, auth) => isAdmin(auth) || mayDo(ws.id, auth.memberId, 'invoices'), clockMinutes: (recId) => laborMinutes(recId), docsOf, bizHtml, onInvoice: (inv) => { JF.invoiceNews(inv); stepsSoon(inv.wsId); }, flowDueDays: (rec) => JF.dueDaysFor(rec), bindInvoice: (rec, inv, stepId) => JF.bindInvoice(rec, inv, stepId), proofUrl: (ws) => pagesProof(ws), stockCost: (recId) => STOCK.stockCost(recId), jobMoney: (recId) => jobMoney(recId), notifyAdmins: (...a) => notifyAdmins(...a), jobBack: (rec) => jobBack(rec), onPaymentGone: (...a) => QB.paymentGone(...a), db, save, broadcast, rid, hold, cleanText, readJson, send, badRequest, escHtml, brandOf, logoUrl, teamDay, offline, seal, unseal, stripeCall: stripe.callWith, PJ, isAdmin, jobOfRecord, jobLabel, moveJob, publicUrl: PUBLIC_URL, emit: (...a) => { PJ.emit(...a); QB.soon(a[0]); try { eventFromHook(a[0], a[1], a[2], a[3]); } catch (e) { alarm('An automation event failed to build', e); } },
   // A payment is money in on the business's Finance, under the team's owner.
   addMoney: (ws, { amount, day, note, invoiceId = null }) => {
     const owner = ws.members.find((m) => m.role === 'owner') || ws.members[0];

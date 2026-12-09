@@ -7677,3 +7677,48 @@ body.wide.split-on:not(.split-full) #svcEd .cc-scrim { right: calc(var(--skd-w, 
 .jbi-acts { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .jbi-who { font-size: 13px; color: var(--muted); }
 @media (max-width: 600px) { .jbi-row { flex-wrap: wrap; } .jbi-acts { flex-direction: row; width: 100%; justify-content: flex-end; } }
+
+/* ---------- Job time (2026-12-09): the timer chip in the job card's head, and Work → Time ---------- */
+.jt-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 0; font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer; background: var(--face, var(--card)); color: var(--text); box-shadow: var(--press); white-space: nowrap; }
+.jt-chip:hover { color: var(--accent); }
+.jt-chip.on { background: linear-gradient(180deg, #2fc77a 0%, #12a05a 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), inset 0 -2px 0 rgba(0, 80, 40, .3), 0 6px 14px -6px rgba(18, 160, 90, .6); }
+.jt-chip.on small { opacity: .85; font-weight: 600; }
+.jt-chip b { font-variant-numeric: tabular-nums; }
+.jt-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 0 rgba(255, 255, 255, .7); animation: jtPulse 1.6s ease-out infinite; }
+@keyframes jtPulse { 0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, .7); } 70% { box-shadow: 0 0 0 7px rgba(255, 255, 255, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); } }
+.jt-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .jt-wrap { grid-template-columns: 1fr; } }
+.jt-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.jt-card { border-radius: 16px; padding: 14px 16px; background: var(--face, var(--card)); box-shadow: var(--lift); display: flex; flex-direction: column; gap: 10px; }
+.jt-timer.on { box-shadow: var(--lift), 0 0 0 2px rgba(18, 160, 90, .45); }
+.jt-timer-top { display: flex; align-items: center; gap: 12px; }
+.jt-orb { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: #fff; background: var(--gloss); box-shadow: var(--gloss-edge), var(--gloss-glow); flex: none; }
+.jt-timer.on .jt-orb { background: linear-gradient(180deg, #2fc77a 0%, #12a05a 100%); box-shadow: inset 0 -2px 0 rgba(0, 80, 40, .3), 0 6px 14px -6px rgba(18, 160, 90, .6); }
+.jt-orb svg { width: 22px; height: 22px; }
+.jt-timer-l { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.jt-timer-l small { color: var(--muted); font-size: 12px; }
+.jt-big { font-size: 28px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.jt-big.muted { color: var(--faint, var(--muted)); }
+.jt-go, .jt-stop { min-width: 92px; font-weight: 700; }
+.jt-stop { background: linear-gradient(180deg, #ff6b6b 0%, #e03131 100%); color: #fff; border: 0; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), inset 0 -2px 0 rgba(120, 0, 0, .3), 0 6px 14px -6px rgba(224, 49, 49, .6); }
+.jt-card input:not([type=checkbox]), .jt-card select { font: inherit; font-size: 13.5px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); min-width: 0; }
+.jt-log-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.jt-log-row .jt-hours { width: 120px; }
+.jt-totals { display: flex; gap: 12px; align-items: stretch; flex-wrap: wrap; }
+.jt-tot { padding: 8px 14px; border-radius: 12px; background: var(--accent-soft); display: flex; flex-direction: column; min-width: 92px; }
+.jt-tot small { color: var(--muted); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.jt-tot b { font-size: 20px; font-weight: 800; }
+.jt-people { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; flex: 1; }
+.jt-person { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 999px; background: var(--card); box-shadow: 0 0 0 1px var(--line); font-size: 12.5px; }
+.msg-av.jt-av { display: grid; place-items: center; position: static; width: 24px; height: 24px; font-size: 11px; border-radius: 50%; color: #fff; font-weight: 750; flex: none;
+  background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.75) 0 8%, color-mix(in srgb, var(--orb) 55%, #fff) 22%, var(--orb) 60%, color-mix(in srgb, var(--orb) 70%, #000) 100%); }
+.jt-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; }
+.jt-row { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-top: 1px solid var(--line); }
+.jt-row:first-child { border-top: 0; }
+.jt-row .msg-av.jt-av { width: 30px; height: 30px; font-size: 13px; }
+.jt-row-m { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.jt-row-note { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jt-dur { font-variant-numeric: tabular-nums; font-size: 14px; }
+.jt-dur.run { color: #12a05a; }
+.jt-bill { background: rgba(18, 160, 90, .12); color: #0b7a44; }
+.jt-bill.off { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--muted); }

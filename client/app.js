@@ -631,6 +631,11 @@
       // An owner or admin changed the team's services: fetched again when next needed (now, if Services is open).
       SVC.list = null;
       if (toolOpen === 'jobs' && JB.tab === 'services') jbRender();
+    } else if (msg.type === 'jobtime') {
+      // Someone's job time changed: the job's Time is fetched again if it's open, and my timer.
+      if (msg.recordId && JTM.byRec.has(msg.recordId)) { JTM.byRec.delete(msg.recordId); jtLoad(msg.recordId, true); }
+      JTM.runAt = 0;
+      jtMine(true);
     } else if (msg.type === 'clock') {
       // Someone clocked in or out (owners and admins hear it): the timesheets open are fetched again.
       if (TM.open && TM.tab === 'time') { TSH.at = 0; teamSoon(); }
@@ -19295,7 +19300,8 @@ Drag to move · pull the right edge to change how long` },
       h('select', { class: 'jc-stage', 'aria-label': 'Stage', onchange: (e) => prSet(p, r, sf, e.target.value || null) },
         cur ? null : h('option', { value: '' }, 'No stage'), sf.choices.map((c) => h('option', { value: c.id, selected: c.id === cur?.id }, c.label)))) : null;
     // extra: the Work tab's Checklist | Documentation switch, beside the stage on a wide screen (the owner, 2026-12-01).
-    const head = (title, extra = null) => h('div', { class: 'jc-head' }, h('span', { class: 'jc-orb', 'aria-hidden': 'true' }, t.icon || '🧰'), title, extra, pill);
+    // The job timer sits beside the stage (job time, 2026-12-09).
+    const head = (title, extra = null) => h('div', { class: 'jc-head' }, h('span', { class: 'jc-orb', 'aria-hidden': 'true' }, t.icon || '🧰'), title, extra, jtChip(r), pill);
     // The next visit that isn't done: the Schedule tile shows it in bold (tap to change it); with none, "Pick a date".
     const visits = PR.visits.get(r.id);
     if (!visits) loadVisits(r).then(() => renderProjects());
@@ -19432,18 +19438,135 @@ Drag to move · pull the right edge to change how long` },
   // "any checklist on the card should be from the service"). The trade template's own starting steps (no svc, not
   // hand) stay in the record but don't show; dropping them on the server is for the logic pass (JOBCARD-ROUND.md, Later).
   const jcStepShown = (x) => (Array.isArray(x.svc) && x.svc.length > 0) || !!x.hand;
+  // ----- Job time (the owner, 2026-12-09: "job time recording tool … for users to record time on a job, separate from a
+  // clock in to a timeclock"). On the job card: a timer in its head, and Work → Time with the timer, time logged by hand,
+  // the totals, and every entry. The time clock is apart from it (Team → Time clock). server/jobtime.js. -----
+  const JTM = { run: undefined, runAt: 0, byRec: new Map(), busy: new Set() };
+  const JT_IC = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5M12 2.5V5"/></svg>';
+  const jtHm = (min, entry) => { const m = Math.max(0, Math.round(min || 0)); const hh = Math.floor(m / 60), mm = m % 60; return hh ? `${hh}h${mm ? ' ' + mm + 'm' : ''}` : !m && entry ? '<1m' : `${mm}m`; };
+  const jtClock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60; return `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`; };
+  // My running timer (any job), fetched when needed and when job time changes.
+  function jtMine(force) {
+    if (!force && JTM.run !== undefined && Date.now() - JTM.runAt < 60_000) return JTM.run;
+    if (JTM.busy.has('mine')) return JTM.run || null;
+    JTM.busy.add('mine');
+    api('GET', '/job-time').then((x) => { JTM.run = x.running || null; JTM.runAt = Date.now(); prSoon(); }).catch(() => { JTM.run = null; }).finally(() => JTM.busy.delete('mine'));
+    return JTM.run || null;
+  }
+  function jtLoad(recId, force) {
+    if (!force && JTM.byRec.has(recId)) return JTM.byRec.get(recId);
+    if (JTM.busy.has(recId)) return JTM.byRec.get(recId) || null;
+    JTM.busy.add(recId);
+    api('GET', `/job-time?recordId=${encodeURIComponent(recId)}`).then((x) => { JTM.byRec.set(recId, x); JTM.run = x.running || null; JTM.runAt = Date.now(); prSoon(); })
+      .catch((e) => { JTM.byRec.set(recId, { entries: [], people: [], total: 0, billable: 0, error: e.message }); prSoon(); }).finally(() => JTM.busy.delete(recId));
+    return JTM.byRec.get(recId) || null;
+  }
+  const jtAfter = (recId, x) => { if (x && 'running' in x) { JTM.run = x.running; JTM.runAt = Date.now(); } JTM.byRec.delete(recId); jtLoad(recId, true); renderProjects(); };
+  async function jtStart(r, note) {
+    try { jtAfter(r.id, await api('POST', '/job-time/start', { recordId: r.id, note: note || '' })); } catch (e) { toast(e.message); }
+  }
+  async function jtStop(note) {
+    const was = JTM.run;
+    try { const x = await api('POST', '/job-time/stop', note ? { note } : {}); if (was) jtAfter(was.recordId, x); toast(`Stopped: ${jtHm(x.stopped?.minutes)} on ${x.stopped?.job || 'the job'}`); } catch (e) { toast(e.message); }
+  }
+  // The running timers on the page tick every second.
+  setInterval(() => { for (const el of document.querySelectorAll('[data-jt-start]')) el.textContent = jtClock(Date.now() - Number(el.dataset.jtStart)); }, 1000);
+  // The timer chip in the job card's head: Start on this job, or how long it's been running here, with Stop.
+  function jtChip(r) {
+    const run = jtMine();
+    if (run === undefined) return null;
+    const here = run && run.recordId === r.id;
+    return here
+      ? h('button', { type: 'button', class: 'jt-chip on', 'data-act': 'jt-chip-stop', title: 'Stop your timer on this job', onclick: () => jtStop() }, h('span', { class: 'jt-dot', 'aria-hidden': 'true' }), h('b', { 'data-jt-start': run.start }, jtClock(Date.now() - run.start)), h('small', {}, 'Stop'))
+      : h('button', { type: 'button', class: 'jt-chip', 'data-act': 'jt-chip-start', title: run ? `Your timer is on ${run.job}. Start here to switch it to this job.` : 'Start a timer on this job', onclick: () => jtStart(r) }, h('span', { html: JT_IC, 'aria-hidden': 'true' }), h('span', {}, 'Start timer'));
+  }
+  // Work → Time.
+  function jcwTime(p, t, r) {
+    const d = jtLoad(r.id);
+    const run = jtMine();
+    const here = run && run.recordId === r.id;
+    const me = S.me?.memberId;
+    // The timer.
+    const tNote = h('input', { class: 'jt-note-in', placeholder: here ? 'What you did (optional)' : 'What you’re doing (optional)', maxlength: 300, 'aria-label': 'Note', 'data-jt': 'note', value: here ? run.note || '' : '' });
+    const timer = h('section', { class: 'jt-card jt-timer' + (here ? ' on' : '') },
+      h('div', { class: 'jt-timer-top' },
+        h('span', { class: 'jt-orb', html: JT_IC, 'aria-hidden': 'true' }),
+        h('div', { class: 'jt-timer-l' }, h('small', {}, here ? 'Your timer on this job' : 'Timer'),
+          here ? h('b', { class: 'jt-big', 'data-jt-start': run.start, 'data-jt': 'elapsed' }, jtClock(Date.now() - run.start)) : h('b', { class: 'jt-big muted' }, '0:00:00')),
+        here ? h('button', { type: 'button', class: 'btn jt-stop', 'data-act': 'jt-stop', onclick: () => jtStop(tNote.value.trim()) }, '■ Stop')
+          : h('button', { type: 'button', class: 'btn primary-btn jt-go', 'data-act': 'jt-start', onclick: () => jtStart(r, tNote.value.trim()) }, '▶ Start')),
+      tNote,
+      run && !here ? h('p', { class: 'day-hint' }, `Your timer is running on ${run.job || 'another job'}. Starting here stops that one.`) : null,
+      h('p', { class: 'day-hint' }, 'Separate from the time clock: clocking in and out stays as it is.'));
+    // Logged by hand.
+    const hours = h('input', { class: 'jt-hours', placeholder: '1.5 or 1:30', inputmode: 'decimal', 'aria-label': 'Hours', 'data-jt': 'hours' });
+    const day = h('input', { type: 'date', value: todayKey(), max: todayKey(), 'aria-label': 'Day', 'data-jt': 'day' });
+    const note = h('input', { placeholder: 'What it was for', maxlength: 300, 'aria-label': 'Note', 'data-jt': 'log-note' });
+    const bill = h('input', { type: 'checkbox', checked: true, 'data-jt': 'billable' });
+    const who = amAdmin() ? h('select', { 'aria-label': 'Whose time', 'data-jt': 'who' }, (S.workspace.members || []).map((m) => h('option', { value: m.id, selected: m.id === me }, m.id === me ? 'Me' : m.name))) : null;
+    const log = h('section', { class: 'jt-card jt-log' }, h('div', { class: 'jcw-sec-h' }, h('h4', {}, 'Log time')),
+      h('div', { class: 'jt-log-row' }, hours, day, who),
+      note,
+      h('div', { class: 'jt-log-row' }, h('label', { class: 'pick small' }, bill, 'Billable'), h('span', { class: 'dz-gap' }),
+        h('button', { type: 'button', class: 'btn primary-btn', 'data-act': 'jt-log', onclick: async (e) => {
+          const b = e.currentTarget; b.disabled = true;
+          try { await api('POST', '/job-time', { recordId: r.id, hours: hours.value, day: day.value, note: note.value, billable: bill.checked, ...(who && who.value !== me ? { memberId: who.value } : {}) }); toast(`Logged ${hours.value}${/:/.test(hours.value) ? '' : 'h'}`); jtAfter(r.id); }
+          catch (er) { toast(er.message); b.disabled = false; }
+        } }, 'Add time')));
+    // Totals and every entry.
+    const entries = d?.entries || [];
+    const sum = h('section', { class: 'jt-card jt-sum' },
+      h('div', { class: 'jt-totals' },
+        h('div', { class: 'jt-tot' }, h('small', {}, 'Total'), h('b', { 'data-jt': 'total' }, jtHm(d?.total))),
+        h('div', { class: 'jt-tot' }, h('small', {}, 'Billable'), h('b', { 'data-jt': 'billable-total' }, jtHm(d?.billable))),
+        h('div', { class: 'jt-people' }, (d?.people || []).map((x) => h('span', { class: 'jt-person', 'data-jt-person': x.memberId, title: x.name }, h('span', { class: 'msg-av jt-av', style: `--orb:${personColor(x.name)}`, 'aria-hidden': 'true' }, String(x.name || '?').charAt(0).toUpperCase()), h('span', {}, `${x.name.split(' ')[0]} · ${jtHm(x.minutes)}`))))),
+      !d ? h('p', { class: 'day-hint' }, 'Loading…') : !entries.length ? h('p', { class: 'day-hint' }, 'No time on this job yet. Start the timer, or log time you’ve already done.') : h('ul', { class: 'jt-list' }, entries.map((e) => jtRow(r, e))));
+    return [h('div', { class: 'jt-wrap' }, h('div', { class: 'jt-col' }, timer, log), h('div', { class: 'jt-col' }, sum))];
+  }
+  function jtRow(r, e) {
+    const mine = e.memberId === S.me?.memberId;
+    const may = mine || amAdmin();
+    const edit = () => {
+      const hours = h('input', { value: e.start ? '' : (e.minutes / 60).toFixed(2).replace(/\.?0+$/, ''), placeholder: '1.5', disabled: !!e.start || null });
+      const start = e.start ? h('input', { type: 'datetime-local', value: new Date(e.start - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) }) : null;
+      const end = e.start && e.end ? h('input', { type: 'datetime-local', value: new Date(e.end - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) }) : null;
+      const n = h('input', { value: e.note || '', maxlength: 300 });
+      const b = h('input', { type: 'checkbox', checked: e.billable });
+      sheet('Change this time', [
+        e.start ? h('div', { class: 'row2' }, h('label', {}, 'Started', start), end ? h('label', {}, 'Stopped', end) : h('small', { class: 'muted' }, 'Still running')) : h('label', {}, 'Hours', hours),
+        h('label', {}, 'Note', n), h('label', { class: 'pick' }, b, 'Billable'),
+      ], async () => {
+        const body = { note: n.value, billable: b.checked };
+        if (e.start) { body.start = new Date(start.value).getTime(); if (end) body.end = new Date(end.value).getTime(); } else body.hours = hours.value;
+        await api('PATCH', `/job-time/${e.id}`, body);
+        jtAfter(r.id);
+      }, 'Save');
+    };
+    return h('li', { class: 'jt-row' + (e.running ? ' running' : ''), 'data-jt-entry': e.id },
+      h('span', { class: 'msg-av jt-av', style: `--orb:${personColor(e.name)}`, 'aria-hidden': 'true' }, String(e.name || '?').charAt(0).toUpperCase()),
+      h('div', { class: 'jt-row-m' },
+        h('div', {}, h('b', {}, e.name), h('small', { class: 'muted' }, ` · ${dueLabel(e.day)}${e.start ? ' · timer' : ''}`)),
+        e.note ? h('small', { class: 'jt-row-note' }, e.note) : null),
+      e.running ? h('b', { class: 'jt-dur run', 'data-jt-start': e.start }, jtClock(Date.now() - e.start)) : h('b', { class: 'jt-dur' }, jtHm(e.minutes, true)),
+      h('span', { class: 'kl-chip jt-bill' + (e.billable ? '' : ' off') }, e.billable ? 'Billable' : 'Not billable'),
+      may ? h('button', { type: 'button', class: 'jcw-more-b', html: JCW_IC.more, 'aria-label': 'More', 'data-act': 'jt-more', onclick: (ev) => openMenu(ev.currentTarget, [
+        { label: 'Change', run: edit },
+        { label: 'Delete', danger: true, run: async () => { try { await api('DELETE', `/job-time/${e.id}`); jtAfter(r.id); } catch (er) { toast(er.message); } } },
+      ]) }) : null);
+  }
+
   function jcWork(p, t, r, { richFields, notes, doc }) {
     const me = S.me?.memberId;
     const runs = amAdmin() || r.memberId === me || t.fields.some((x) => x.type === 'person' && r.values[x.id] === me);
-    const sub = PR.jcwSub === 'docs' ? 'docs' : PR.jcwSub === 'issues' ? 'issues' : 'list';
+    const sub = ['docs', 'issues', 'time'].includes(PR.jcwSub) ? PR.jcwSub : 'list';
     const undispod = jciOpenOf(r), blocking = undispod.some((i) => i.stop);
     const seg = h('div', { class: 'jcw-seg', role: 'tablist', 'aria-label': 'Work' },
-      [['list', 'Checklist', JCW_IC.list], ['docs', 'Documentation', JCW_IC.camera], ['issues', 'Issues', JCR_IC_ISSUE]].map(([k, label, ic]) => h('button', { type: 'button', role: 'tab', class: 'jcw-seg-b' + (k === sub ? ' on' : ''), 'aria-selected': String(k === sub), 'data-sub': k,
+      [['list', 'Checklist', JCW_IC.list], ['docs', 'Documentation', JCW_IC.camera], ['issues', 'Issues', JCR_IC_ISSUE], ['time', 'Time', JT_IC]].map(([k, label, ic]) => h('button', { type: 'button', role: 'tab', class: 'jcw-seg-b' + (k === sub ? ' on' : ''), 'aria-selected': String(k === sub), 'data-sub': k,
         onclick: () => { PR.jcwSub = k; store.set('jcwSub', k); if (k !== 'issues') PR.jciOpen = null; renderProjects(); } }, h('span', { html: ic, 'aria-hidden': 'true' }), label,
       k === 'issues' && undispod.length ? h('small', { class: 'clt-n' + (blocking ? ' alert' : ''), 'data-act': 'jci-badge', title: blocking ? 'An issue is stopping work' : 'Issues to dispo' }, String(undispod.length)) : null)));
     // The switch sits at the top of the Work tab on both pages, above the services (the owner, 2026-12-01: move it "to
     // top of card. doesnt make sense for them not to be").
-    return [seg, ...(sub === 'docs' ? jcwDocs(r, { notes, doc }) : sub === 'issues' ? jcwIssues(p, t, r) : jcwList(p, t, r, richFields, runs))];
+    return [seg, ...(sub === 'docs' ? jcwDocs(r, { notes, doc }) : sub === 'issues' ? jcwIssues(p, t, r) : sub === 'time' ? jcwTime(p, t, r) : jcwList(p, t, r, richFields, runs))];
   }
   function jcwList(p, t, r, richFields, runs) {
     // Services: a slim strip of chips, + Service tucked at its end (the same request as the Work tab's block).

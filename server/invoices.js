@@ -320,7 +320,7 @@ export function invoicesModule({ emailIt = null, remindSend = null, sheetOf = nu
     const hasActual = direct > 0;
     const pct = (n) => (price ? Math.round((n / price) * 1000) / 10 : 0);
     return { expenses: fin.expenses, income: fin.income, received: paid + fin.income, committed: fin.committed, entries: fin.entries, price, billed, paid,
-      quoted: quoted?.total || 0, materials, fromStock: stock, hours: Math.round((minutes / 60) * 100) / 100, hoursFrom: clock ? 'clock' : 'visits', unpricedHours: Math.round((unpriced / 60) * 100) / 100, visits, laborRate: rate, labor, overheadPct, overhead, cost,
+      quoted: quoted?.total || 0, materials, fromStock: stock, hours: Math.round((minutes / 60) * 100) / 100, hoursFrom: clock ? clock.from || 'clock' : 'visits', unpricedHours: Math.round((unpriced / 60) * 100) / 100, visits, laborRate: rate, labor, overheadPct, overhead, cost,
       hasActual, margin: hasActual ? price - cost : null, marginPct: hasActual ? pct(price - cost) : null,
       estimatedCost, estimatedMargin: estimatedCost ? price - estimatedCost : null, estimatedMarginPct: estimatedCost ? pct(price - estimatedCost) : null,
       rates: { team: rate, people: rates, overheadPct } };
