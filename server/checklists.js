@@ -105,5 +105,24 @@ export function checklistsModule({ db, save, rid, send, readJson, isAdmin, clean
       throw e;
     }
   }
-  return { route, itemsOf, pub };
+  // Checklists a trade brings (services.js loadTrade; the owner, 2026-12-09): each made with the same checks as one made
+  // by hand, tagged `from` so it's made once per team; one that's there already is used as it is. Answers { from: id }
+  // and how many were made; one broadcast for the lot.
+  function seed(ws, who, list) {
+    const ids = {};
+    let made = 0, count = Object.values(db.checklists).filter((x) => x.wsId === ws.id).length;
+    for (const c of list) {
+      if (ids[c.from]) continue;
+      const have = Object.values(db.checklists).find((x) => x.wsId === ws.id && x.from === c.from);
+      if (have) { ids[c.from] = have.id; continue; }
+      if (count >= MAX_LISTS) continue;
+      const x = { id: rid(), wsId: ws.id, byId: who.memberId, by: who.member, from: c.from, createdAt: Date.now(), updatedAt: Date.now(), ...fields({ name: c.name, items: c.items }, null) };
+      db.checklists[x.id] = x;
+      ids[c.from] = x.id;
+      made++; count++;
+    }
+    if (made) { save(); tell(ws); }
+    return { ids, made };
+  }
+  return { route, itemsOf, pub, seed };
 }

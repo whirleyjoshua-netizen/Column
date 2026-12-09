@@ -6528,3 +6528,9 @@ button.jc-m { cursor: pointer; } button.jc-m:hover { background: color-mix(in sr
 body:not(.wide) .jc-acts { grid-template-columns: 1fr; }
 body:not(.wide) .jc-head .pj-title { font-size: 19px; }
 #projects .pj-panel.jc .jc-pill > select.jc-stage { width: auto; max-width: 170px; min-width: 0; height: auto; padding: 0 16px 0 0; border: 0; border-radius: 0; box-shadow: none; background-color: transparent; color: inherit; }
+
+/* Services: your trade's services, ready-made (2026-12-09) */
+.svc-load { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; }
+.svc-load .day-hint { margin: 0; }
+.svc-trade-pick { max-width: 260px; }
+.svc-card small.svc-noprice { color: var(--accent, #6d3df5); font-weight: 600; }

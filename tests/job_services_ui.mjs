@@ -78,7 +78,7 @@ try {
   };
   ok(await openCard(a.token), 'Dana opens Chen house → Work: a Services block');
   const opts = `[...(document.querySelector('#projects .pj-svc-add')?.options || [])].map((o) => o.textContent).join('|')`;
-  ok(await A.ev(opts) === '+ Add a service|❄️ AC tune-up|🧰 Duct sealing', 'a menu of the team’s services: ' + await A.ev(opts));
+  ok(/^\+ Add a service\|❄️ AC tune-up\|🧰 Duct sealing(\|❄️ HVAC [a-z]+)*$/.test(await A.ev(opts)), 'a menu of the team’s services: ' + await A.ev(opts));
   await A.pick(`document.querySelector('#projects .pj-svc-add')`, tune.id);
   ok(await A.until(`[...document.querySelectorAll('#projects .pj-svc-chip')].some((x) => /AC tune-up/.test(x.textContent))`, 8000), 'picking AC tune-up: a chip for it');
   ok(await A.until(`/Check refrigerant/.test(document.querySelector('#projects .pj-panel').textContent) && /Clean coils/.test(document.querySelector('#projects .pj-panel').textContent)`, 8000), 'its steps on the job’s Checklist');
