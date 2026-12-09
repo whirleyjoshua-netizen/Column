@@ -101,6 +101,74 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
 
   const tell = (ws) => broadcast(ws.id, { type: 'services' });
 
+  // A service on a job that's already made (docs/plans/JOBCARD-ROUND.md, Phase A): POST /records/:id/services/:sid
+  // adds it, DELETE takes it off. One function for every path (the app and agents through /api/records, a key through
+  // /api/v1): the job's own rule decides who (whoever may change it), and a member may add one at the business's prices
+  // (the lines come from Money → Items, never from what they send). Adding puts its lines on the job's price lines
+  // (marked service: id) and its checklist steps on the job's Checklist, each step once. Removing takes off its lines
+  // that aren't taken (an accepted quote stays as accepted) or invoiced yet (on an invoice made after they were
+  // added); its steps stay, since they're work already listed. Each change goes in the job's history. Answers
+  // { status, body }, body.note saying what was left alone and why.
+  function onJob(ws, auth, rec, p, t, sid, add) {
+    if (!PJ.isJobT(t)) return { status: 400, body: { error: 'Services go on jobs.' } };
+    if (!PJ.mayEditJob(rec, auth, p, t)) return { status: 403, body: { error: 'Only whoever the job is assigned to, whoever made it, and team admins change its services.' } };
+    const ids = Array.isArray(rec.serviceIds) ? rec.serviceIds : [];
+    const lf = t.fields.find((f) => f.type === 'items'), kf = t.fields.find((f) => f.type === 'checklist');
+    const taken = rec.answer?.act === 'accept';
+    const by = auth.member;
+    const out = (note, s, what) => {
+      if (what) {
+        PJ.recordActivity(rec.id, { kind: 'service', what, name: s.name, note: note || '', by });
+        rec.updatedAt = Date.now();
+        PJ.recordNews(rec, 'record.updated', by);
+        save();
+      }
+      return { status: 200, body: { record: PJ.publicRecordOf(rec, PJ.viewOf(ws.id, auth.memberId)), ...(note ? { note } : {}) } };
+    };
+    if (add) {
+      const s = mine(ws, sid);
+      if (!s || s.archived) return { status: 404, body: { error: 'That service is gone. Pick again.' } };
+      if (ids.includes(s.id)) return out(null, s, null);
+      if (ids.length >= MAX_PER_JOB) return { status: 400, body: { error: `A job has up to ${MAX_PER_JOB} services.` } };
+      const parts = jobParts(ws, [s.id]); // throws 400 when one of its items was archived or deleted
+      let note = '';
+      if (lf && parts.rows.length) {
+        if (taken) note = 'The customer accepted the quote, so its lines stay as accepted: this service’s lines weren’t added.';
+        else {
+          const cur = rec.values[lf.id] && Array.isArray(rec.values[lf.id].rows) ? rec.values[lf.id] : { rows: [], taxRate: 0 };
+          const at = Date.now();
+          rec.values[lf.id] = { ...cur, rows: [...cur.rows, ...parts.rows.map((row) => ({ ...row, at }))] };
+        }
+      }
+      if (kf && parts.steps.length) {
+        const cur = rec.values[kf.id]?.items ? rec.values[kf.id].items : (kf.list || []).map((text, i) => ({ id: `s${i}`, text, done: false }));
+        const have = new Set(cur.map((x) => String(x.text).trim().toLowerCase()));
+        const more = parts.steps.filter((x) => !have.has(x.trim().toLowerCase())).map((text) => ({ id: rid(6), text, done: false }));
+        rec.values[kf.id] = { items: [...cur, ...more].slice(0, 100) };
+      }
+      rec.serviceIds = [...ids, s.id];
+      return out(note, s, 'added');
+    }
+    if (!ids.includes(sid)) return { status: 404, body: { error: 'That service isn’t on this job.' } };
+    const s = db.services[sid] || { name: 'A service' };
+    let note = '';
+    if (lf && rec.values[lf.id]?.rows?.some((row) => row.service === sid)) {
+      if (taken) note = 'The customer accepted the quote, so its lines stay as accepted.';
+      else {
+        // A line is invoiced when an invoice for this job (not voided) was made after it was added (lines from before
+        // this was kept have no time: any invoice counts).
+        const invs = Object.values(db.invoices || {}).filter((x) => x.recordId === rec.id && x.status !== 'void');
+        const invoiced = (row) => invs.some((x) => x.createdAt >= (row.at || 0));
+        const rows = rec.values[lf.id].rows;
+        const keep = rows.filter((row) => row.service !== sid || invoiced(row));
+        if (keep.some((row) => row.service === sid)) note = 'Its lines that are on an invoice stay.';
+        rec.values[lf.id] = { ...rec.values[lf.id], rows: keep };
+      }
+    }
+    rec.serviceIds = ids.filter((x) => x !== sid);
+    return out(note, s, 'removed');
+  }
+
   async function route(req, res, ws, auth, b) {
     const m = req.method;
     const prices = PJ.seesPrices(ws.id, auth.memberId);
@@ -140,5 +208,5 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
     }
   }
 
-  return { route, jobParts, pub };
+  return { route, jobParts, pub, onJob };
 }

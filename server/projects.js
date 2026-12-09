@@ -354,7 +354,7 @@ export const TEMPLATES = {
   },
 };
 
-export function projectsModule({ quoteSheet = null, quotePdf = null, quoteFile = null, depositMake = null, depositOf = null, trashRecord = null, mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, onStageRenamed = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
+export function projectsModule({ jobService = null, quoteSheet = null, quotePdf = null, quoteFile = null, depositMake = null, depositOf = null, trashRecord = null, mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, onStageRenamed = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
   const bad = (msg) => badRequest(msg);
   db.projects ||= {};
   db.records ||= {};
@@ -2762,6 +2762,14 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:16px}
     }
     const rec = rid_ && db.records[rid_];
     if (!rec || rec.projectId !== p.id || rec.typeId !== t.id || !seesJob(rec, auth.memberId, p, t)) return send(res, 404, { error: 'No record with that id in this list.' });
+    // A service on the job (services.js onJob): the same rule as in the app.
+    if (sub2 === 'services' && parts[6] && !parts[7]) {
+      if (m !== 'POST' && m !== 'DELETE') return send(res, 405, { error: 'Use POST to add a service or DELETE to take it off.' });
+      write();
+      if (!jobService) return send(res, 404, { error: 'Not found.' });
+      const out = jobService(ws, auth, rec, p, t, parts[6], m === 'POST');
+      return send(res, out.status, out.status === 200 ? { ...outRecord(ws, p, t, rec, viewOf(ws.id, auth.memberId)), ...(out.body.note ? { note: out.body.note } : {}) } : out.body);
+    }
     if (sub2 === 'timeline') {
       if (m === 'GET') return send(res, 200, { timeline: logFor(rec, auth.memberId).map(({ memberId, ...e }) => ({ ...e, at: new Date(e.at).toISOString() })) });
       if (m === 'POST') {

@@ -19345,6 +19345,7 @@ Drag to move · pull the right edge to change how long` },
     const work = () => [
       job ? h('div', { class: 'btns pj-clock' }, clockLoad() ? clockBtn(r.id, null, 'btn small') : null, h('button', { class: 'btn small pj-payhere', 'data-act': 'payhere', onclick: () => payHere(r) }, '💳 Let the customer pay')) : null,
       custFields.length ? prVisits(p, t, r) : null,
+      job ? jobServicesBlock(p, t, r) : null,
       prActivity(p, t, r, 'work'),
       !camps.length && !jobTasks.length ? h('p', { class: 'day-hint' }, 'No campaign or tasks yet. Start one with + Campaign on the Overview, and its steps show here.') : null,
       ...richFields.filter((f) => f.type !== 'materials').map((f) => prRichBlock(p, t, r, f)),
@@ -19505,7 +19506,7 @@ Drag to move · pull the right edge to change how long` },
     }
     return PR.logs.get(r.id);
   }
-  const ACT_IC = { held: '⏸', override: '⚑', created: '✦', change: '↻', call: '☏', email: '✉', meeting: '👥', note: '📝', task: '✓', quote: '🧾', sign: '✍️', move: '📍', reveal: '🔒' };
+  const ACT_IC = { held: '⏸', override: '⚑', created: '✦', change: '↻', call: '☏', email: '✉', meeting: '👥', note: '📝', task: '✓', quote: '🧾', sign: '✍️', move: '📍', reveal: '🔒', service: '🧰' };
   function prLogLine(e) {
     // An automation's own lines say so (the owner, 2026-11-17: which action moved a job on, or was held back).
     const who = e.auto ? h('b', { class: 'pj-tl-auto', title: 'An automation' }, `⚙ The automation “${e.by || 'Automation'}”`) : h('b', {}, e.by || 'Someone');
@@ -19516,6 +19517,7 @@ Drag to move · pull the right edge to change how long` },
       change: [who, ` changed ${e.field}: `, h('s', {}, e.from || 'empty'), ' → ', h('b', {}, e.to || 'empty')],
       move: [who, ' moved it', e.from ? [' from ', h('s', {}, e.from)] : null, ' to ', h('b', {}, e.to || 'a spot on the map')],
       reveal: [who, ` looked at the ${String(e.what || 'locked field').toLowerCase()}`],
+      service: [who, e.what === 'removed' ? ' took off the service ' : ' added the service ', h('b', {}, e.name || '')],
       call: [who, ' called', e.outcome ? [' · ', h('span', { class: 'pj-out' }, e.outcome)] : null, e.campaign ? h('small', {}, ` · ${e.campaign}`) : null],
       email: [who, ' emailed', e.campaign ? h('small', {}, ` · ${e.campaign}`) : null],
       meeting: [who, ' met with them'],
@@ -21058,6 +21060,35 @@ Drag to move · pull the right edge to change how long` },
   }
   const svcLen = (m) => (!m ? '' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
   // A job's usual length from its services (for booking its visit), 0 when it has none.
+  // A job's services on its card (docs/plans/JOBCARD-ROUND.md, Phase A; the owner, 2026-11-29: "when a service is created
+  // it should show up under the work tab on the job card. Services, with a drop down to choose from what the admins have
+  // selected"). Chips for the services it's for (✕ takes one off) and a menu of the team's live services to add one:
+  // POST/DELETE /records/:id/services/:sid, which puts its lines on the price lines and its steps on the Checklist (the
+  // server decides who may, the same people who change the job). Members add at the business's prices, never seeing one.
+  function jobServicesBlock(p, t, r) {
+    const me = S.me?.memberId;
+    const runs = amAdmin() || r.memberId === me || t.fields.some((x) => x.type === 'person' && r.values[x.id] === me);
+    const box = h('div', { class: 'pj-svcs', 'data-svcs': r.id }, h('h4', {}, 'Services'));
+    if (!SVC.list) { svcLoad().then(() => prSoon()); box.append(h('p', { class: 'day-hint' }, 'Loading…')); return box; }
+    const on = r.serviceIds || [];
+    const change = async (method, sid, el) => {
+      if (el) el.disabled = true;
+      const y = await prCall(method, `/records/${r.id}/services/${sid}`);
+      if (y?.record) { prUpsertRecord(y.record); Object.assign(r, y.record); PR.logs?.delete?.(r.id); if (y.note) toast(y.note); renderProjects(); } else if (el) el.disabled = false;
+    };
+    const chips = on.map((id) => {
+      const x = SVC.list.find((z) => z.id === id);
+      return h('span', { class: 'pj-svc-chip', 'data-svc': id }, h('span', {}, `${x?.icon || '🧰'} ${x?.name || 'A service that was removed'}`),
+        runs ? h('button', { type: 'button', class: 'pj-svc-x', 'aria-label': `Take ${x?.name || 'it'} off this job`, title: 'Take it off (its lines that aren’t invoiced go; its checklist steps stay)', onclick: (e) => change('DELETE', id, e.currentTarget) }, '×') : null);
+    });
+    const left = SVC.list.filter((x) => !on.includes(x.id));
+    const pick = runs && left.length ? h('select', { class: 'pj-svc-add', 'aria-label': 'Add a service' },
+      h('option', { value: '' }, '+ Add a service'), left.map((x) => h('option', { value: x.id }, `${x.icon || '🧰'} ${x.name}`))) : null;
+    if (pick) pick.addEventListener('change', () => { if (pick.value) change('POST', pick.value, pick); });
+    box.append(h('div', { class: 'pj-svc-row' }, ...chips, pick,
+      !on.length && !pick ? h('small', { class: 'muted' }, SVC.list.length ? 'No services on this job.' : amAdmin() ? 'No services yet: add them in Jobs → Services.' : 'Your team hasn’t added services yet.') : null));
+    return box;
+  }
   const svcMinutesOf = (r) => (r?.serviceIds || []).reduce((n, id) => n + (SVC.list?.find((x) => x.id === id)?.minutes || 0), 0);
   const JB = { tab: store.get('jbTab', 'jobs'), jobs: null, flows: null, items: null, q: '', flow: '', edit: null, loading: false, runs: new Map(), runBusy: new Set(), pick: {}, ov: null, clients: null, move: null, pipe: null, cq: '', sched: store.get('jbSched', 'day'), day: todayKey(), wk: null, mv: store.get('jbMapView', 'today'), mday: todayKey(), mund: false, mwho: '', mp: null };
   const JB_KIND = { client: ['👤', 'Add client info'], details: ['📝', 'Add job info'], book: ['🗓', 'Book a visit'], remind: ['🔔', 'Visit reminder'], omw: ['🚗', 'On my way'], work: ['🧰', 'Do the work'], signoff: ['✍️', 'Customer signs off'], quote: ['📨', 'Send the quote'], invoice: ['🧾', 'Send the invoice'], payment: ['💵', 'Collect payment'], review: ['⭐', 'Review request'], tasks: ['☑️', 'Tasks'], campaign: ['🚀', 'Run a campaign'], gearOut: ['📤', 'Gear check-out'], gearIn: ['📥', 'Gear check-in'], custom: ['⭐', 'Your own step'] };

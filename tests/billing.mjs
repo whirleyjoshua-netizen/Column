@@ -33,8 +33,8 @@ const fake = http.createServer(async (req, res) => {
 });
 await new Promise((r) => fake.listen(SP, '127.0.0.1', r));
 let srv;
-const start = async () => {
-  srv = spawn('node', ['index.js'], { cwd: new URL('../server', import.meta.url).pathname, env: { ...process.env, PORT: String(PORT), PUBLIC_URL: B, DATA_DIR: DIR, MAIL_OUTBOX: '1', DATABASE_URL: '', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_PRICE: 'price_seat', STRIPE_WEBHOOK_SECRET: WHSEC, STRIPE_API: `http://127.0.0.1:${SP}` }, stdio: ['ignore', 'pipe', 'pipe'] });
+const start = async (more = {}) => {
+  srv = spawn('node', ['index.js'], { cwd: new URL('../server', import.meta.url).pathname, env: { ...process.env, ...more, PORT: String(PORT), PUBLIC_URL: B, DATA_DIR: DIR, MAIL_OUTBOX: '1', DATABASE_URL: '', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_PRICE: 'price_seat', STRIPE_WEBHOOK_SECRET: WHSEC, STRIPE_API: `http://127.0.0.1:${SP}` }, stdio: ['ignore', 'pipe', 'pipe'] });
   srv.log = ''; srv.stdout.on('data', (d) => (srv.log += d)); srv.stderr.on('data', (d) => (srv.log += d));
   srv.exited = new Promise((r) => srv.on('exit', r));
   for (let i = 0; i < 100; i++) { try { if ((await fetch(B + '/api/health')).ok) return; } catch {} await sleep(150); }
@@ -121,6 +121,23 @@ try {
   r = await J('GET', '/api/billing');
   ok(r.body.state === 'ended' && r.body.readOnly, 'a cancelled subscription makes the team read-only again');
   ok(/subscription has ended/.test((await J('POST', '/api/tasks', { text: 'x' })).body.error), 'saying the subscription ended');
+
+  // Teams Kloomie keeps free (its own, the owner 2026-12-07): their ids in COMP_TEAMS, no trial and never read-only.
+  r = await call()('POST', '/api/auth', { mode: 'create', workspace: 'Ours ' + t, name: 'Kim', email: `kim${t}@t.test`, password: 'longenough1', device: 'Mac', deviceId: 'd9' });
+  const O = call(r.body.token), ourId = r.body.workspace.id;
+  ok((await O('GET', '/api/billing')).body.state === 'trial', '(setup) a second team starts on the trial');
+  await stop();
+  const db3 = JSON.parse(fs.readFileSync(DIR + '/db.json', 'utf8'));
+  db3.workspaces[ourId].billing.trialEnds = Date.now() - 1000;
+  fs.writeFileSync(DIR + '/db.json', JSON.stringify(db3));
+  await start({ COMP_TEAMS: ` nope, ${ourId} ` });
+  r = await O('GET', '/api/billing');
+  ok(r.body.state === 'free' && !r.body.readOnly, 'a team named in COMP_TEAMS is free, even past its trial');
+  ok((await O('POST', '/api/tasks', { text: 'Ours' })).status === 200, 'and works');
+  ok((await J('GET', '/api/billing')).body.state === 'ended', 'other teams are billed as before');
+  await stop();
+  await start();
+  ok((await O('GET', '/api/billing')).body.readOnly, 'taken off COMP_TEAMS, it is billed again');
 
   // teams from before billing
   await stop();

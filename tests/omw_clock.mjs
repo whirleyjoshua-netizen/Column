@@ -51,8 +51,10 @@ try {
   const sent = mails('on-my-way');
   ok(sent.length === 1, 'the email went, once');
   // The text says "3:40 PM", the email "3:40pm": the same arrival time.
-  const hm = shown.match(/around (\d{1,2}:\d{2})/)?.[1];
-  const mailed = (sent[0]?.text || '').match(/around (\d{1,2}:\d{2})/)?.[1];
+  // On the hour it's "5pm", with no minutes (fmtMinutes), so the time is matched with or without them.
+  const at = (x) => x.match(/around (\d{1,2}(?::\d{2})?\s?[ap]\.?m)/i)?.[1].toLowerCase().replace(/[\s.]/g, '');
+  const hm = at(shown);
+  const mailed = at(sent[0]?.text || '');
   ok(!!hm && hm === mailed, 'with the arrival time that was shown: ' + hm + ' / ' + mailed);
   ok(!/TypeError|ReferenceError/.test(srv.log), 'no server errors');
 } catch (e) { ok(false, 'threw: ' + e.stack); }

@@ -6436,6 +6436,13 @@ body:not(.wide) .ld-reply-form { grid-template-columns: 1fr; }
 /* A short question in the middle of the page, as tall as what's in it (sheet(…, { center: true }); the owner, 2026-11-29). */
 body.wide .sheet-wrap:has(> .sheet-center) { inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(23, 21, 31, .28); }
 body.wide .sheet-wrap > .sheet.sheet-center { width: min(560px, 100%); max-width: 560px; height: auto; max-height: min(80vh, 720px); overflow-y: auto; border-radius: 18px; border: 1px solid var(--line); padding: 18px 22px 20px; animation: pop .16s ease-out; }
+/* A job's services on its Work tab (JOBCARD-ROUND Phase A): chips, ✕ to take one off, a menu to add one. */
+.pj-svcs h4 { margin: 4px 0 6px; }
+.pj-svc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pj-svc-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 10px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 9%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); font-size: 13px; font-weight: 600; }
+.pj-svc-x { border: 0; background: none; width: 20px; height: 20px; border-radius: 50%; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; }
+.pj-svc-x:hover { background: var(--card-hover); color: var(--text); }
+.pj-svc-add { max-width: 220px; border-radius: 999px; padding: 4px 10px; }
 
 /* ---------- Tools → Checklist (JOBCARD-ROUND.md Phase A) ---------- */
 #tool .cls-tabs { margin-bottom: 14px; }
