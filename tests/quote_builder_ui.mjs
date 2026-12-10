@@ -61,8 +61,8 @@ try {
   await A.ev(`document.querySelector('#tool [data-fin=quotes]').click(); true`);
   await A.until(`!!document.querySelector('#tool [data-act=new-quote]')`, 8000);
   await A.ev(`document.querySelector('#tool [data-act=new-quote]').click(); true`);
-  await A.until(`[...document.querySelectorAll('#sheet .pj-pick-row')].some((b) => /Ann Olsen/.test(b.textContent))`, 8000);
-  await A.ev(`[...document.querySelectorAll('#sheet .pj-pick-row')].find((b) => /Ann Olsen/.test(b.textContent)).click(); true`);
+  await A.until(`[...document.querySelectorAll('#sheet .pj-pick-row, .pp .pj-pick-row')].some((b) => /Ann Olsen/.test(b.textContent))`, 8000);
+  await A.ev(`[...document.querySelectorAll('#sheet .pj-pick-row, .pp .pj-pick-row')].find((b) => /Ann Olsen/.test(b.textContent)).click(); true`);
   ok(await A.until(`!!document.querySelector('#tool .qb .pj-items') && document.querySelector('#tool .qb-who b')?.textContent === 'Ann Olsen'`, 10000), '+ New quote opens the quote builder for Ann');
   ok(await A.until(`!!document.querySelector('#tool .qb-sheet .dl-page') && document.querySelector('#tool .qb-sheet').textContent.includes('Ann Olsen') && document.querySelector('#tool .qb-sheet').textContent.includes('Ada Heating')`, 8000), 'beside it, the quote as Ann will see it, with the business');
   // Its title, typed at the top.

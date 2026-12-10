@@ -100,14 +100,19 @@ try {
 
   // ---- the card ----
   const job = (await api('POST', '/jobs', { flowId: flow.id, values: { job: 'Ann · install', [statusF.id]: choice('New') } })).job;
+  await api('PATCH', `/projects/${p.id}`, { flowId: null }); // a job on no flow: the board set to No flow first (flow_auto covers a board's own flow)
   const loose = await api('POST', `/projects/${p.id}/records`, { typeId: tp.id, values: { job: 'By hand', [statusF.id]: choice('Scheduled') } });
   await openJobIn(job.id);
-  ok(await A.until(`!!document.querySelector('#projects .pf-box[data-phase=New] [data-pf="${year.key}"].need')`, 8000), 'the job’s card starts with New’s fields, Year built flagged as still needed');
-  ok(await A.ev(`document.querySelector('#projects .pf-box .pf-left')?.textContent.includes('1 required left') && !!document.querySelector('#projects details.pf-more')`), 'it says how many are left, and the rest is under More details');
+  // The owner's job card (2026-11-30): Job details lists the job's answers, what this phase asks for marked This stage, or
+  // Needed now when it's required and empty, with how many are needed.
+  const detRow = (id) => `document.querySelector('#projects .jcd-row[data-field="${id}"]')`;
+  ok(await A.until(`!!${detRow(year.id)}?.classList.contains('need') && /Needed now/.test(${detRow(year.id)}.textContent)`, 8000), 'the job’s card: Job details flags Year built (New asks for it) as Needed now');
+  ok(await A.ev(`(document.querySelector('#projects .jcd-needs')?.textContent || '').includes('1 needed')`), 'it says how many are needed');
   await shot('2-card-new');
   await api('POST', `/jobs/${job.id}/steps/${sid('Measure')}/done`);
   await api('PATCH', '/records/' + job.id, { values: { [year.id]: 1999 } });
-  ok(await A.until(`!!document.querySelector('#projects .pf-box[data-phase=Scheduled] [data-pf=units].need')`, 8000), 'in Scheduled, the card asks for the flow’s Units');
+  const unitsId = (await typeNow()).fields.find((f) => f.key === 'units').id;
+  ok(await A.until(`!!${detRow(unitsId)}?.classList.contains('need')`, 8000), 'in Scheduled, the card asks for the flow’s Units');
   ok(await A.until(`(document.querySelector('#projects .jb-missing')?.textContent || '').includes('Units')`, 6000), 'and the flow says Quote it waits for Units: ' + await A.ev(`document.querySelector('#projects .jb-card')?.textContent.slice(0, 300)`));
   await shot('3-card-scheduled');
   await openJobIn(loose.id).catch(() => {});

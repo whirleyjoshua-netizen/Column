@@ -93,6 +93,7 @@ try {
   const flow = async (name, steps) => {
     const f = (await rico('POST', '/job-flows', { name, list: { projectId: p.id, typeId: tp.id }, whoCreates: 'admins', steps })).body;
     const y = await rico('POST', `/job-flows/${f?.id}/publish`);
+    for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
     ok(y.status === 200, `(setup) “${name}” published ${y.body?.error || ''}`);
     return { id: f.id, sid: (i) => y.body?.version?.body?.steps[i]?.id };
   };

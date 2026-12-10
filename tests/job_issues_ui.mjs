@@ -133,8 +133,9 @@ try {
   await sub('list');
   ok(/locked/.test(await A.ev(`${stepRow('Swap the breaker')}?.className || ''`)), 'resolved is not dispo’d: the next step is still locked');
 
-  // Dispo: fixed, with a note.
+  // Dispo: fixed, with a note. Jobs → Issues lists one stage at a time; this one is under Resolved now.
   await jobsTab('issues');
+  await A.tap(`document.querySelector('#tool .jbi-seg [data-stage=resolved]')`);
   await A.tap(`document.querySelector('#tool [data-act=jbi-dispo]')`);
   await A.tap(`[...document.querySelectorAll('.pp .pj-pick-row')].find((b) => /Fixed on site/.test(b.textContent))`);
   await A.until(`!!document.querySelector('#sheet:not(.hidden) textarea')`, 4000);
@@ -150,7 +151,10 @@ try {
   await sub('list');
   ok(await A.until(`!/locked/.test(${stepRow('Swap the breaker')}?.className || 'locked')`, 6000), 'the steps are unlocked');
   for (let k = 0; k < 8; k++) { const left = await A.ev(`document.querySelectorAll('#projects .pj-panel.jc .jcw-hero .jcw-row:not(.done):not(.skip) .jcw-hit').length`); if (!left) break; await A.tap(`document.querySelector('#projects .pj-panel.jc .jcw-hero .jcw-row:not(.done):not(.skip) .jcw-hit')`); await sleep(700); }
-  ok((await stepsOf()).filter((x) => !x.skip).every((x) => x.done), 'every step ticks on the server');
+  // The card shows the steps a service brought or someone added (svc / hand); the board's default steps are still seeded
+  // on the server and hidden (JOBCARD-ROUND.md, the logic pass, step 4 stops that).
+  let allDone = false; for (let i = 0; i < 20 && !allDone; i++) { allDone = (await stepsOf()).filter((x) => !x.skip && (x.svc || x.hand)).every((x) => x.done); if (!allDone) await sleep(250); }
+  ok(allDone, 'every step on the card ticks on the server');
   ok(await A.until(`document.querySelector('#projects .pj-panel.jc [data-act=jcw-complete]')?.disabled === false`, 6000), 'Mark work complete is enabled');
   ok(A.errors.length === 0, 'no errors on the page' + (A.errors.length ? ': ' + A.errors.join(' | ').slice(0, 300) : ''));
 } catch (e) {

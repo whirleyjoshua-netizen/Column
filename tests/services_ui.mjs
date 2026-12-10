@@ -58,7 +58,7 @@ try {
   await A.ev(`localStorage.setItem('column.token', ${JSON.stringify(JSON.stringify(a.token))}); location.reload(); true`);
   await A.until(`!!document.querySelector('#workTabs [data-tab=jobs]')`, 15000);
   await A.ev(`document.querySelector('#workTabs [data-tab=jobs]').click(); true`);
-  ok(await A.until(`['jobs', 'map', 'services', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'an owner’s Jobs has Jobs, Map, Services and Job Flows');
+  ok(await A.until(`['jobs', 'map', 'issues', 'services', 'flows'].join() === [...document.querySelectorAll('#tool [data-jb]')].map((x) => x.dataset.jb).join()`), 'an owner’s Jobs has Jobs, Map, Services and Job Flows');
 
   // Making a service.
   await A.tap(TOOL('[data-jb=services]'));
@@ -125,10 +125,12 @@ try {
   ok(rec && (rec.values[checkF]?.items || []).map((x) => x.text).join('|') === 'Check refrigerant|Replace filter' && rec.serviceIds?.[0] === svc.id, 'its checklist is the service’s, and it knows its service');
 
   // Booking its visit: the service's 1 h 30 min.
-  const BOOK = `[...document.querySelectorAll('#projects .pj-job-blk button')].find((b) => /Schedule a visit/.test(b.textContent))`;
-  await A.tap(`document.querySelector('#projects [data-tab=work]')`);
+  // The owner's job card: the Overview's Schedule tile picks a day and time; More options opens the visit sheet.
+  const BOOK = `document.querySelector('#projects .pj-panel [data-act=jc-schedule]')`;
+  await A.tap(`document.querySelector('#projects [data-tab=overview]')`);
   if (await A.until(`!!(${BOOK})`, 8000)) {
     await A.tap(BOOK);
+    await A.tap(`document.querySelector('.jqs [data-act=jqs-more]')`);
     ok(await A.until(`(() => { const t = [...document.querySelectorAll('#sheet input[type=time]')]; if (t.length < 2) return false; const m = (v) => +v.slice(0, 2) * 60 + +v.slice(3, 5); return m(t[1].value) - m(t[0].value) === 90; })()`), 'a new visit lasts the service’s 1 h 30 min');
     for (const type2 of ['keyDown', 'keyUp']) await A.cmd('Input.dispatchKeyEvent', { type: type2, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   } else ok(false, 'the open job has a way to book a visit');
@@ -136,7 +138,7 @@ try {
   // + Add a service on a job's price lines (Pat Lee's job, open): its lines again, after the two it has.
   await sleep(400);
   await A.tap(`document.querySelector('#projects [data-tab=finance]')`);
-  await A.tap(`[...document.querySelectorAll('#projects .pj-subtab')].find((b) => b.textContent.trim() === 'Quote')`);
+  await A.tap(`document.querySelector('#projects .jcfin-b[data-fin=quote]')`);
   if (await A.until(`!!document.querySelector('#projects .pj-from-svc')`, 8000)) {
     await A.tap(`document.querySelector('#projects .pj-from-svc')`);
     await A.tap(`[...document.querySelectorAll('#menu button, .menu button, [role=menu] button')].find((b) => /AC tune-up/.test(b.textContent))`);

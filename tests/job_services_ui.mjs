@@ -74,26 +74,31 @@ try {
     await A.ev(`[...document.querySelectorAll('#projects .pj-card-r, #projects .pj-open')].find((x) => /Chen house/.test(x.textContent)).click(); true`);
     await A.until(`!!document.querySelector('#projects .pj-panel [data-tab=work]')`, 10000);
     await A.ev(`document.querySelector('#projects .pj-panel [data-tab=work]').click(); true`);
-    return A.until(`!!document.querySelector('#projects .pj-panel .pj-svcs .pj-svc-row')`, 10000);
+    return A.until(`!!document.querySelector('#projects .pj-panel .pj-svcs')`, 10000);
   };
-  ok(await openCard(a.token), 'Dana opens Chen house → Work: a Services block');
-  const opts = `[...(document.querySelector('#projects .pj-svc-add')?.options || [])].map((o) => o.textContent).join('|')`;
-  ok(await A.ev(opts) === '+ Add a service|❄️ AC tune-up|🧰 Duct sealing', 'a menu of the team’s services: ' + await A.ev(opts));
-  await A.pick(`document.querySelector('#projects .pj-svc-add')`, tune.id);
-  ok(await A.until(`[...document.querySelectorAll('#projects .pj-svc-chip')].some((x) => /AC tune-up/.test(x.textContent))`, 8000), 'picking AC tune-up: a chip for it');
+  ok(await openCard(a.token), 'Dana opens Chen house → Work: its services strip (the owner’s job card)');
+  // + Add a service opens a menu of the team’s services not on the job yet.
+  const menuOpts = async () => { await A.ev(`(document.querySelector('#projects .pj-svcs [data-act=jcw-add-svc]') || document.querySelector('#projects [data-act=jcw-empty-svc]')).click(); true`); await A.until(`document.querySelectorAll('#menu button').length > 0`, 4000); const o = await A.ev(`[...document.querySelectorAll('#menu button')].map((b) => b.textContent).join('|')`); return o; };
+  const opts1 = await menuOpts();
+  ok(opts1 === '❄️ AC tune-up|🧰 Duct sealing', 'a menu of the team’s services: ' + opts1);
+  await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => /AC tune-up/.test(b.textContent)).click(); true`);
+  ok(await A.until(`[...document.querySelectorAll('#projects .pj-svcs .jcw-chip')].some((x) => /AC tune-up/.test(x.textContent))`, 8000), 'picking AC tune-up: a tile for it');
   ok(await A.until(`/Check refrigerant/.test(document.querySelector('#projects .pj-panel').textContent) && /Clean coils/.test(document.querySelector('#projects .pj-panel').textContent)`, 8000), 'its steps on the job’s Checklist');
   let x = await recNow();
   ok(JSON.stringify(x.serviceIds) === JSON.stringify([tune.id]) && x.values[itemsF]?.rows?.[0]?.price === 12900, 'the job has it, with its line at the item’s price');
-  ok(!/AC tune-up/.test(await A.ev(opts)), 'the menu no longer offers it');
+  const opts2 = await menuOpts();
+  ok(!/AC tune-up/.test(opts2), 'the menu no longer offers it: ' + opts2);
+  await A.cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await A.ev(`document.querySelector('#menu') && (document.querySelector('#menu').classList.add('hidden'), true)`);
   await A.ev(`document.querySelector('#projects .pj-svcs').scrollIntoView(); true`);
   if (process.env.SHOTS) { const r = await A.cmd('Page.captureScreenshot', { format: 'png' }); FS.writeFileSync(process.env.SHOTS + '/job-services.png', Buffer.from(r.result.data, 'base64')); }
-  await A.ev(`document.querySelector('#projects .pj-svc-chip[data-svc="${tune.id}"] .pj-svc-x').click(); true`);
-  ok(await A.until(`!document.querySelector('#projects .pj-svc-chip')`, 8000), '✕ takes it off');
+  await A.ev(`document.querySelector('#projects .pj-svcs .jcw-chip[data-svc="${tune.id}"] .jcw-chip-x').click(); true`);
+  ok(await A.until(`!document.querySelector('#projects .pj-svcs .jcw-chip')`, 8000), '✕ takes it off');
   x = await recNow();
-  ok(!x.serviceIds.length && !(x.values[itemsF]?.rows || []).length && x.values[checkF].items.some((i) => i.text === 'Clean coils'), 'its line is gone, its steps stay');
+  ok(!x.serviceIds.length && !(x.values[itemsF]?.rows || []).length && !(x.values[checkF]?.items || []).some((i) => i.text === 'Clean coils'), 'its line and its steps go with it (the owner, 2026-11-30: “if no service is selected there should be no checklist”)');
   await dana('POST', `/records/${job.id}/services/${tune.id}`);
   ok(await openCard(moA.token), 'Mo (a member not on the job) opens it → Work');
-  ok(await A.until(`[...document.querySelectorAll('#projects .pj-svc-chip')].some((x) => /AC tune-up/.test(x.textContent))`, 8000) && await A.ev(`!document.querySelector('#projects .pj-svc-add') && !document.querySelector('#projects .pj-svc-x')`), 'he sees AC tune-up, with no menu and no ✕');
+  ok(await A.until(`[...document.querySelectorAll('#projects .pj-svcs .jcw-chip')].some((x) => /AC tune-up/.test(x.textContent))`, 8000) && await A.ev(`!document.querySelector('#projects .pj-svcs [data-act=jcw-add-svc]') && !document.querySelector('#projects .pj-svcs .jcw-chip-x')`), 'he sees AC tune-up, with no + Service and no ✕');
   ok(A.errors.length === 0, 'no errors on the page' + (A.errors.length ? ': ' + A.errors.join(' | ').slice(0, 300) : ''));
 } catch (e) {
   ok(false, 'threw ' + e.stack);

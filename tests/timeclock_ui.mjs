@@ -61,13 +61,18 @@ try {
   ok(await A.until(`!!document.querySelector('#home .home-card.next [data-act=clock-stop]') && /on Chen no-cool/.test(document.querySelector('#home .home-card.clock').textContent)`), 'switched: the job’s card says Stop the clock, and the Time clock says it’s on Chen no-cool');
   let c = await api('GET', '/clock');
   ok(c.open?.recordId === job.id && c.today.length === 2, 'the server has it: on the job, after a moment of shop time');
-  // The job's Work tab.
+  // The job's card: its Time work tile (the owner's job card, 2026-11-30) says Stop clock while it's running.
   await A.ev(`document.querySelector('#home .home-card.next [data-act=next-open]').click(); true`);
-  await A.until(`!!document.querySelector('.pj-panel .pj-tab[data-tab=work]')`, 10000);
-  await A.ev(`document.querySelector('.pj-panel .pj-tab[data-tab=work]').click(); true`);
-  ok(await A.until(`!!document.querySelector('.pj-panel .pj-clock [data-act=clock-stop]')`), 'the job’s Work tab has Stop the clock');
-  await A.ev(`document.querySelector('.pj-panel .pj-clock [data-act=clock-stop]').click(); true`);
-  ok(await A.until(`!!document.querySelector('.pj-panel .pj-clock [data-act=clock-start]')`), 'stopping it there: Start the clock again');
+  await A.until(`!!document.querySelector('.pj-panel .pj-tab[data-tab=overview]')`, 10000);
+  await A.ev(`document.querySelector('.pj-panel .pj-tab[data-tab=overview]').click(); true`);
+  ok(await A.until(`/Stop clock/.test(document.querySelector('.pj-panel [data-act=jc-time]')?.textContent || '')`), 'the job’s card has Stop clock');
+  await A.ev(`document.querySelector('.pj-panel [data-act=jc-time]').click(); true`);
+  ok(await A.until(`/Time work/.test(document.querySelector('.pj-panel [data-act=jc-time]')?.textContent || '')`), 'stopping it there: Time work again');
+  // Pay here is on Finance → Invoices, beside Invoice client.
+  await A.ev(`document.querySelector('.pj-panel .pj-tab[data-tab=finance]').click(); true`);
+  await A.until(`!!document.querySelector('.pj-panel .jcfin-b[data-fin=invoices]')`, 8000);
+  await A.ev(`document.querySelector('.pj-panel .jcfin-b[data-fin=invoices]').click(); true`);
+  await A.until(`!!document.querySelector('.pj-panel [data-act=payhere]')`, 8000);
   c = await api('GET', '/clock');
   ok(c.open === null && c.today.every((x) => x.out), 'off the clock on the server');
   // Paying on site (the team audit): the office sends the invoice; the job's Work tab shows its QR code.

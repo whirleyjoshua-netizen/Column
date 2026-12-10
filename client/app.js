@@ -14204,7 +14204,7 @@ Drag to move · pull the right edge to change how long` },
         h('button', { class: 'btn small ct-to-group', onclick: (e) => ctGroupMenu(e.currentTarget, [...CT.picked]) }, 'Add to list…'),
         amAdmin() && CT.group && CT.group !== 'none' && cgroupById(CT.group) ? h('button', { class: 'btn small ct-out-group', onclick: async () => { try { const ids = [...CT.picked]; await api('POST', `/contact-groups/${CT.group}/remove`, { ids }); S.contacts = S.contacts.map((y) => (ids.includes(y.id) ? { ...y, groups: (y.groups || []).filter((g) => g !== CT.group) } : y)); CT.picked.clear(); toast(`Taken out of ${cgroupById(CT.group).name}`); renderTool(); } catch (er) { toast(er.message); } } }, `Remove from ${cgroupById(CT.group).name}`) : null,
         (() => {
-          // Only people with an email who haven't asked not to be contacted are emailed; the rest are just selected.
+          // Only people with an email who haven’t asked not to be contacted are emailed; the rest are just selected.
           const ps = all.filter((x) => CT.picked.has(x.id) && MAIL_RE.test((x.email || '').trim()) && !x.dne && !no.has(x.email.toLowerCase()));
           return ps.length ? h('button', { class: 'btn small primary-btn', onclick: () => { CT.picked.clear(); emailTo(ps.map((x) => ({ email: x.email, name: x.name, contactId: x.id }))); } }, `Email ${ps.length}`) : null;
         })()].filter(Boolean));
@@ -19395,7 +19395,7 @@ Drag to move · pull the right edge to change how long` },
     // In the rail now (the owner, 2026-11-30): a slim dropdown, who it's assigned to, picked from the team.
     const assign = af2 ? (() => {
       const tm = jcTeam(t, r);
-      const short = (id) => id === S.me?.memberId ? 'You' : (memberName(id).split(/s+/).length > 1 ? memberName(id).split(/s+/)[0] + ' ' + memberName(id).split(/s+/).at(-1)[0] + '.' : memberName(id));
+      const short = (id) => id === S.me?.memberId ? 'You' : (memberName(id).split(/\s+/).length > 1 ? memberName(id).split(/\s+/)[0] + ' ' + memberName(id).split(/\s+/).at(-1)[0] + '.' : memberName(id));
       const val = h('span', { class: 'jc-assign-v' }, !tm.lead ? h('span', { class: 'pj-empty-v' }, 'Nobody yet')
         : tm.crew.length ? `${short(tm.lead)} + ${tm.crew.length === 1 ? short(tm.crew[0]) : tm.crew.length + ' others'}`
           : (prShow(p, af2, tm.lead, r) ?? memberName(tm.lead)));
@@ -19731,9 +19731,9 @@ Drag to move · pull the right edge to change how long` },
       const add = runs ? h('input', { class: 'jcw-add-step', placeholder: 'Add a step…', 'aria-label': 'Add a step' }) : null;
       add?.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !add.value.trim()) return; const text = add.value.trim(); add.value = ''; step({ op: 'add', text }); });
       card.classList.toggle('all-done', all);
-      card.replaceChildren(
-        // A slim progress bar in place of the ring and "n steps to go" (the owner, 2026-12-01: "put a status bar, make it
-        // nice … condense the space up there").
+      // A slim progress bar in place of the ring and "n steps to go" (the owner, 2026-12-01: "put a status bar, make it
+      // nice … condense the space up there").
+      card.replaceChildren(...[
         need.length ? h('div', { class: 'jcw-prog' + (all ? ' full' : ''), role: 'progressbar', 'aria-label': `${done} of ${need.length} done`, 'aria-valuemin': '0', 'aria-valuemax': String(need.length), 'aria-valuenow': String(done), title: names.length ? names.join(' + ') : null },
           h('div', { class: 'jcw-prog-track' }, h('i', { style: `width:${Math.round((done / need.length) * 100)}%` })),
           h('span', { class: 'jcw-prog-n' }, all ? h('span', { class: 'jcw-prog-ok', html: JCW_IC.check, 'aria-hidden': 'true' }) : null, all ? 'All done' : `${done}/${need.length}`)) : null,
@@ -19743,7 +19743,7 @@ Drag to move · pull the right edge to change how long` },
             heads ? h('div', { class: 'jcw-group-h' }, h('span', { class: 'jcw-group-ic', 'aria-hidden': 'true' }, s?.icon || (k ? '🧰' : '✎')), h('span', {}, s?.name || (k ? 'A removed service' : 'Added on this job')), h('small', {}, `${d}/${n}`)) : null,
             h('div', { class: 'jcw-rows' }, items.map(([x, i]) => row(x, i))));
         }),
-        add ? h('label', { class: 'jcw-add-row' }, h('span', { class: 'jcw-add-ic', html: JCW_IC.plus, 'aria-hidden': 'true' }), add) : null);
+        add ? h('label', { class: 'jcw-add-row' }, h('span', { class: 'jcw-add-ic', html: JCW_IC.plus, 'aria-hidden': 'true' }), add) : null].filter(Boolean));
     };
     draw();
     return card;
@@ -20104,7 +20104,7 @@ Drag to move · pull the right edge to change how long` },
     const look = (id) => {
       const m = (S.workspace?.members || []).find((x) => x.id === id);
       const full = m?.name || memberName(id);
-      return { m, full, initials: full.split(/s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join(''), hue: [...String(id)].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 360 };
+      return { m, full, initials: full.split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join(''), hue: [...String(id)].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 360 };
     };
     const open = (e) => e.currentTarget.closest('.pj-panel.jc')?.querySelector('[data-act=jc-assign]')?.click();
     const face = (id, cls) => { const L = look(id); return h('span', { class: cls, style: `--h:${L.hue}`, title: L.full }, L.m?.photo ? h('img', { class: 'jcr-badge-img', src: L.m.photo, alt: '' }) : h('span', { class: 'jcr-badge-in', 'aria-hidden': 'true' }, L.initials)); };
@@ -20190,7 +20190,7 @@ Drag to move · pull the right edge to change how long` },
     const drawThumbs = () => thumbs.replaceChildren(...S_.photos.map((it) => h('span', { class: 'jci-th' },
       h('img', { src: fileUrl(it), alt: it.name || 'Photo' }),
       h('button', { type: 'button', class: 'jci-th-x', 'aria-label': 'Take this photo off', onclick: () => { S_.photos = S_.photos.filter((x) => x !== it); drawThumbs(); } }, '×'))),
-      S_.busy ? h('span', { class: 'jci-th busy', 'aria-hidden': 'true' }) : null);
+      ...(S_.busy ? [h('span', { class: 'jci-th busy', 'aria-hidden': 'true' })] : []));
     const pick = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, 'data-act': 'jci-photo' });
     const photoBtn = h('button', { type: 'button', class: 'jcr-btn jci-add', onclick: () => pick.click() }, h('span', { class: 'jcr-ic', html: JCW_IC.camera, 'aria-hidden': 'true' }), h('span', {}, 'Add photos'));
     pick.addEventListener('change', async () => {
@@ -20446,6 +20446,9 @@ Drag to move · pull the right edge to change how long` },
         c.phone ? h('small', {}, c.phone) : null, h('span', { style: 'flex:1' }), h('small', { class: 'muted' }, 'Client ›'));
     };
     // What this phase asks for, first (PHASE-FIELDS.md); every other field under More details.
+    // The job's flow run (what each phase asks for, the next step in the head): the card loads it itself, now the run
+    // card that used to is off the card (the owner's design pass, 2026-11-30).
+    if (jbIsJobList(t) && !JB.runs.has(r.id)) jbFetchRun(r.id);
     const pw = jbIsJobList(t) ? phaseWants(t, r, JB.runs.get(r.id)) : { want: [] };
     const forFlow = (f) => !f.flows || pw.want.some((x) => x.f === f) || (JB.runs.get(r.id) && f.flows.includes(JB.runs.get(r.id).flowId));
     const inPhase = new Set(pw.want.map((x) => x.f.id));
@@ -20598,6 +20601,9 @@ Drag to move · pull the right edge to change how long` },
         ? h('span', { class: 'jcfin-acts' }, h('span', { class: 'jcfin-sent' }, h('span', { html: JCW_IC.check, 'aria-hidden': 'true' }), 'Quote sent'), h('button', { type: 'button', class: 'jcr-go jcfin-go', 'data-act': 'jcfin-copy', onclick: () => { copyText(quoteUrl(r)); toast('Link copied'); } }, h('span', { class: 'jcr-ic', html: JCR_IC.quote, 'aria-hidden': 'true' }), 'Copy link'))
         : h('button', { type: 'button', class: 'jcr-go jcfin-go', 'data-act': 'jcfin-send', disabled: !qTot?.total, title: qTot?.total ? 'Make the customer link and copy it' : 'Add price lines first', onclick: () => quoteShare(p, r) }, h('span', { class: 'jcr-ic', html: JCR_IC.quote, 'aria-hidden': 'true' }), 'Send quote'))
         : k === 'invoices' && amAdmin() ? h('button', { type: 'button', class: 'jcr-go jcfin-go jcfin-inv', 'data-act': 'jcfin-invoice', onclick: async () => { await PR.flush?.get(r.id)?.(); const inv = await api('POST', `/records/${r.id}/invoices`).catch((e) => toast(e.message)); if (inv) { invoiceNews(inv); invoiceSheet(inv); } } }, h('span', { class: 'jcr-ic', html: JCR_IC.invoice, 'aria-hidden': 'true' }), 'Invoice client') : null;
+      // Paying on site (the team audit): the sent invoice's QR code and text-to-pay, beside Invoice client. Work has no pay
+      // buttons on the owner's card, so this is where it lives now.
+      const payBtn = k === 'invoices' && amAdmin() ? h('button', { type: 'button', class: 'btn small pj-payhere', 'data-act': 'payhere', onclick: () => payHere(r) }, '💳 Pay here') : null;
       const body = k === 'quote' ? [amAdmin() || S.workspace?.myAccess?.prices === true ? jcDeposit(r) : null, ...(itemFields.length ? [itemFields.some((x) => r.values[x.id]?.rows?.length) ? quoteActions(p, t, r) : null, ...itemFields.map((x) => prItems(p, t, r, x))] : [h('p', { class: 'day-hint' }, 'No price lines on this board yet.')])]
         : k === 'invoices' ? [prJobMoney(p, t, r, 'invoices')]
           : k === 'cost' ? [prJobMoney(p, t, r, 'cost')]
@@ -20605,7 +20611,7 @@ Drag to move · pull the right edge to change how long` },
               !richFields.some((x) => x.type === 'materials') && !toolOn('inventory') ? h('p', { class: 'day-hint' }, 'Add a materials list with + Add a detail, or turn on Inventory to track stock used on the job.') : null];
       return [h('div', { class: 'jcfin', 'data-fin': k }, nav,
         h('section', { class: 'jcfin-main' },
-          h('div', { class: 'jcfin-h' }, h('span', { class: 'jcfin-ht' }, h('b', {}, LBL[k]), h('small', {}, sub[k])), action),
+          h('div', { class: 'jcfin-h' }, h('span', { class: 'jcfin-ht' }, h('b', {}, LBL[k]), h('small', {}, sub[k])), payBtn, action),
           h('div', { class: 'jcfin-body' }, ...body.filter(Boolean))))];
     };
     // Files & notes: the notes doc and the docs that mention it. (What links to it from elsewhere is on the Overview.)
@@ -20662,7 +20668,7 @@ Drag to move · pull the right edge to change how long` },
       title,
       t.scan ? assetBar(p, t, r) : null,
       custFields.length ? prVisitBar(p, t, r) : null,
-      jbRunCard(p, t, r), // a job's flow, above its tabs: where it is stays in sight whichever tab Next opens
+      jbRunCard(p, t, r) || jbJobTools(t, r), // a job's flow, above its tabs (a blank board's job: its files and chat only)
       tabBar,
       h('div', { class: 'pj-tab-body', role: tabBar ? 'tabpanel' : null }, ...body),
       h('small', { class: 'pj-meta' }, `Added by ${r.by} · ${ago(r.createdAt)}${r.updatedAt > r.createdAt + 1000 ? ` · changed ${ago(r.updatedAt)}` : ''}${r.extId ? ` · from another app (${r.extId})` : ''}`),
@@ -23559,25 +23565,6 @@ Drag to move · pull the right edge to change how long` },
     }, 'Skip it');
     setTimeout(() => why.focus(), 50);
   }
-  function jbOffFlow(r, run) {
-    const why = h('input', { placeholder: 'Doing this one by hand', maxlength: 300 });
-    sheet(`Take it off “${run.flowName}”`, [h('p', { class: 'day-hint' }, 'The job stays as it is, with its stage, visits and invoices. Its steps stop.'), h('label', {}, 'Why', why)], async () => {
-      if (!why.value.trim()) throw new Error('Say why it’s coming off its flow.');
-      await api('POST', `/jobs/${r.id}/flow/cancel`, { reason: why.value.trim() });
-      JB.runs.set(r.id, null);
-      renderProjects();
-      jbSoon();
-    }, 'Take it off');
-  }
-  function jbPutOn(r, flows, replace) {
-    const sel = h('select', {}, flows.map((f) => h('option', { value: f.id }, `${f.icon || ''} ${f.name}`.trim())));
-    sheet(replace ? 'Move to another flow' : 'Put on a flow', [replace ? h('p', { class: 'day-hint' }, 'Its steps start over on the new flow. What’s already done on the job (a client, a visit, an invoice) counts straight away.') : null, h('label', {}, 'Flow', sel)].filter(Boolean), async () => {
-      const y = await api('POST', `/jobs/${r.id}/flow`, { flowId: sel.value, ...(replace ? { replace: true } : {}) });
-      JB.runs.set(r.id, y.run || null);
-      renderProjects();
-      jbSoon();
-    }, replace ? 'Move it' : 'Put it on');
-  }
   // Next: only on the step the job is at, only for whoever the step is for, and invoices and payments only for owners
   // and admins (their routes are theirs alone, whoever the step names).
   // An automatic invoice step has a button only when it waits for a person ($0, its owner can't send, refused);
@@ -23585,17 +23572,19 @@ Drag to move · pull the right edge to change how long` },
   const jbMayNext = (s) => s.state === 'current' && s.mayAct && !JB_AUTO.includes(s.kind) && (s.kind !== 'campaign' || !!s.campaign) && (!['quote', 'invoice', 'payment'].includes(s.kind) || amAdmin()) && (!s.auto || ['zero', 'owner', 'refused'].includes(s.waiting));
   const JB_QUOTE = { draft: 'Not sent yet', sent: 'Sent, waiting for the customer', viewed: 'The customer opened it', accepted: 'Accepted', declined: 'Declined', changed: 'The lines changed after it was accepted', stale: 'Answered before this flow started' };
   const JB_WAIT = { approval: 'Waiting for an OK: it sends when an approver says yes.', zero: 'Made, but the total is $0. Fix its lines and send it.', owner: 'Whoever started this job can’t send invoices any more. Make and send it by hand.', refused: 'It couldn’t be sent.' };
+  // A job on a blank board (no flow, so no steps): its files and its chat, nothing about flows.
+  function jbJobTools(t, r, { files: withFiles = true } = {}) {
+    if (!jbIsJobList(t) || !JB.runs.has(r.id) || JB.runs.get(r.id)) return null;
+    const chat = jbChatBtn(r), files = withFiles && (r.stackId || amAdmin()) ? h('button', { class: 'btn small', 'data-act': 'files', onclick: () => jbFiles(r) }, '📁 Files') : null;
+    return chat || files ? h('div', { class: 'jb-card jb-none jb-tools' }, files, chat) : null;
+  }
   // On a job's Overview: its flow's steps in a row, the one picked (or next up) under it with its button.
   function jbRunCard(p, t, r) {
     if (!jbIsJobList(t)) return null;
     if (!JB.runs.has(r.id)) { jbFetchRun(r.id); return null; }
     const run = JB.runs.get(r.id);
-    if (!run) {
-      if (!amAdmin()) return r.chatId ? h('div', { class: 'jb-card jb-none' }, h('small', { class: 'muted' }, 'Not on a job flow.'), jbChatBtn(r)) : null;
-      if (!JB.flows) { jbLoad(); return null; }
-      const fit = JB.flows.filter((f) => f.version && !f.archived && f.version.body.list.projectId === p.id && f.version.body.list.typeId === t.id);
-      return h('div', { class: 'jb-card jb-none' }, h('small', { class: 'muted' }, 'Not on a job flow.'), fit.length ? h('button', { class: 'btn small', 'data-act': 'put-on', onclick: () => jbPutOn(r, fit) }, 'Put on a flow') : null, h('button', { class: 'btn small', 'data-act': 'files', onclick: () => jbFiles(r) }, '📁 Files'), jbChatBtn(r));
-    }
+    // No run: a blank board (no job flow, so no steps). A job on a flow board is on its flow from the start.
+    if (!run) return null;
     const cur = run.steps.find((x) => x.state === 'current');
     const pickId = run.steps.some((x) => x.id === JB.pick[r.id]) ? JB.pick[r.id] : cur?.id || run.steps.at(-1)?.id;
     const s = run.steps.find((x) => x.id === pickId);
@@ -23635,14 +23624,8 @@ Drag to move · pull the right edge to change how long` },
         s.kind === 'quote' && admin && s.quote?.mayRequote && ['declined', 'accepted', 'changed', 'viewed', 'sent', 'stale'].includes(s.quote.status) ? h('button', { class: 'btn small', 'data-act': 'requote', onclick: () => jbRequote(r) }, 'New quote') : null,
         open && (admin || (s.canSkip && s.mayAct)) ? h('button', { class: 'btn small', 'data-act': 'skip', onclick: () => jbSkip(r, s) }, 'Skip') : null,
         !open && admin ? h('button', { class: 'btn small', 'data-act': 'reopen', onclick: () => jbStep(r, s, 'reopen') }, 'Reopen') : null)) : null;
-    const menu = h('button', { class: 'icon-btn', html: I.more, 'aria-label': admin ? 'Flow options' : 'Job options', 'data-act': 'job-menu', onclick: (e) => {
-      const others = admin ? (JB.flows || []).filter((f) => f.id !== run.flowId && f.version && !f.archived && f.version.body.list.projectId === p.id && f.version.body.list.typeId === t.id) : [];
-      openMenu(e.currentTarget, [
-        { label: 'Pin to a chat…', run: () => jbPinToChat(r) },
-        others.length ? { label: 'Move to another flow…', run: () => jbPutOn(r, others, true) } : null,
-        admin && run.status === 'active' ? { label: 'Take it off this flow…', danger: true, run: () => jbOffFlow(r, run) } : null,
-      ].filter(Boolean));
-    } });
+    // Which flow a job runs is its board's (switched with the board's ⚡ ▾), so there's no moving one job between flows.
+    const menu = h('button', { class: 'icon-btn', html: I.more, 'aria-label': 'Job options', 'data-act': 'job-menu', onclick: (e) => openMenu(e.currentTarget, [{ label: 'Pin to a chat…', run: () => jbPinToChat(r) }]) });
     const files = r.stackId || admin ? h('button', { class: 'btn small', 'data-act': 'files', title: 'The job’s files: photos, plans, notes', onclick: () => jbFiles(r) }, '📁 Files') : null;
     if (admin && !JB.flows) jbLoad();
     return h('div', { class: 'jb-card', 'data-run': run.id },
@@ -23856,7 +23839,6 @@ Drag to move · pull the right edge to change how long` },
     const can = jbStartable();
     const picked = new Set();
     let client = at.contactId ? (S.contacts || []).find((c) => c.id === at.contactId) || null : null;
-    let flowTouched = false;
 
     // 1. The client.
     const cbox = h('div', { class: 'nj-client' });
@@ -23896,15 +23878,14 @@ Drag to move · pull the right edge to change how long` },
     const flowSel = h('select', { name: 'njflow', 'aria-label': 'Flow' });
     const preview = h('ol', { class: 'jb-preview' });
     const drawPreview = () => { const f = can.find((x) => x.id === flowSel.value); preview.replaceChildren(...(f?.version?.body?.steps || []).map((st) => h('li', {}, `${JB_KIND[st.kind]?.[0] || ''} ${st.name}`))); };
+    // The board's flow, shown, not picked (the owner, 2026-11-29: a job on a board with a flow is on it, no joining; a
+    // blank board has none). A member who can't read the flow still gets it: the server starts the job on it.
     const pickFlow = () => {
-      const l = listNow();
-      const here = can.filter((f) => sameList(f, l));
-      const was = flowSel.value;
-      flowSel.replaceChildren(h('option', { value: '' }, 'No flow'), ...here.map((f) => h('option', { value: f.id }, `${f.icon || ''} ${f.name}`.trim())));
-      const fromSvc = svcs().map((x) => x.flowId).find((id) => here.some((f) => f.id === id));
-      const want = flowTouched && here.some((f) => f.id === was) ? was : fromSvc || (here.some((f) => f.id === flowId) ? flowId : null) || (here.some((f) => f.id === store.get('jbLastFlow', '')) ? store.get('jbLastFlow', '') : '') || (here.length === 1 && !at.p ? here[0].id : '');
-      flowSel.value = want || '';
-      flowRow.hidden = !here.length;
+      const l = listNow(), bf = l.p.flow, f = bf && can.find((x) => x.id === bf.id && sameList(x, l));
+      flowSel.replaceChildren(h('option', { value: f ? f.id : '' }, bf ? `${bf.icon || ''} ${bf.name}`.trim() : 'No flow'));
+      flowSel.value = f ? f.id : '';
+      flowSel.disabled = true;
+      flowRow.hidden = !bf;
       drawPreview();
     };
     // A service whose flow is on another list moves the job there (not when a board said where it goes).
@@ -23916,7 +23897,6 @@ Drag to move · pull the right edge to change how long` },
       }
       pickFlow();
     };
-    flowSel.addEventListener('change', () => { flowTouched = true; drawPreview(); });
     const flowRow = h('div', { class: 'nj-flow' }, h('label', {}, 'Flow', flowSel), preview);
 
     // 4. Details: the job's name (made from the client and services until typed), and its notes when the list has them.

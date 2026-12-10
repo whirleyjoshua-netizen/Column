@@ -80,9 +80,9 @@ try {
   await A.tap(CL(`.cls-card[data-checklist="${cl.id}"] [data-act=cls-start]`));
   await A.until(`!!document.querySelector('#sheet select[name=clswho]')`);
   await A.tap(`document.querySelector('#sheet .btns .primary-btn')`);
-  ok(await A.until(`document.querySelectorAll('#split .cls-item').length === 3 && /0/3/.test(document.querySelector('#split .clt-runview .jcw-prog')?.textContent || '')`), 'Start opens the running checklist: 0/3');
+  ok(await A.until(`document.querySelectorAll('#split .cls-item').length === 3 && (document.querySelector('#split .clt-runview .jcw-prog')?.textContent || '').includes('0/3')`), 'Start opens the running checklist: 0/3');
   await A.tap(`document.querySelector('#split .cls-item .jcw-hit')`);
-  ok(await A.until(`/1/3/.test(document.querySelector('#split .clt-runview .jcw-prog')?.textContent || '')`), 'ticking one: 1/3');
+  ok(await A.until(`(document.querySelector('#split .clt-runview .jcw-prog')?.textContent || '').includes('1/3')`), 'ticking one: 1/3');
   const s2 = await rico('GET', '/state');
   const run = s2.campaigns.find((c) => c.type === 'checklist' && c.name === 'Truck check');
   ok(!!run && s2.tasks.filter((x) => s2.goals.some((g) => g.campaignId === run.id && g.id === x.goalId) && x.done).length === 1, 'the task is done on the server');
