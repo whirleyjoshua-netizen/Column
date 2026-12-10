@@ -19377,7 +19377,7 @@ Drag to move · pull the right edge to change how long` },
     const body = { overview, client, work, finance, files, activity }[tab]();
     if (jc) {
       // The flow's steps and the visit bar sit on the Overview; the head keeps the next step in sight on every tab.
-      if (tab === 'overview') body.unshift(custFields.length ? prVisitBar(p, t, r) : null, jbRunCard(p, t, r));
+      if (tab === 'overview') body.unshift(custFields.length ? prVisitBar(p, t, r) : null, jbRunCard(p, t, r) || jbJobTools(t, r, { files: false })); // a blank board's job: its chat (Files is in the meta row)
       return h('aside', { class: 'pj-panel jc' + (itemFields.length || richFields.length ? ' wide' : '') + (tabBar ? ' tabbed' : ''), 'data-id': r.id, 'data-tab': tab },
         h('div', { class: 'pj-panel-h jc-tools' }, h('span', { style: 'flex:1' }), recMenuBtn, closeBtn),
         jc.head(title), jc.meta, jc.client, jc.next,
@@ -21862,9 +21862,9 @@ Drag to move · pull the right edge to change how long` },
   const JB_QUOTE = { draft: 'Not sent yet', sent: 'Sent, waiting for the customer', viewed: 'The customer opened it', accepted: 'Accepted', declined: 'Declined', changed: 'The lines changed after it was accepted', stale: 'Answered before this flow started' };
   const JB_WAIT = { approval: 'Waiting for an OK: it sends when an approver says yes.', zero: 'Made, but the total is $0. Fix its lines and send it.', owner: 'Whoever started this job can’t send invoices any more. Make and send it by hand.', refused: 'It couldn’t be sent.' };
   // A job on a blank board (no flow, so no steps): its files and its chat, nothing about flows.
-  function jbJobTools(t, r) {
+  function jbJobTools(t, r, { files: withFiles = true } = {}) {
     if (!jbIsJobList(t) || !JB.runs.has(r.id) || JB.runs.get(r.id)) return null;
-    const chat = jbChatBtn(r), files = r.stackId || amAdmin() ? h('button', { class: 'btn small', 'data-act': 'files', onclick: () => jbFiles(r) }, '📁 Files') : null;
+    const chat = jbChatBtn(r), files = withFiles && (r.stackId || amAdmin()) ? h('button', { class: 'btn small', 'data-act': 'files', onclick: () => jbFiles(r) }, '📁 Files') : null;
     return chat || files ? h('div', { class: 'jb-card jb-none jb-tools' }, files, chat) : null;
   }
   // On a job's Overview: its flow's steps in a row, the one picked (or next up) under it with its button.

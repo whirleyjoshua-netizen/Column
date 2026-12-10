@@ -129,7 +129,7 @@ try {
   await A.until(`!!document.querySelector('#tool [data-jb=jobs]')`, 10000);
   await A.ev(`document.querySelector('#tool [data-jb=jobs]').click(); true`);
   await A.tap(TOOL(`.jb-row[data-job="${oldJob.id}"] .jb-main`));
-  await A.tap(`document.querySelector('#projects .jb-card [data-act=files]')`);
+  await A.tap(`document.querySelector('#projects [data-act=jc-files], #projects .jb-card [data-act=files]')`); // the job card's Files (JOBCARD-ROUND.md)
   ok(await A.until(`!!${CHAT} && /older-gutter-job/.test(${CHAT}.querySelector('.ch-title')?.textContent || '') && !!${CHAT}.querySelector('.ch-tabs [data-ft=files].on') && ${listText}.includes('OLDSTACKNOTE')`, 10000), 'an older job’s 📁 Files opens its new chat on Files, with what was in its stack');
   st = await rico('GET', '/state');
   ok(st.workspace.channels.find((c) => c.recordId === oldJob.id)?.stackId === oldSt?.id, 'its chat took the stack it had');
