@@ -58,8 +58,8 @@ try {
   await A.until(`!!document.querySelector('.pj-panel .pj-tab[data-tab=finance]')`, 20000);
   await A.ev(`document.querySelector('.pj-panel .pj-tab[data-tab=finance]').click(); true`);
   // A trade job is its own quote (the team audit, step 3): its Quote tab sends it, and its stage doesn't get a Sent.
-  await A.until(`!!document.querySelector('.pj-panel .pj-subtab[data-fin=quote]')`);
-  await A.ev(`document.querySelector('.pj-panel .pj-subtab[data-fin=quote]').click(); true`);
+  await A.until(`!!document.querySelector('.pj-panel .jcfin-b[data-fin=quote]')`);
+  await A.ev(`document.querySelector('.pj-panel .jcfin-b[data-fin=quote]').click(); true`);
   ok(await A.until(`[...document.querySelectorAll('.pj-panel .pj-qbar button')].some((b) => b.textContent.includes('Send to customer'))`), 'a job’s Quote tab has Send to customer');
   await A.ev(`(window.__copied = null, navigator.clipboard && (navigator.clipboard.writeText = (x) => { window.__copied = x; return Promise.resolve(); }), [...document.querySelectorAll('.pj-panel .pj-qbar button')].find((b) => b.textContent.includes('Send to customer')).click(), true)`);
   ok(await A.until(`[...document.querySelectorAll('.pj-panel .pj-qbar button')].some((b) => b.textContent.includes('Copy customer link'))`), 'sent: it offers the customer’s link');
@@ -69,8 +69,8 @@ try {
   const types = await api('GET', '/projects');
   const stNow = (types.projects || types).find((x) => x.id === tr.id).types.find((x) => x.id === bl.id).fields.find((f) => f.key === 'status').choices.map((c) => c.label);
   ok(!!sj.share && !stNow.includes('Sent') && sf.choices.find((c) => c.id === sj.values[sf.id])?.label !== 'Sent', 'the job has a link, and no Sent stage was added: ' + stNow.join(','));
-  await A.until(`!!document.querySelector('.pj-panel .pj-subtab[data-fin=cost]')`);
-  await A.ev(`document.querySelector('.pj-panel .pj-subtab[data-fin=cost]').click(); true`);
+  await A.until(`!!document.querySelector('.pj-panel .jcfin-b[data-fin=cost]')`);
+  await A.ev(`document.querySelector('.pj-panel .jcfin-b[data-fin=cost]').click(); true`);
   ok(await A.until(`!!document.querySelector('.pj-panel .pj-cost-est')`, 20000), 'the job shows its estimated cost from the price lines');
   ok(await A.ev(`document.querySelector('.pj-panel .pj-cost-est').textContent.includes('400.00') && document.querySelector('.pj-panel .pj-cost-est').textContent.includes('60%')`), 'with the estimated margin: $400 · 60%');
   ok(await A.ev(`[...document.querySelectorAll('.pj-panel .pj-cost-row')].some((r) => r.textContent.startsWith('Margin') && r.textContent.includes('No actual costs yet'))`), 'and says there are no actual costs yet, instead of a made-up margin');
@@ -85,7 +85,7 @@ try {
   ok(c?.rates?.team === 4000 && c.rates.people[benId] === 2500 && c.overheadPct === 12, 'saved: team $40, Ben $25, overhead 12%');
   ok(await A.until(`!!document.querySelector('.pj-panel .pj-cost-oh') && document.querySelector('.pj-panel .pj-cost-oh').textContent.includes('12%')`), 'and the job shows its overhead line');
   // An add-on (the team audit: options): a line marked optional leaves the total until the customer takes it.
-  await A.ev(`document.querySelector('.pj-panel .pj-subtab[data-fin=quote]').click(); true`);
+  await A.ev(`document.querySelector('.pj-panel .jcfin-b[data-fin=quote]').click(); true`);
   await A.until(`!!document.querySelector('.pj-panel .pj-it-opt')`);
   await A.ev(`document.querySelector('.pj-panel .pj-it-opt').click(); true`);
   ok(await A.until(`document.querySelector('.pj-panel .pj-it-opt')?.getAttribute('aria-pressed') === 'true' && /Add-ons the customer can take/.test(document.querySelector('.pj-panel .pj-it-opts')?.textContent || '')`), 'a line made an add-on: the total says what add-ons come to');

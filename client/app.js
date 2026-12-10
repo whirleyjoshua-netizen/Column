@@ -14199,7 +14199,7 @@ Drag to move · pull the right edge to change how long` },
         h('button', { class: 'btn small ct-to-group', onclick: (e) => ctGroupMenu(e.currentTarget, [...CT.picked]) }, 'Add to list…'),
         amAdmin() && CT.group && CT.group !== 'none' && cgroupById(CT.group) ? h('button', { class: 'btn small ct-out-group', onclick: async () => { try { const ids = [...CT.picked]; await api('POST', `/contact-groups/${CT.group}/remove`, { ids }); S.contacts = S.contacts.map((y) => (ids.includes(y.id) ? { ...y, groups: (y.groups || []).filter((g) => g !== CT.group) } : y)); CT.picked.clear(); toast(`Taken out of ${cgroupById(CT.group).name}`); renderTool(); } catch (er) { toast(er.message); } } }, `Remove from ${cgroupById(CT.group).name}`) : null,
         (() => {
-          // Only people with an email who haven't asked not to be contacted are emailed; the rest are just selected.
+          // Only people with an email who haven’t asked not to be contacted are emailed; the rest are just selected.
           const ps = all.filter((x) => CT.picked.has(x.id) && MAIL_RE.test((x.email || '').trim()) && !x.dne && !no.has(x.email.toLowerCase()));
           return ps.length ? h('button', { class: 'btn small primary-btn', onclick: () => { CT.picked.clear(); emailTo(ps.map((x) => ({ email: x.email, name: x.name, contactId: x.id }))); } }, `Email ${ps.length}`) : null;
         })()].filter(Boolean));
@@ -19532,7 +19532,9 @@ Drag to move · pull the right edge to change how long` },
       rems.length ? h('ul', { class: 'jcw-rems' }, rems.map(remRow)) : tips.length ? null : h('p', { class: 'jcw-quiet' }, 'No reminders yet.'),
       add ? h('label', { class: 'jcw-add-row jcw-add-rem' }, h('span', { class: 'jcw-add-ic', html: JCW_IC.plus, 'aria-hidden': 'true' }), add) : null,
       ack,
-      h('div', { class: 'jcw-finish-acts' + (signLeft ? ' needs-sign' : '') }, jcSignBtn(p, t, r), jcIssueBtn(p, t, r)),
+      h('div', { class: 'jcw-finish-acts' + (signLeft ? ' needs-sign' : '') }, jcSignBtn(p, t, r), jcIssueBtn(p, t, r),
+        // Paying on site (the team audit): the sent invoice's QR code and text-to-pay, for whoever is with the customer.
+        h('button', { type: 'button', class: 'btn small pj-payhere', 'data-act': 'payhere', onclick: () => payHere(r) }, '💳 Pay here')),
       signLeft ? h('small', { class: 'jcw-need' }, 'This job’s checklist needs the customer’s sign-off.') : null,
       done ? h('div', { class: 'jcw-complete-done', 'data-act': 'jcw-completed' },
         h('span', { class: 'jcw-complete-ic', html: JCW_IC.check, 'aria-hidden': 'true' }),
@@ -19608,9 +19610,9 @@ Drag to move · pull the right edge to change how long` },
       const add = runs ? h('input', { class: 'jcw-add-step', placeholder: 'Add a step…', 'aria-label': 'Add a step' }) : null;
       add?.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !add.value.trim()) return; const text = add.value.trim(); add.value = ''; step({ op: 'add', text }); });
       card.classList.toggle('all-done', all);
-      card.replaceChildren(
-        // A slim progress bar in place of the ring and "n steps to go" (the owner, 2026-12-01: "put a status bar, make it
-        // nice … condense the space up there").
+      // A slim progress bar in place of the ring and "n steps to go" (the owner, 2026-12-01: "put a status bar, make it
+      // nice … condense the space up there").
+      card.replaceChildren(...[
         need.length ? h('div', { class: 'jcw-prog' + (all ? ' full' : ''), role: 'progressbar', 'aria-label': `${done} of ${need.length} done`, 'aria-valuemin': '0', 'aria-valuemax': String(need.length), 'aria-valuenow': String(done), title: names.length ? names.join(' + ') : null },
           h('div', { class: 'jcw-prog-track' }, h('i', { style: `width:${Math.round((done / need.length) * 100)}%` })),
           h('span', { class: 'jcw-prog-n' }, all ? h('span', { class: 'jcw-prog-ok', html: JCW_IC.check, 'aria-hidden': 'true' }) : null, all ? 'All done' : `${done}/${need.length}`)) : null,
@@ -19620,7 +19622,7 @@ Drag to move · pull the right edge to change how long` },
             heads ? h('div', { class: 'jcw-group-h' }, h('span', { class: 'jcw-group-ic', 'aria-hidden': 'true' }, s?.icon || (k ? '🧰' : '✎')), h('span', {}, s?.name || (k ? 'A removed service' : 'Added on this job')), h('small', {}, `${d}/${n}`)) : null,
             h('div', { class: 'jcw-rows' }, items.map(([x, i]) => row(x, i))));
         }),
-        add ? h('label', { class: 'jcw-add-row' }, h('span', { class: 'jcw-add-ic', html: JCW_IC.plus, 'aria-hidden': 'true' }), add) : null);
+        add ? h('label', { class: 'jcw-add-row' }, h('span', { class: 'jcw-add-ic', html: JCW_IC.plus, 'aria-hidden': 'true' }), add) : null].filter(Boolean));
     };
     draw();
     return card;
@@ -20067,7 +20069,7 @@ Drag to move · pull the right edge to change how long` },
     const drawThumbs = () => thumbs.replaceChildren(...S_.photos.map((it) => h('span', { class: 'jci-th' },
       h('img', { src: fileUrl(it), alt: it.name || 'Photo' }),
       h('button', { type: 'button', class: 'jci-th-x', 'aria-label': 'Take this photo off', onclick: () => { S_.photos = S_.photos.filter((x) => x !== it); drawThumbs(); } }, '×'))),
-      S_.busy ? h('span', { class: 'jci-th busy', 'aria-hidden': 'true' }) : null);
+      ...(S_.busy ? [h('span', { class: 'jci-th busy', 'aria-hidden': 'true' })] : []));
     const pick = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, 'data-act': 'jci-photo' });
     const photoBtn = h('button', { type: 'button', class: 'jcr-btn jci-add', onclick: () => pick.click() }, h('span', { class: 'jcr-ic', html: JCW_IC.camera, 'aria-hidden': 'true' }), h('span', {}, 'Add photos'));
     pick.addEventListener('change', async () => {
