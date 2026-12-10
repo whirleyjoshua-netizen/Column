@@ -3007,9 +3007,11 @@ const LIVE_SUB = ['active', 'trialing', 'past_due'];
 // Who's paid for: everyone on the team except people paused (a seasonal tech, someone on leave; the owner,
 // 2026-11-28), and always at least one.
 const paidSeats = (ws) => Math.max(1, ws.members.filter((x) => !x.paused).length);
+// Teams Kloomie keeps free (its own team, the owner 2026-12-07): ids in COMP_TEAMS, comma-separated.
+const compTeam = (ws) => !!ws.billing?.comp || String(process.env.COMP_TEAMS || '').split(',').map((x) => x.trim()).includes(ws.id);
 function billingOf(ws) {
   const b = ws.billing || { comp: true };
-  if (!stripe.configured() || b.comp) return { state: 'free', readOnly: false };
+  if (!stripe.configured() || b.comp || compTeam(ws)) return { state: 'free', readOnly: false };
   if (b.sub && LIVE_SUB.includes(b.status)) return { state: b.status === 'past_due' ? 'past_due' : 'active', readOnly: false, seats: b.seats || paidSeats(ws), periodEnd: b.periodEnd || null, cancelAt: b.cancelAt || null };
   if ((b.trialEnds || 0) > Date.now()) return { state: 'trial', readOnly: false, trialEnds: b.trialEnds, daysLeft: Math.ceil((b.trialEnds - Date.now()) / 86_400_000) };
   return { state: b.sub ? 'ended' : 'trial_over', readOnly: true, trialEnds: b.trialEnds || null };
@@ -3131,7 +3133,7 @@ async function onboardTick() {
     }
     const b = billingOf(ws);
     const end = ws.billing?.trialEnds;
-    if (!end || !stripe.configured() || ws.billing.comp || ws.billing.sub) continue;
+    if (!end || !stripe.configured() || compTeam(ws) || ws.billing.sub) continue;
     const left = end - now;
     const info = { team: ws.name, url: PUBLIC_URL + '/?billing=open', seats: paidSeats(ws), price: SEAT_PRICE, ends: end, tz: tzOf(ws) };
     if (b.state === 'trial' && left <= 86_400_000 && !sent.t1) await go('t1', (to) => mailer.trialEmail(to, { ...info, days: 1 }));
