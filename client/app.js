@@ -19389,7 +19389,7 @@ Drag to move · pull the right edge to change how long` },
     // In the rail now (the owner, 2026-11-30): a slim dropdown, who it's assigned to, picked from the team.
     const assign = af2 ? (() => {
       const tm = jcTeam(t, r);
-      const short = (id) => id === S.me?.memberId ? 'You' : (memberName(id).split(/s+/).length > 1 ? memberName(id).split(/s+/)[0] + ' ' + memberName(id).split(/s+/).at(-1)[0] + '.' : memberName(id));
+      const short = (id) => id === S.me?.memberId ? 'You' : (memberName(id).split(/\s+/).length > 1 ? memberName(id).split(/\s+/)[0] + ' ' + memberName(id).split(/\s+/).at(-1)[0] + '.' : memberName(id));
       const val = h('span', { class: 'jc-assign-v' }, !tm.lead ? h('span', { class: 'pj-empty-v' }, 'Nobody yet')
         : tm.crew.length ? `${short(tm.lead)} + ${tm.crew.length === 1 ? short(tm.crew[0]) : tm.crew.length + ' others'}`
           : (prShow(p, af2, tm.lead, r) ?? memberName(tm.lead)));
@@ -19532,9 +19532,7 @@ Drag to move · pull the right edge to change how long` },
       rems.length ? h('ul', { class: 'jcw-rems' }, rems.map(remRow)) : tips.length ? null : h('p', { class: 'jcw-quiet' }, 'No reminders yet.'),
       add ? h('label', { class: 'jcw-add-row jcw-add-rem' }, h('span', { class: 'jcw-add-ic', html: JCW_IC.plus, 'aria-hidden': 'true' }), add) : null,
       ack,
-      h('div', { class: 'jcw-finish-acts' + (signLeft ? ' needs-sign' : '') }, jcSignBtn(p, t, r), jcIssueBtn(p, t, r),
-        // Paying on site (the team audit): the sent invoice's QR code and text-to-pay, for whoever is with the customer.
-        h('button', { type: 'button', class: 'btn small pj-payhere', 'data-act': 'payhere', onclick: () => payHere(r) }, '💳 Pay here')),
+      h('div', { class: 'jcw-finish-acts' + (signLeft ? ' needs-sign' : '') }, jcSignBtn(p, t, r), jcIssueBtn(p, t, r)),
       signLeft ? h('small', { class: 'jcw-need' }, 'This job’s checklist needs the customer’s sign-off.') : null,
       done ? h('div', { class: 'jcw-complete-done', 'data-act': 'jcw-completed' },
         h('span', { class: 'jcw-complete-ic', html: JCW_IC.check, 'aria-hidden': 'true' }),
@@ -19983,7 +19981,7 @@ Drag to move · pull the right edge to change how long` },
     const look = (id) => {
       const m = (S.workspace?.members || []).find((x) => x.id === id);
       const full = m?.name || memberName(id);
-      return { m, full, initials: full.split(/s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join(''), hue: [...String(id)].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 360 };
+      return { m, full, initials: full.split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join(''), hue: [...String(id)].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 360 };
     };
     const open = (e) => e.currentTarget.closest('.pj-panel.jc')?.querySelector('[data-act=jc-assign]')?.click();
     const face = (id, cls) => { const L = look(id); return h('span', { class: cls, style: `--h:${L.hue}`, title: L.full }, L.m?.photo ? h('img', { class: 'jcr-badge-img', src: L.m.photo, alt: '' }) : h('span', { class: 'jcr-badge-in', 'aria-hidden': 'true' }, L.initials)); };
@@ -20325,6 +20323,9 @@ Drag to move · pull the right edge to change how long` },
         c.phone ? h('small', {}, c.phone) : null, h('span', { style: 'flex:1' }), h('small', { class: 'muted' }, 'Client ›'));
     };
     // What this phase asks for, first (PHASE-FIELDS.md); every other field under More details.
+    // The job's flow run (what each phase asks for, the next step in the head): the card loads it itself, now the run
+    // card that used to is off the card (the owner's design pass, 2026-11-30).
+    if (jbIsJobList(t) && !JB.runs.has(r.id)) jbFetchRun(r.id);
     const pw = jbIsJobList(t) ? phaseWants(t, r, JB.runs.get(r.id)) : { want: [] };
     const forFlow = (f) => !f.flows || pw.want.some((x) => x.f === f) || (JB.runs.get(r.id) && f.flows.includes(JB.runs.get(r.id).flowId));
     const inPhase = new Set(pw.want.map((x) => x.f.id));
@@ -20477,6 +20478,9 @@ Drag to move · pull the right edge to change how long` },
         ? h('span', { class: 'jcfin-acts' }, h('span', { class: 'jcfin-sent' }, h('span', { html: JCW_IC.check, 'aria-hidden': 'true' }), 'Quote sent'), h('button', { type: 'button', class: 'jcr-go jcfin-go', 'data-act': 'jcfin-copy', onclick: () => { copyText(quoteUrl(r)); toast('Link copied'); } }, h('span', { class: 'jcr-ic', html: JCR_IC.quote, 'aria-hidden': 'true' }), 'Copy link'))
         : h('button', { type: 'button', class: 'jcr-go jcfin-go', 'data-act': 'jcfin-send', disabled: !qTot?.total, title: qTot?.total ? 'Make the customer link and copy it' : 'Add price lines first', onclick: () => quoteShare(p, r) }, h('span', { class: 'jcr-ic', html: JCR_IC.quote, 'aria-hidden': 'true' }), 'Send quote'))
         : k === 'invoices' && amAdmin() ? h('button', { type: 'button', class: 'jcr-go jcfin-go jcfin-inv', 'data-act': 'jcfin-invoice', onclick: async () => { await PR.flush?.get(r.id)?.(); const inv = await api('POST', `/records/${r.id}/invoices`).catch((e) => toast(e.message)); if (inv) { invoiceNews(inv); invoiceSheet(inv); } } }, h('span', { class: 'jcr-ic', html: JCR_IC.invoice, 'aria-hidden': 'true' }), 'Invoice client') : null;
+      // Paying on site (the team audit): the sent invoice's QR code and text-to-pay, beside Invoice client. Work has no pay
+      // buttons on the owner's card, so this is where it lives now.
+      const payBtn = k === 'invoices' && amAdmin() ? h('button', { type: 'button', class: 'btn small pj-payhere', 'data-act': 'payhere', onclick: () => payHere(r) }, '💳 Pay here') : null;
       const body = k === 'quote' ? [amAdmin() || S.workspace?.myAccess?.prices === true ? jcDeposit(r) : null, ...(itemFields.length ? [itemFields.some((x) => r.values[x.id]?.rows?.length) ? quoteActions(p, t, r) : null, ...itemFields.map((x) => prItems(p, t, r, x))] : [h('p', { class: 'day-hint' }, 'No price lines on this board yet.')])]
         : k === 'invoices' ? [prJobMoney(p, t, r, 'invoices')]
           : k === 'cost' ? [prJobMoney(p, t, r, 'cost')]
@@ -20484,7 +20488,7 @@ Drag to move · pull the right edge to change how long` },
               !richFields.some((x) => x.type === 'materials') && !toolOn('inventory') ? h('p', { class: 'day-hint' }, 'Add a materials list with + Add a detail, or turn on Inventory to track stock used on the job.') : null];
       return [h('div', { class: 'jcfin', 'data-fin': k }, nav,
         h('section', { class: 'jcfin-main' },
-          h('div', { class: 'jcfin-h' }, h('span', { class: 'jcfin-ht' }, h('b', {}, LBL[k]), h('small', {}, sub[k])), action),
+          h('div', { class: 'jcfin-h' }, h('span', { class: 'jcfin-ht' }, h('b', {}, LBL[k]), h('small', {}, sub[k])), payBtn, action),
           h('div', { class: 'jcfin-body' }, ...body.filter(Boolean))))];
     };
     // Files & notes: the notes doc and the docs that mention it. (What links to it from elsewhere is on the Overview.)

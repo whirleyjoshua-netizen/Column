@@ -129,8 +129,10 @@ try {
   await A.until(`!!document.querySelector('#tool [data-jb=jobs]')`, 10000);
   await A.ev(`document.querySelector('#tool [data-jb=jobs]').click(); true`);
   await A.tap(TOOL(`.jb-row[data-job="${oldJob.id}"] .jb-main`));
-  await A.tap(`document.querySelector('#projects [data-act=jc-files], #projects .jb-card [data-act=files]')`); // the job card's Files (JOBCARD-ROUND.md)
-  ok(await A.until(`!!${CHAT} && /older-gutter-job/.test(${CHAT}.querySelector('.ch-title')?.textContent || '') && !!${CHAT}.querySelector('.ch-tabs [data-ft=files].on') && ${listText}.includes('OLDSTACKNOTE')`, 10000), 'an older job’s 📁 Files opens its new chat on Files, with what was in its stack');
+  // The owner's job card (2026-11-30): its Docs tile opens the job's chat on Files inside the card, making the chat with
+  // what the job's stack had.
+  await A.tap(`document.querySelector('#projects .pj-panel [data-act=jc-docs]')`);
+  ok(await A.until(`!!document.querySelector('#projects .jce .jce-pane') && (document.querySelector('#projects .jce .list')?.textContent || '').includes('OLDSTACKNOTE')`, 10000), 'an older job’s Docs opens its new chat on Files, inside the card, with what was in its stack');
   st = await rico('GET', '/state');
   ok(st.workspace.channels.find((c) => c.recordId === oldJob.id)?.stackId === oldSt?.id, 'its chat took the stack it had');
   await A.tap(`document.querySelector('#projects .pr-close, #projects [aria-label="Close"]')`);
@@ -150,7 +152,7 @@ try {
   ok(await A.until(`!!document.querySelector('#split:not(.hidden)')?.contains(${CHAT}) && !!document.querySelector('#tool .jb-row[data-job="${job.id}"]')?.offsetParent`), 'beside the job: the chat in the split, the job’s row still showing');
   ok(await A.until(`!/1/.test(${TOOL(`.jb-row[data-job="${job.id}"] .jb-chat`)}?.textContent || '')`, 6000), 'read: the count goes');
   await A.tap(TOOL(`.jb-row[data-job="${job.id}"] .jb-main`));
-  ok(await A.until(`!!document.querySelector('#projects .jb-card .jb-chat')`, 10000), 'the job’s page has 💬 too');
+  ok(await A.until(`!!document.querySelector('#projects .pj-panel [data-act=jc-feed]')`, 10000), 'the job’s card has its Feed (the job’s chat) too');
 
   // A member with the job's chat open loses the job.
   await rico('PATCH', '/workspace', { visibility: 'own' });

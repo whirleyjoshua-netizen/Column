@@ -86,7 +86,7 @@ try {
   // The owner, 2026-11-29: "a nice drop down menu right under the month/week/day/crew toggle. simple just Views, and
   // have the items with boxes i can check on and off".
   ok(await A.until(`document.querySelector('#day .cal-views-btn')?.textContent.trim().startsWith('Views')`), 'one Views button, no row of switches');
-  ok(await A.ev(`(() => { const m = document.querySelector('#day .day-modes').getBoundingClientRect(), v = document.querySelector('#day .cal-views-btn').getBoundingClientRect(), d = document.querySelector('#day .day-head').getBoundingClientRect(); return v.top >= m.bottom - 1 && v.bottom <= d.top + 1 && Math.abs(v.left - m.left) < 4; })()`), 'right under Month / Week / Day, before the dates');
+  ok(await A.ev(`(() => { const m = document.querySelector('#day .day-modes').getBoundingClientRect(), v = document.querySelector('#day .cal-views-btn').getBoundingClientRect(), d = document.querySelector('#day .day-head').getBoundingClientRect(); return Math.abs((v.top + v.bottom) / 2 - (m.top + m.bottom) / 2) < 12 && v.left >= m.right - 1 && v.bottom <= d.top + 1; })()`), 'in the top row beside Month / Week / Day, before the dates (the owner, 2026-12-02: save the row under it)');
   ok(await A.ev(`document.querySelector('#day .cal-views-menu').hidden`), 'its menu is closed');
   await A.ev(`document.querySelector('#day .cal-views-btn').click(); true`);
   ok(await A.until(`!document.querySelector('#day .cal-views-menu').hidden && document.querySelectorAll('#day .cal-views-menu input[type=checkbox][data-layer]').length === 7`), 'Views opens a list with a box to check for each');

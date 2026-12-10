@@ -68,8 +68,10 @@ try {
   ok(await A.until(`/Stop clock/.test(document.querySelector('.pj-panel [data-act=jc-time]')?.textContent || '')`), 'the job’s card has Stop clock');
   await A.ev(`document.querySelector('.pj-panel [data-act=jc-time]').click(); true`);
   ok(await A.until(`/Time work/.test(document.querySelector('.pj-panel [data-act=jc-time]')?.textContent || '')`), 'stopping it there: Time work again');
-  // Pay here is at the foot of Work → Checklist, with Mark work complete.
-  await A.ev(`document.querySelector('.pj-panel .pj-tab[data-tab=work]').click(); true`);
+  // Pay here is on Finance → Invoices, beside Invoice client.
+  await A.ev(`document.querySelector('.pj-panel .pj-tab[data-tab=finance]').click(); true`);
+  await A.until(`!!document.querySelector('.pj-panel .jcfin-b[data-fin=invoices]')`, 8000);
+  await A.ev(`document.querySelector('.pj-panel .jcfin-b[data-fin=invoices]').click(); true`);
   await A.until(`!!document.querySelector('.pj-panel [data-act=payhere]')`, 8000);
   c = await api('GET', '/clock');
   ok(c.open === null && c.today.every((x) => x.out), 'off the clock on the server');

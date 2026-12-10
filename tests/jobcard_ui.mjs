@@ -141,7 +141,8 @@ try {
   await A.tap(`${card}.querySelector('.jc-tabs .pj-tab[data-tab=work]')`);
   ok(await A.until(`document.querySelector('#projects .pj-panel.jc .jc-main')?.dataset.tab === 'work' && !document.querySelector('#projects .pj-panel.jc .jc-quick')`, 6000), 'Work swaps the content above the tabs (the tiles go)');
   const wk = `document.querySelector('#projects .pj-panel.jc .jc-main')`;
-  ok(await A.ev(`[...${wk}.querySelectorAll('.jcw-seg .jcw-seg-b')].map((b) => b.dataset.sub).join() === 'list,docs' && ${wk}.querySelector('.jcw-seg-b.on').dataset.sub === 'list'`), 'Work has two sub-tabs, Checklist (open) and Documentation');
+  const seg = `document.querySelector('#projects .pj-panel.jc .jcw-seg')`; // on a wide screen it sits in the head, beside the stage (the owner, 2026-12-01)
+  ok(await A.ev(`[...${seg}.querySelectorAll('.jcw-seg-b')].map((b) => b.dataset.sub).join() === 'list,docs,issues' && ${seg}.querySelector('.jcw-seg-b.on').dataset.sub === 'list'`), 'Work has three sub-tabs, Checklist (open), Documentation and Issues');
   ok(await A.ev(`!!${wk}.querySelector('.jcw-svcs.pj-svcs [data-act=jcw-add-svc]') && !!${wk}.querySelector('.jcw-hero.jcw-empty [data-act=jcw-empty-svc]') && !${wk}.querySelector('[data-act=jc-add-task], .jcw-tasks')`), 'no service yet: a slim services strip and a friendly empty checklist with Add a service; no Tasks card or + Add task');
   ok(await A.ev(`!${wk}.querySelector('.pj-clock, .pj-payhere, .pj-visits, [data-hint=no-service-checklist], .jcw-slot, .pj-so-btns, .pj-sig-done') && !/Permit|Schedule a visit|No campaign or tasks/.test(${wk}.textContent) && !${wk}.closest('.pj-panel').querySelector('.pj-meta')`), 'Work: no clock or pay buttons, visits, permit, the old sign-off block, documentation or Added by on the checklist page');
   ok(await A.ev(`!document.querySelector('#projects .pj-panel.jc .jc-tabs').nextElementSibling`), 'still nothing under the tabs on Work');
@@ -151,14 +152,15 @@ try {
   const hero = `document.querySelector('#projects .pj-panel.jc .jcw-hero:not(.jcw-empty)')`;
   // The HVAC job has the trade template's own starting steps (no service tag, not added by hand): they don't show on the
   // card. Its checklist is only what its services brought (the owner, 2026-11-30).
-  const grp = (name) => `[...${hero}.querySelectorAll('.jcw-group')].find((g) => (g.querySelector('.jcw-group-h')?.textContent || '').includes(${JSON.stringify(name)}))`;
+  // A service's group of steps. With one group the card shows no group headers, so that one group is it.
+  const grp = (name) => `(() => { const gs = [...${hero}.querySelectorAll('.jcw-group')]; return gs.find((g) => (g.querySelector('.jcw-group-h')?.textContent || '').includes(${JSON.stringify(name)})) || (gs.length === 1 && !gs[0].querySelector('.jcw-group-h') ? gs[0] : undefined); })()`;
   ok(await A.until(`!!${hero} && /AC tune-up/.test(document.querySelector('#projects .pj-panel.jc .jcw-svcs').textContent) && ${hero}.querySelectorAll('.jcw-row').length === 2 && !/Talk to the customer|Check thermostat/.test(${hero}.textContent)`, 8000), 'adding a service brings only its own checklist into the centre (2 steps), not the HVAC template’s, the service as a chip');
-  ok(await A.ev(`(() => { const h = ${hero}, r = h.querySelector('.jcw-row').getBoundingClientRect(); return h.dataset.field === ${JSON.stringify(checkF)} && r.height >= 44 && !!h.querySelector('.jcw-ring') && /\\d+ steps to go/.test(h.textContent); })()`), 'the checklist: big rows (44px+), a progress ring, "n steps to go"');
+  ok(await A.ev(`(() => { const h = ${hero}, r = h.querySelector('.jcw-row').getBoundingClientRect(); return h.dataset.field === ${JSON.stringify(checkF)} && r.height >= 44 && !!h.querySelector('.jcw-prog .jcw-prog-track') && /\\d+\\/\\d+/.test(h.querySelector('.jcw-prog-n')?.textContent || ''); })()`), 'the checklist: big rows (44px+), a slim progress bar with n/N (the owner, 2026-12-01)');
   const n0 = await A.ev(`${hero}.querySelectorAll('.jcw-row:not(.skip)').length`);
   await A.tap(`${grp('AC tune-up')}.querySelector('.jcw-row[data-step] .jcw-hit')`);
   let ticked = false; for (let i = 0; i < 30 && !ticked; i++) { await sleep(200); const recs = await api('GET', `/projects/${p.id}/records`); const rr = (recs.records || recs).find((x) => x.id === job.id); ticked = (rr.values[checkF]?.items || []).filter((x) => x.done).length === 1; }
   ok(ticked, 'one tap on a row ticks the step on the server');
-  ok(await A.until(`${hero}?.querySelector('.jcw-row.done') && ${hero}.querySelector('.jcw-prog').getAttribute('aria-label') === '1 of ${n0} done' && ${grp('AC tune-up')}.querySelector('.jcw-group-h small').textContent === '1/2'`, 6000), `the row shows done, the progress bar moves to 1 of ${n0}, its group to 1/2`);
+  ok(await A.until(`${hero}?.querySelector('.jcw-row.done') && ${hero}.querySelector('.jcw-prog').getAttribute('aria-label') === '1 of ${n0} done' && (${grp('AC tune-up')}.querySelector('.jcw-group-h small')?.textContent ?? '1/2') === '1/2'`, 6000), `the row shows done, the progress bar moves to 1 of ${n0}, its group to 1/2`);
   await A.tap(`document.querySelector('#projects .pj-panel.jc [data-act=jcw-add-svc]')`);
   await A.until(`[...document.querySelectorAll('#menu button')].some((b) => /Duct sealing/.test(b.textContent))`, 6000);
   await A.tap(`[...document.querySelectorAll('#menu button')].find((b) => /Duct sealing/.test(b.textContent))`);
