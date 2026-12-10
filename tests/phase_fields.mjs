@@ -84,7 +84,9 @@ try {
   ok(r.status === 200 && JSON.stringify(r.body?.draft?.phases) === JSON.stringify({ Scheduled: [{ key: units.key, req: true }], 'In progress': [{ key: ins.key, req: false }] }), `the flow asks for Units in Scheduled; unknown fields drop, stages take the list’s spelling (${JSON.stringify(r.body?.draft?.phases)})`);
   r = await rico('PATCH', `/job-flows/${flow.id}`, { phases: { Nowhere: [{ key: units.key }] } });
   ok(r.status === 400, `a stage the list doesn’t have is refused (${r.status})`);
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.kind === 'job' && pr.flowId == null) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // set to No flow first: its jobs from before stay off the flow (this test moves them by hand)
   r = await rico('POST', `/job-flows/${flow.id}/publish`);
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
   ok(r.status === 200 && r.body?.version?.body?.phases?.Scheduled?.[0]?.key === units.key, `published, the version keeps them (${r.status} ${r.body?.error || ''})`);
   const sid = (n) => r.body.version.body.steps.find((s) => s.name === n).id;
   const sMeasure = sid('Measure'), sQuote = sid('Quote it');

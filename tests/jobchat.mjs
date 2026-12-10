@@ -122,6 +122,7 @@ try {
   ok((r.body || []).find((x) => x.id === jBoard.id)?.chatId === fd?.id, 'and so does the record');
   const f1 = (await rico('POST', '/job-flows', { name: 'One step', list: { projectId: p.id, typeId: tp.id }, whoCreates: 'anyone', steps: [{ kind: 'custom', name: 'Finish', who: { type: 'admins' }, settings: { text: 'Finish' } }] })).body;
   const pub = await rico('POST', `/job-flows/${f1?.id}/publish`);
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
   const finishId = pub.body?.version?.body?.steps[0]?.id;
   const jFlow = (await rico('POST', '/jobs', { flowId: f1?.id, values: { job: 'Flow job' } })).body?.job;
   ok(!!feedOf(await ws(), jFlow?.id), 'a job started from the Jobs tab gets one');
@@ -298,6 +299,7 @@ try {
   ok(!feedOf(await ws(), old1.id), '(an older job with no chat)');
   const f2 = (await rico('POST', '/job-flows', { name: 'Old flow', list: { projectId: p2.id, typeId: tp2.id }, steps: [{ kind: 'custom', name: 'Do it', who: { type: 'admins' }, settings: { text: 'x' } }] })).body;
   await rico('POST', `/job-flows/${f2?.id}/publish`);
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
   r = await rico('POST', '/jobs/move', { projectId: p2.id, typeId: tp2.id, flowId: f2?.id });
   st = await ws();
   const mf = feedOf(st, old1.id);

@@ -89,6 +89,7 @@ try {
   const flowOf = async (body) => {
     const f = (await rico('POST', '/job-flows', { list, ...body })).body;
     const pub = await rico('POST', `/job-flows/${f?.id}/publish`);
+    for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
     return { id: f?.id, status: pub.status, error: pub.body?.error || '', version: pub.body?.version, sid: (n) => pub.body?.version?.body?.steps?.find((s) => s.name === n)?.id };
   };
   const roleId = ((await rico('POST', '/roles', { name: 'Crew', memberIds: [samId] })).body?.roles || []).find((x) => x.name === 'Crew')?.id;
@@ -124,6 +125,7 @@ try {
   ]) {
     const f = (await rico('POST', '/job-flows', { name: 'Bad: ' + why, list, ...body })).body;
     const pub = await rico('POST', `/job-flows/${f?.id}/publish`);
+    for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
     ok(!!f?.id && pub.status === 400, `refused at publish: ${why} (${pub.status} ${pub.body?.error || ''})`);
   }
   const many = [];
@@ -165,6 +167,7 @@ try {
   await rico('POST', `/projects/${p2.id}/schema`, { op: 'removeField', typeId: t2.id, fieldId: t2.fields.find((f) => f.key === 'price').id });
   const fNo = (await rico('POST', '/job-flows', { name: 'No lines list', list: { projectId: p2.id, typeId: t2.id }, items: [{ itemId: can?.id, qty: 1 }], steps: [C, I] })).body;
   await rico('POST', `/job-flows/${fNo?.id}/publish`);
+  for (const pr of ((await rico('GET', '/projects')).body || [])) if (pr.flowId) await rico('PATCH', `/projects/${pr.id}`, { flowId: null }); // boards on no flow: this test puts jobs on flows by hand (flow_auto covers a board's own flow)
   r = await rico('POST', '/jobs', { flowId: fNo?.id, values: { job: 'No lines' } });
   ok(r.status === 200 && !!r.body?.run, 'on a list with no items field the defaults are dropped and the job starts: ' + r.status + ' ' + (r.body?.error || ''));
   // An item archived after publishing: start and attach are refused, nothing is made.
