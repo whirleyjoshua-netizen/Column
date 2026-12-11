@@ -14535,11 +14535,11 @@ Drag to move · pull the right edge to change how long` },
     const ROWS = [['phone', 'Phone', 'tel'], ['email', 'Email', 'email'], ['address', 'Address'], ['city', 'City'], ['company', 'Company'], ['source', 'Source'], ['tags', 'Tags'], ['note', 'Note', 'long']];
     const row = ([k, label, kind]) => {
       const raw = k === 'tags' ? (x.tags || []).join(', ') : x[k] || '';
-      const val = h('div', { class: 'cc-v' + (raw ? '' : ' is-empty') + (kind === 'long' ? ' long' : ''), role: mayEdit(k) ? 'button' : null, tabindex: mayEdit(k) ? '0' : null },
-        raw ? (k === 'tags' ? (x.tags || []).map((tg) => h('span', { class: 'cc-tag' }, tg)) : raw) : mayEdit(k) ? h('span', { class: 'jcd-add' }, 'Add') : h('span', { class: 'cc-none' }, '—'));
+      const val = h('div', { class: 'kcc-v' + (raw ? '' : ' is-empty') + (kind === 'long' ? ' long' : ''), role: mayEdit(k) ? 'button' : null, tabindex: mayEdit(k) ? '0' : null },
+        raw ? (k === 'tags' ? (x.tags || []).map((tg) => h('span', { class: 'kcc-tag' }, tg)) : raw) : mayEdit(k) ? h('span', { class: 'jcd-add' }, 'Add') : h('span', { class: 'kcc-none' }, '—'));
       const edit = () => {
         if (!mayEdit(k) || val.querySelector('input, textarea')) return;
-        const inp = h(kind === 'long' ? 'textarea' : 'input', { class: 'cc-in', value: raw, rows: kind === 'long' ? 3 : null, type: kind === 'tel' || kind === 'email' ? kind : 'text', 'aria-label': label });
+        const inp = h(kind === 'long' ? 'textarea' : 'input', { class: 'kcc-in', value: raw, rows: kind === 'long' ? 3 : null, type: kind === 'tel' || kind === 'email' ? kind : 'text', 'aria-label': label });
         if (kind === 'long') inp.value = raw;
         let done = false;
         const finish = (keep) => { if (done) return; done = true; const v = inp.value.trim(); if (keep && v !== raw) save({ [k]: v }); else redraw(); };
@@ -14550,30 +14550,30 @@ Drag to move · pull the right edge to change how long` },
       };
       val.addEventListener('click', edit);
       val.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); edit(); } });
-      return h('div', { class: 'cc-row', 'data-k': k }, h('span', { class: 'cc-l' }, label), val);
+      return h('div', { class: 'kcc-row', 'data-k': k }, h('span', { class: 'kcc-l' }, label), val);
     };
     const where = [x.address, x.city].filter(Boolean).join(', ');
-    const act = (k, label, href, run, off) => h(href && !off ? 'a' : 'button', { class: 'cc-act' + (off ? ' off' : ''), 'data-cc': k, ...(href && !off ? { href, target: k === 'map' ? '_blank' : null, rel: k === 'map' ? 'noopener' : null } : { type: 'button', disabled: off || null, onclick: run }) },
-      h('span', { class: 'cc-act-ic', html: CC_IC[k], 'aria-hidden': 'true' }), h('span', {}, label));
+    const act = (k, label, href, run, off) => h(href && !off ? 'a' : 'button', { class: 'kcc-act' + (off ? ' off' : ''), 'data-cc': k, ...(href && !off ? { href, target: k === 'map' ? '_blank' : null, rel: k === 'map' ? 'noopener' : null } : { type: 'button', disabled: off || null, onclick: run }) },
+      h('span', { class: 'kcc-act-ic', html: CC_IC[k], 'aria-hidden': 'true' }), h('span', {}, label));
     const groups = (x.groups || []).map((id) => cgroupById(id)).filter(Boolean);
-    const body = h('div', { class: 'cc', 'data-contact': x.id },
-      h('div', { class: 'cc-hero' },
-        h('span', { class: 'cc-av', style: `--h:${ccHue(x.id)}`, 'aria-hidden': 'true' }, ccInitials(x)),
-        h('div', { class: 'cc-who' },
-          h('b', { class: 'cc-name' }, contactName(x)),
+    const body = h('div', { class: 'kcc', 'data-contact': x.id },
+      h('div', { class: 'kcc-hero' },
+        h('span', { class: 'kcc-av', style: `--h:${ccHue(x.id)}`, 'aria-hidden': 'true' }, ccInitials(x)),
+        h('div', { class: 'kcc-who' },
+          h('b', { class: 'kcc-name' }, contactName(x)),
           h('small', {}, [x.company && x.company !== x.name ? x.company : null, x.stage || 'Contact'].filter(Boolean).join(' · ')),
-          h('div', { class: 'cc-chips' }, x.dne || x.ownDne ? h('span', { class: 'cc-chip dne' }, 'Do not contact') : null, ...groups.map((g) => h('span', { class: 'cc-chip' }, g.name)), x.via ? h('span', { class: 'cc-chip via' }, x.via === 'google' ? 'Google' : 'PSS') : null)),
-        h('div', { class: 'cc-acts' },
+          h('div', { class: 'kcc-chips' }, x.dne || x.ownDne ? h('span', { class: 'kcc-chip dne' }, 'Do not contact') : null, ...groups.map((g) => h('span', { class: 'kcc-chip' }, g.name)), x.via ? h('span', { class: 'kcc-chip via' }, x.via === 'google' ? 'Google' : 'PSS') : null)),
+        h('div', { class: 'kcc-acts' },
           act('call', 'Call', x.phone ? 'tel:' + x.phone.replace(/[^\d+]/g, '') : null, null, !x.phone || x.dne),
           act('text', 'Text', null, () => { const ta = body.querySelector('.tw-send textarea'); ta ? (ta.scrollIntoView({ block: 'center', behavior: 'smooth' }), ta.focus()) : toast(x.phone ? 'Connect Twilio in Apps & Integrations to text from Kloomie.' : 'Add a phone number to text them.'); }, !x.phone || x.dne),
           act('email', 'Email', x.email ? 'mailto:' + x.email : null, null, !x.email || x.dne),
           act('map', 'Directions', where ? 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(where) : null, null, !where),
           toolOn('projects') ? act('job', 'New job', null, (e) => makeJobFor(x, e.currentTarget)) : null)),
-      h('div', { class: 'cc-cols' },
-        h('section', { class: 'cc-box cc-details' }, h('div', { class: 'cc-box-h' }, h('b', {}, 'Details'), amAdmin() ? h('button', { type: 'button', class: 'linkish', 'data-act': 'cc-edit-all', onclick: () => contactEditSheet(x) }, 'Edit all') : null), h('div', { class: 'cc-rows' }, ROWS.map(row))),
-        h('div', { class: 'cc-side' },
-          toolOn('projects') ? h('section', { class: 'cc-box cc-jobs' }, contactJobs(x)) : null,
-          h('section', { class: 'cc-box cc-texts' }, contactTexts(x)))));
+      h('div', { class: 'kcc-cols' },
+        h('section', { class: 'kcc-box cc-details' }, h('div', { class: 'kcc-box-h' }, h('b', {}, 'Details'), amAdmin() ? h('button', { type: 'button', class: 'linkish', 'data-act': 'cc-edit-all', onclick: () => contactEditSheet(x) }, 'Edit all') : null), h('div', { class: 'kcc-rows' }, ROWS.map(row))),
+        h('div', { class: 'kcc-side' },
+          toolOn('projects') ? h('section', { class: 'kcc-box cc-jobs' }, contactJobs(x)) : null,
+          h('section', { class: 'kcc-box kcc-texts' }, contactTexts(x)))));
     // Opening one of their jobs closes a client card that's on its own.
     body.addEventListener('click', (e) => { if (e.target.closest('.ct-job') && CC.id) ccClose(); }, true);
     return body;
@@ -14588,7 +14588,7 @@ Drag to move · pull the right edge to change how long` },
   function ccClose() {
     CC.id = null;
     $('#ccPop')?.remove();
-    document.body.classList.remove('cc-docked');
+    document.body.classList.remove('kcc-docked');
     document.removeEventListener('keydown', ccEsc, true);
   }
   function ccEsc(e) { if (e.key !== 'Escape' || !CC.id || $('#menu') && !$('#menu').classList.contains('hidden') || document.querySelector('.sheet:not(.hidden), #sheet:not(.hidden)')) return; e.stopPropagation(); e.preventDefault(); ccClose(); }
@@ -14597,20 +14597,20 @@ Drag to move · pull the right edge to change how long` },
     if (!x) return ccClose();
     const m = CC.mode;
     const to = (mm) => { CC.mode = mm; ccRender(); };
-    const btn = (k, label, run) => h('button', { type: 'button', class: 'cc-mode', 'data-cc-mode': k, title: label, onclick: run }, h('span', { html: CC_IC[k], 'aria-hidden': 'true' }), label);
+    const btn = (k, label, run) => h('button', { type: 'button', class: 'kcc-mode', 'data-cc-mode': k, title: label, onclick: run }, h('span', { html: CC_IC[k], 'aria-hidden': 'true' }), label);
     const wide = document.body.classList.contains('wide');
-    const bar = h('div', { class: 'cc-bar' },
-      h('span', { class: 'cc-bar-t' }, 'Client'),
-      h('span', { class: 'cc-bar-acts' },
+    const bar = h('div', { class: 'kcc-bar' },
+      h('span', { class: 'kcc-bar-t' }, 'Client'),
+      h('span', { class: 'kcc-bar-acts' },
         wide && m !== 'pop' ? btn('pop', 'Card', () => to('pop')) : null,
         wide && m !== 'split' ? btn('split', 'Split screen', () => to('split')) : null,
         wide && m !== 'full' ? btn('full', 'Full page', () => to('full')) : null,
         h('button', { type: 'button', class: 'icon-btn cc-x', 'aria-label': 'Close', html: I.close, onclick: ccClose })));
-    const card = h('aside', { class: 'cc-card cc-' + m, role: 'dialog', 'aria-label': contactName(x) }, bar, h('div', { class: 'cc-scroll' }, ccBody(x, ccRender)));
-    const root = h('div', { id: 'ccPop', class: 'cc-root cc-root-' + m }, m === 'split' ? null : h('div', { class: 'cc-scrim', onclick: ccClose }), card);
+    const card = h('aside', { class: 'kcc-card kcc-' + m, role: 'dialog', 'aria-label': contactName(x) }, bar, h('div', { class: 'kcc-scroll' }, ccBody(x, ccRender)));
+    const root = h('div', { id: 'ccPop', class: 'kcc-root kcc-root-' + m }, m === 'split' ? null : h('div', { class: 'kcc-scrim', onclick: ccClose }), card);
     $('#ccPop')?.replaceWith(root) || null;
     if (!root.isConnected) document.body.append(root);
-    document.body.classList.toggle('cc-docked', m === 'split');
+    document.body.classList.toggle('kcc-docked', m === 'split');
     document.removeEventListener('keydown', ccEsc, true);
     document.addEventListener('keydown', ccEsc, true);
   }
@@ -23656,7 +23656,7 @@ Drag to move · pull the right edge to change how long` },
     if (!JB.items) { const wait = setInterval(() => { if (JB.items || !box.isConnected) { clearInterval(wait); if (box.isConnected) draw(); } }, 200); }
     draw();
     drawCl();
-    // The card itself: the job card's size and place (.cc-card .cc-pop), with its own scrim; Esc or ✕ closes it.
+    // The card itself: the job card's size and place (.kcc-card .kcc-pop), with its own scrim; Esc or ✕ closes it.
     const close = () => { root.remove(); document.removeEventListener('keydown', esc, true); };
     const esc = (e) => { if (e.key !== 'Escape' || document.querySelector('.pp') || !$('#menu').classList.contains('hidden') || document.querySelector('#sheet:not(.hidden)')) return; e.stopPropagation(); e.preventDefault(); close(); };
     const save = async (btn) => {
@@ -23678,7 +23678,7 @@ Drag to move · pull the right edge to change how long` },
     const pickIcon = h('button', { type: 'button', class: 'sve-icon-pick', title: 'Pick an icon', 'aria-label': 'Pick an icon', html: JCW_IC.plus, onclick: () => iconLibrary(icon.value, (v) => { icon.value = v; }) });
     name.classList.add('sve-name');
     const sec = (title, sub, ...kids) => h('section', { class: 'sve-sec' }, h('div', { class: 'sve-sec-h' }, h('b', {}, title), sub ? h('small', {}, sub) : null), ...kids);
-    const card = h('aside', { class: 'cc-card cc-pop sve', role: 'dialog', 'aria-label': x ? 'Edit service' : 'New service' },
+    const card = h('aside', { class: 'kcc-card kcc-pop sve', role: 'dialog', 'aria-label': x ? 'Edit service' : 'New service' },
       h('div', { class: 'sve-head' },
         h('span', { class: 'sve-orb' }, icon, pickIcon),
         h('div', { class: 'sve-title' }, h('small', {}, x ? 'Service' : 'New service'), name),
@@ -23694,7 +23694,7 @@ Drag to move · pull the right edge to change how long` },
         h('div', { class: 'sve-col' },
           sec('Checklist', 'The work for this service, ticked on the job', clBox),
           sec('Extra steps for this service only', 'One a line; they go after the checklist', steps))));
-    const root = h('div', { id: 'svcEd', class: 'cc-root cc-root-pop' }, h('div', { class: 'cc-scrim', onclick: close }), card);
+    const root = h('div', { id: 'svcEd', class: 'kcc-root kcc-root-pop' }, h('div', { class: 'kcc-scrim', onclick: close }), card);
     $('#svcEd')?.remove();
     document.body.append(root);
     document.addEventListener('keydown', esc, true);

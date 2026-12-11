@@ -52,10 +52,13 @@ try {
   const job2 = await api('POST', `/projects/${tr.id}/records`, { typeId: bl.id, values: { job: 'Jones shades' } });
   const open = async (rec) => {
     await A.ev(`location.href = ${JSON.stringify(APP + '?go=rec:')} + ${JSON.stringify(rec.id)}; true`);
-    await A.until(`!!document.querySelector('.pj-panel .pj-tab[data-tab=work]')`, 20000);
-    await A.ev(`document.querySelector('.pj-panel .pj-tab[data-tab=work]').click(); true`);
-    await A.until(`[...document.querySelectorAll('.pj-panel button')].some((b) => b.textContent.startsWith('+ Sc'))`);
-    await A.ev(`[...document.querySelectorAll('.pj-panel button')].find((b) => b.textContent.startsWith('+ Sc')).click(); true`);
+    // The owner's job card: the Overview's Schedule tile, then More options for the full visit sheet.
+    await A.until(`!!document.querySelector('.pj-panel .pj-tab[data-tab=overview]')`, 20000);
+    await A.ev(`document.querySelector('.pj-panel .pj-tab[data-tab=overview]').click(); true`);
+    await A.until(`!!document.querySelector('.pj-panel [data-act=jc-schedule]')`);
+    await A.ev(`document.querySelector('.pj-panel [data-act=jc-schedule]').click(); true`);
+    await A.until(`!!document.querySelector('.jqs [data-act=jqs-more]')`);
+    await A.ev(`document.querySelector('.jqs [data-act=jqs-more]').click(); true`);
     return A.until(`!document.querySelector('#sheet').classList.contains('hidden') && !!document.querySelector('#sheet .vs-row')`);
   };
 

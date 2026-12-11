@@ -105,7 +105,10 @@ ok(await A.until(`[...document.querySelectorAll('#tool .contact-row')].find((r) 
 
 // do not contact
 await A.tap(`[...document.querySelectorAll('#tool .contact-name')].find((b) => b.textContent === 'Robin Diaz')`);
-ok(await A.until(`document.querySelector('#sheet textarea')?.value === 'Met at the show'`), 'tapping someone opens them, with their note');
+// The owner's client card (2026-11-30): tapping someone opens their card, note and all; Edit all opens the full form.
+ok(await A.until(`!!document.querySelector('#ccPop .kcc-card') && (document.querySelector('#ccPop').textContent || '').includes('Met at the show')`), 'tapping someone opens their card, with their note');
+await A.tap(`document.querySelector('#ccPop [data-act=cc-edit-all]')`);
+ok(await A.until(`document.querySelector('#sheet textarea')?.value === 'Met at the show'`), 'Edit all opens them to change, with their note');
 await A.ev(`[...document.querySelectorAll('#sheet label.pick')].find((l) => l.textContent.includes('Do not contact')).querySelector('input').click()`);
 await A.tap(`document.querySelector('#sheet .primary-btn')`);
 ok(await A.until(`[...document.querySelectorAll('#tool .contact-row')].find((r) => r.textContent.includes('Robin Diaz'))?.querySelector('.dne')`), 'marked do not contact');
