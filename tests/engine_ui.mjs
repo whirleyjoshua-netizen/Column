@@ -59,6 +59,9 @@ try {
   await A.ev(`localStorage.setItem('column.token', ${JSON.stringify(JSON.stringify(a.token))}); location.href = ${JSON.stringify(APP + '?go=rec:' + tune.id)}; true`);
   ok(await A.until(`document.querySelector('#projects .pj-panel .pj-title')?.value === 'Tune-up Smith'`, 20000), 'a job opens in its project');
   ok(await A.ev(`[...document.querySelectorAll('#projects .pj-views button')].some((b) => b.textContent.includes('📅') && b.textContent.includes('Calendar'))`), 'the trade list has a Calendar view');
+  // The owner's job card sits over the board: close it, then switch the view.
+  await A.ev(`document.querySelector('#projects .pj-panel [aria-label=Close], #projects .pj-panel [aria-label=Back]')?.click(); true`);
+  await A.until(`!document.querySelector('#projects .pj-panel')`, 4000);
   await A.tap(`[...document.querySelectorAll('#projects .pj-views button')].find((b) => b.textContent.includes('Calendar'))`);
   ok(await A.until(`!!document.querySelector('#projects .cal-grid') && document.querySelector('#projects .cal-cell[data-day="${month}-10"] .cal-rec')?.textContent === 'Tune-up Smith' && document.querySelector('#projects .cal-cell[data-day="${month}-12"] .cal-rec')?.textContent === 'Install Lopez'`), 'each job is on its scheduled day');
   // Drag the tune-up to the 15th.
@@ -69,6 +72,8 @@ try {
   await A.tap(`document.querySelector('#projects .cal-cell[data-day="${month}-20"] .cal-new')`);
   ok(await A.until(`document.querySelector('#projects .pj-panel .pj-title')?.value === ''`), '+ on a day makes a new job, open to name it');
   ok((await api('GET', `/projects/${p.id}/records`)).some((r) => r.values[F('scheduled').id] === `${month}-20`), 'for that day');
+  await A.ev(`document.querySelector('#projects .pj-panel [aria-label=Close], #projects .pj-panel [aria-label=Back]')?.click(); true`); // the new job's card sits over the calendar
+  await A.until(`!document.querySelector('#projects .pj-panel')`, 4000);
   const head = await A.ev(`document.querySelector('#projects .cal-head b').textContent`);
   await A.tap(`document.querySelector('#projects .cal-head [aria-label="Next month"]')`);
   ok(await A.until(`document.querySelector('#projects .cal-head b').textContent !== ${JSON.stringify(head)} && !document.querySelector('#projects .cal-rec')`), 'the next month has none of them');
@@ -76,7 +81,7 @@ try {
   ok(await A.until(`document.querySelector('#projects .cal-head b').textContent === ${JSON.stringify(head)}`), 'Today comes back');
   const shot = async (name) => FS.writeFileSync(`${DIR}/${name}.png`, Buffer.from((await A.cmd('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
   await shot('calendar');
-  await A.tap(`document.querySelector('#projects .pj-panel [aria-label="Close"]') || [...document.querySelectorAll('#projects .pj-panel .icon-btn')].at(-1)`);
+  await A.ev(`(document.querySelector('#projects .pj-panel [aria-label="Close"]') || [...document.querySelectorAll('#projects .pj-panel .icon-btn')].at(-1))?.click(); true`); // closed already above, on the owner's card
   await A.cmd('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await sleep(500);
   ok(await A.ev(`document.querySelector('#projects .cal-grid').getBoundingClientRect().right <= 392 && document.documentElement.scrollWidth <= 392`), 'the calendar fits a phone');

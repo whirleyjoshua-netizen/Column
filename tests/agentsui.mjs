@@ -242,7 +242,7 @@ try {
   await A.key('Escape');
   await openRun(null, 'Handle a new lead');
   await A.ev(`[...document.querySelectorAll('#tool .ag-step.act')].find((s) => s.textContent.includes('Contact: Maria')).querySelector('button.linkish').click()`);
-  ok(await A.until(`[...document.querySelectorAll('#sheet input')].some((x) => x.value === 'Maria Lopez')`), 'Open on a contact opens that contact');
+  ok(await A.until(`[...document.querySelectorAll('#sheet input')].some((x) => x.value === 'Maria Lopez') || /Maria Lopez/.test(document.querySelector('#ccPop .kcc-card')?.getAttribute('aria-label') || '')`), 'Open on a contact opens that contact (its client card)');
   await A.key('Escape');
   // Reply
   await openRun(null, 'Plan my day please');
