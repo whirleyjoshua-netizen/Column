@@ -80,7 +80,7 @@ try {
   // + Add a service opens a menu of the team’s services not on the job yet.
   const menuOpts = async () => { await A.ev(`(document.querySelector('#projects .pj-svcs [data-act=jcw-add-svc]') || document.querySelector('#projects [data-act=jcw-empty-svc]')).click(); true`); await A.until(`document.querySelectorAll('#menu button').length > 0`, 4000); const o = await A.ev(`[...document.querySelectorAll('#menu button')].map((b) => b.textContent).join('|')`); return o; };
   const opts1 = await menuOpts();
-  ok(opts1 === '❄️ AC tune-up|🧰 Duct sealing', 'a menu of the team’s services: ' + opts1);
+  ok(/^❄️ AC tune-up\|🧰 Duct sealing(\|❄️ HVAC [a-z]+)*$/.test(opts1), 'a menu of the team’s services: ' + opts1);
   await A.ev(`[...document.querySelectorAll('#menu button')].find((b) => /AC tune-up/.test(b.textContent)).click(); true`);
   ok(await A.until(`[...document.querySelectorAll('#projects .pj-svcs .jcw-chip')].some((x) => /AC tune-up/.test(x.textContent))`, 8000), 'picking AC tune-up: a tile for it');
   ok(await A.until(`/Check refrigerant/.test(document.querySelector('#projects .pj-panel').textContent) && /Clean coils/.test(document.querySelector('#projects .pj-panel').textContent)`, 8000), 'its steps on the job’s Checklist');

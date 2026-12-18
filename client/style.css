@@ -7722,3 +7722,9 @@ body.wide.split-on:not(.split-full) #svcEd .kcc-scrim { right: calc(var(--skd-w,
 .jt-dur.run { color: #12a05a; }
 .jt-bill { background: rgba(18, 160, 90, .12); color: #0b7a44; }
 .jt-bill.off { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--muted); }
+
+/* Services: your trade's services, ready-made (2026-12-09) */
+.svc-load { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; }
+.svc-load .day-hint { margin: 0; }
+.svc-trade-pick { max-width: 260px; }
+.svc-card small.svc-noprice { color: var(--accent, #6d3df5); font-weight: 600; }

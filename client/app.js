@@ -629,7 +629,7 @@
       if (toolOpen === 'checklist' || splitOpen === 'checklist') renderTool();
     } else if (msg.type === 'services') {
       // An owner or admin changed the team's services: fetched again when next needed (now, if Services is open).
-      SVC.list = null;
+      SVC.list = null; SVC.trades = null;
       if (toolOpen === 'jobs' && JB.tab === 'services') jbRender();
     } else if (msg.type === 'jobtime') {
       // Someone's job time changed: the job's Time is fetched again if it's open, and my timer.
@@ -22709,7 +22709,7 @@ Drag to move · pull the right edge to change how long` },
 
   // Services (the owner, 2026-11-29): what the business sells. Each is price lines from Money → Items, a checklist, a usual
   // length and optionally the flow its jobs start on; picked in New job (server/services.js).
-  const SVC = { list: null, busy: null };
+  const SVC = { list: null, busy: null, trades: null };
   function svcLoad(force) {
     if (force) SVC.list = null;
     if (SVC.list) return Promise.resolve(SVC.list);
@@ -23641,14 +23641,42 @@ Drag to move · pull the right edge to change how long` },
   function jbServicesTab() {
     if (!SVC.list) { svcLoad().then(() => jbRender()); return [h('p', { class: 'day-hint' }, 'Loading…')]; }
     const cards = SVC.list.map((x) => h('button', { type: 'button', class: 'svc-card kl-tile', 'data-svc': x.id, style: `--orb:${ORB_C.violet}`, onclick: () => svcEdit(x) },
-      h('span', { class: 'jb-card-top' }, h('span', { class: 'kl-orb', 'aria-hidden': 'true' }, x.icon || '🧰'), h('span', { class: 'jb-card-t' }, h('b', {}, x.name), h('small', {}, [x.total != null ? money2(x.total) : null, svcLen(x.minutes)].filter(Boolean).join(' · ') || 'No lines yet'))),
+      h('span', { class: 'jb-card-top' }, h('span', { class: 'kl-orb', 'aria-hidden': 'true' }, x.icon || '🧰'), h('span', { class: 'jb-card-t' }, h('b', {}, x.name), h('small', { class: x.total != null && !x.lines.length ? 'svc-noprice' : null }, [x.total != null ? (x.lines.length ? money2(x.total) : 'Add a price') : null, svcLen(x.minutes)].filter(Boolean).join(' · ') || 'No lines yet'))),
       h('span', { class: 'svc-lines' }, x.lines.slice(0, 3).map((l) => `${l.qty} × ${l.name}`).join(', ') + (x.lines.length > 3 ? ` +${x.lines.length - 3}` : '')),
       h('span', { class: 'jb-card-meta' }, x.checklist.length || x.checklistItems?.length ? h('span', { class: 'kl-chip' }, `☑ ${(x.checklist.length + (x.checklistItems?.length || 0))} step${x.checklist.length + (x.checklistItems?.length || 0) === 1 ? '' : 's'}${x.checklistName ? ' · ' + x.checklistName : ''}`) : null, x.flowName ? h('span', { class: 'kl-chip' }, '⚡ ' + x.flowName) : null, x.lines.some((l) => l.missing) ? h('span', { class: 'kl-chip svc-warn' }, '⚠ an item was archived') : null)));
     return [
       h('div', { class: 'jb-bar' }, h('h3', { class: 'jb-h' }, 'Services'), h('button', { class: 'btn primary-btn', 'data-act': 'new-service', onclick: () => svcEdit(null) }, '+ New service')),
       h('p', { class: 'day-hint' }, 'What you sell. Each one’s lines come from Money → Items, so a price changes in one place. Pick services when you start a job: its price lines, checklist and flow are set for you.'),
-      SVC.list.length ? h('div', { class: 'jb-rows jb-cards svc-cards' }, cards) : h('p', { class: 'day-hint' }, 'No services yet. Add your first: a tune-up, a deep clean, an install…'),
+      amAdmin() ? svcTradeLoad() : null,
+      SVC.list.length ? h('div', { class: 'jb-rows jb-cards svc-cards' }, cards) : h('p', { class: 'day-hint' }, 'No services yet. Load your trade’s, or add your first: a tune-up, a deep clean, an install…'),
     ];
+  }
+  // Your trade's services, ready-made (the owner, 2026-12-09): each trade's services with their checklists (which land
+  // in the Checklist tool), no prices. A trade on your boards whose services aren't all here gets a button; any other
+  // trade's are a pick away. Loading adds only what's new: one you renamed or removed isn't made again.
+  function svcTradeLoad() {
+    if (!SVC.trades) {
+      if (!SVC.tbusy) SVC.tbusy = api('GET', '/services/trades').then((y) => { SVC.trades = y.trades || []; }).catch(() => { SVC.trades = []; }).finally(() => { SVC.tbusy = null; if (toolOpen === 'jobs' && JB.tab === 'services') jbRender(); });
+      return null;
+    }
+    const load = async (tr, btn) => {
+      if (btn) btn.disabled = true;
+      try {
+        const r = await api('POST', '/services/load', { trade: tr.key });
+        toast(r.added ? `Added ${r.added} ${tr.name} service${r.added === 1 ? '' : 's'}${r.checklists ? ` and ${r.checklists} checklist${r.checklists === 1 ? '' : 's'} (in Tools → Checklist)` : ''}. Add a price to each.` : `You have ${tr.name}’s services already.`);
+        SVC.list = null; SVC.trades = null; CLS.list = null;
+        await svcLoad();
+        jbRender();
+      } catch (e) { toast(e.message); if (btn) btn.disabled = false; }
+    };
+    const mine = SVC.trades.filter((x) => x.onBoards && x.loaded < x.count);
+    const pick = h('select', { class: 'svc-trade-pick', 'aria-label': 'Load another trade’s services', onchange: (e) => { const tr = SVC.trades.find((x) => x.key === e.target.value); e.target.value = ''; if (tr) load(tr, null); } },
+      h('option', { value: '' }, mine.length ? 'Another trade…' : 'Load a trade’s services…'),
+      SVC.trades.map((x) => h('option', { value: x.key }, `${x.icon} ${x.name} (${x.count})${x.loaded >= x.count ? ' ✓' : ''}`)));
+    return h('div', { class: 'svc-load' },
+      mine.map((x) => h('button', { type: 'button', class: 'btn primary-btn svc-load-btn', 'data-trade': x.key, title: x.services.join(', '), onclick: (e) => load(x, e.currentTarget) }, `${x.icon} Load ${x.name} services (${x.count - x.loaded})`)),
+      pick,
+      h('span', { class: 'day-hint' }, 'Ready-made, with their checklists. You add the prices.'));
   }
   // The service editor as a card (the owner, 2026-12-02: "make it a card similar to our job card and client card", and
   // "when selecting a checklist we should be able to choose from our checklists from the Checklist tool, or create one

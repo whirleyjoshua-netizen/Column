@@ -6,7 +6,7 @@
 // POST /jobs (jobflows.js) asks jobParts() for the lines and checklist a job starts with.
 const MAX_SERVICES = 300, MAX_LINES = 30, MAX_STEPS = 40, MAX_PER_JOB = 10;
 
-export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, activeFlow, checklistItems = () => null, checklistTools = () => ({}), checklistName = () => null }) {
+export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanText, broadcast, PJ, activeFlow, checklistItems = () => null, checklistTools = () => ({}), checklistName = () => null, trades = () => [], tradeServices = () => [], seedChecklists = () => ({ ids: {}, made: 0 }) }) {
   db.services ||= {};
   const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
   const mine = (ws, id) => { const s = db.services[id]; return s && s.wsId === ws.id ? s : null; };
@@ -151,11 +151,15 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
         }
       }
       if (kf && parts.steps.length) {
-        const cur = (rec.values[kf.id]?.items || []).map((x) => {
+        let cur = (rec.values[kf.id]?.items || []).map((x) => {
           // A step it shares with a service already on the job gets this one too, so it stays while either is on.
           const k = String(x.text).trim().toLowerCase();
           return Array.isArray(x.svc) && parts.stepSvc[k] && !x.svc.includes(s.id) ? { ...x, svc: [...x.svc, s.id] } : x;
         });
+        // The service's steps win over the board's own list (the owner, 2026-12-09): a job's first service replaces the
+        // board's default steps while none is ticked and none was written in by hand. After that they're added.
+        const board = new Set([...(kf.list || []), ...Object.values(kf.kinds?.lists || {}).flat()].map((x) => String(x).trim().toLowerCase()));
+        if (!ids.length && !cur.some((x) => x.done) && cur.every((x) => board.has(String(x.text).trim().toLowerCase()))) cur = [];
         const have = new Set(cur.map((x) => String(x.text).trim().toLowerCase()));
         const more = parts.steps.filter((x) => !have.has(x.trim().toLowerCase())).map((text) => ({ id: rid(6), text, done: false, svc: [s.id], ...stepExtras(parts.stepTools?.[text.trim().toLowerCase()]) }));
         rec.values[kf.id] = { items: [...cur, ...more].slice(0, 100) };
@@ -194,10 +198,44 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
     return out(note, s, 'removed');
   }
 
+  // A trade's services (trades.js TRADE_SERVICES; the owner, 2026-12-09): made with their checklists (the Checklist tool),
+  // each service linked to its checklist, no prices ("Add a price"). Each is tagged `from`, so loading a trade again adds
+  // only what the team doesn't have, and one the team renamed or removed isn't made again. Answers how many were made.
+  function loadTrade(ws, who, k) {
+    const list = tradeServices(k);
+    if (!list.length) throw bad('Pick one of the trades.');
+    const have = new Set(Object.values(db.services).filter((s) => s.wsId === ws.id && s.from).map((s) => s.from));
+    const todo = list.filter((x) => !have.has(x.from));
+    const room = MAX_SERVICES - Object.values(db.services).filter((s) => s.wsId === ws.id).length;
+    const make = todo.slice(0, Math.max(0, room));
+    const { ids, made } = seedChecklists(ws, who, make.map((x) => x.checklist));
+    for (const x of make) {
+      const s = { id: rid(), wsId: ws.id, name: x.name, description: '', icon: x.icon || '', lines: [], checklist: [], minutes: x.minutes || 0, checklistId: ids[x.checklist.from] || null, flowId: null, archived: false, from: x.from, by: who.member, createdAt: Date.now(), updatedAt: Date.now() };
+      db.services[s.id] = s;
+    }
+    if (make.length) { save(); tell(ws); }
+    return { added: make.length, checklists: made, ...(make.length < todo.length ? { full: true } : {}) };
+  }
+
   async function route(req, res, ws, auth, b) {
     const m = req.method;
     const prices = PJ.seesPrices(ws.id, auth.memberId);
     try {
+      // The trades and what loading each would bring: how many services, how many the team has from it, and whether the
+      // team has a board for it (the Services page's "Load services").
+      if (b === 'trades' && m === 'GET') {
+        const mineFrom = Object.values(db.services).filter((s) => s.wsId === ws.id && s.from).map((s) => s.from);
+        const boards = new Set(Object.values(db.projects).filter((p) => p.wsId === ws.id && !p.archived).flatMap((p) => (p.types || []).map((x) => x.key)));
+        return send(res, 200, { trades: trades().map((x) => {
+          const list = tradeServices(x.key);
+          return { key: x.key, name: x.name, icon: x.icon, family: x.family, count: list.length, loaded: list.filter((y) => mineFrom.includes(y.from)).length, onBoards: boards.has('trade_' + x.key), services: list.map((y) => y.name) };
+        }) });
+      }
+      if (b === 'load' && m === 'POST') {
+        if (!isAdmin(auth)) return send(res, 403, { error: 'Only owners and admins make services.' });
+        const body = await readJson(req, 2_000);
+        return send(res, 200, loadTrade(ws, auth, String(body.trade || '')));
+      }
       if (!b && m === 'GET') {
         const all = new URL(req.url, 'http://x').searchParams.get('all') === '1' && isAdmin(auth);
         const list = Object.values(db.services).filter((s) => s.wsId === ws.id && (all || !s.archived)).sort((x, y) => x.name.localeCompare(y.name));
@@ -233,5 +271,5 @@ export function servicesModule({ db, save, rid, send, readJson, isAdmin, cleanTe
     }
   }
 
-  return { route, jobParts, pub, onJob };
+  return { route, jobParts, pub, onJob, loadTrade };
 }

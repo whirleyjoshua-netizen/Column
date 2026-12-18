@@ -375,7 +375,7 @@ export function stepLocked(rec, items, i) {
   return null;
 }
 
-export function projectsModule({ jobService = null, quoteSheet = null, quotePdf = null, quoteFile = null, depositMake = null, depositOf = null, trashRecord = null, mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, onStageRenamed = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
+export function projectsModule({ onTrades = () => {}, jobService = null, quoteSheet = null, quotePdf = null, quoteFile = null, depositMake = null, depositOf = null, trashRecord = null, mayDo = () => false, onTouch = () => {}, jobCurrentWho = () => null, jobQuote = () => null, seesLinked = () => true, proofUrl = () => null, onEvent = null, onPrice = () => {}, canSeeItem = () => true, seal = (x) => x, unseal = (x) => x, db, save, broadcast, rid, hold = null, cleanText, isDay, readJson, send, badRequest, isOwnerId, escHtml, brandOf, logoUrl, teamDay, offline, makeTask, onRecords, onRecordGone, onRecordNews, onMade = () => {}, onStageRenamed = () => {}, stageGate = null, allowLocalHooks = false, qrSvg = null, publicUrl = '', docsOf = null, bizHtml = () => '', inkedPng = () => null }) {
   const bad = (msg) => badRequest(msg);
   db.projects ||= {};
   db.records ||= {};
@@ -1846,6 +1846,7 @@ export function projectsModule({ jobService = null, quoteSheet = null, quotePdf 
           mine.updatedAt = Date.now();
           save();
           projectNews(mine);
+          onTrades(ws, auth, body.trades);
           return send(res, 200, publicProject(mine));
         }
         const tech = body.template === 'tech';
@@ -1871,6 +1872,8 @@ export function projectsModule({ jobService = null, quoteSheet = null, quotePdf 
         db.projects[p.id] = p;
         if (trades && body.setup === true) (ws.setup ||= {}).jobsProjectId = p.id;
         projectNews(p);
+        // A trade's services and their checklists come with its board (the owner, 2026-12-09; services.js loadTrade).
+        if (trades) onTrades(ws, auth, body.trades);
         return send(res, 200, publicProject(p));
       }
       // Every team has a Job board and a Task board (2026-11-29): the empty ones it's missing, made once (whoever asks).

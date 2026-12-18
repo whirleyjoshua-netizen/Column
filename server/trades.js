@@ -372,3 +372,68 @@ export function companionTypes(keys) {
 // The trades grouped by family, for the "what kind of work do you do?" picker.
 export const tradeMenu = () => Object.entries(FAMILIES).map(([fk, f]) => ({ key: fk, name: f.name, about: f.about,
   trades: Object.entries(TRADES).filter(([, x]) => x.family === fk).map(([k, x]) => ({ key: k, name: x.name, icon: x.icon })) }));
+
+// What each trade sells (the owner, 2026-12-09: "all of our trades … have services and pre-made checklists in those
+// services … when loaded the services page is already loaded with the preset services, as well as the Checklist tool
+// with the checklists that belong to those services"). [name, usual minutes, steps]: steps is the label of a kind in
+// KIND_STEPS, 'estimate' for the shared estimate steps, or left out for the trade's own checklist. No prices: those
+// are the business's own (the owner: "Add a price" until they link an item in Money → Items).
+const E = 'estimate';
+export const TRADE_SERVICES = {
+  hvac: [['HVAC repair', 90], ['HVAC maintenance', 90, 'Maintenance'], ['HVAC install', 480, 'Install'], ['HVAC estimate', 60, E]],
+  plumbing: [['Leak repair', 90], ['Drain clog', 60, 'Clog'], ['Water heater install', 240, 'Water heater'], ['Fixture install', 90], ['Repipe', 480], ['Sewer line repair', 240], ['Plumbing estimate', 45, E]],
+  electrical: [['Electrical repair', 90], ['Panel upgrade', 480, 'Panel upgrade'], ['New circuit', 180], ['Lighting install', 120], ['EV charger install', 240, 'EV charger'], ['Generator hookup', 240], ['Electrical inspection', 90, 'Inspection']],
+  appliance: [['Appliance diagnosis', 60], ['Appliance repair', 90]],
+  garage: [['Garage door repair', 90], ['Garage door tune-up', 60, 'Tune-up'], ['New garage door', 300, 'New door'], ['New opener', 120, 'New opener'], ['Spring replacement', 90, 'Springs']],
+  locksmith: [['Lockout', 30], ['Rekey', 60], ['New locks', 90], ['Smart lock install', 90], ['Car key', 45]],
+  generator: [['Generator install', 480, 'Install'], ['Generator maintenance', 90], ['Generator repair', 120]],
+  water: [['Water heater service', 90], ['Water heater replacement', 240], ['Water treatment service', 90]],
+  solar: [['Solar install', 480], ['Solar repair', 120], ['Panel cleaning', 120, 'Cleaning'], ['Battery install', 300]],
+  blinds: [['Measure & quote', 60, E], ['Blinds & shades install', 180], ['Motorization', 120], ['Repair', 60]],
+  flooring: [['Measure & quote', 60, E], ['Flooring install', 480], ['Flooring repair', 120]],
+  cabinets: [['Measure & design', 90, E], ['Cabinet install', 480], ['Countertop install', 240]],
+  windows: [['Measure & quote', 60, E], ['Window install', 360], ['Door install', 240], ['Window repair', 90]],
+  roofing: [['Roof replacement', 960], ['Roof repair', 180, 'Repair'], ['Siding', 960, 'Siding'], ['Gutters', 300, 'Gutters'], ['Roof inspection', 60, 'Inspection']],
+  fencing: [['Fence install', 480], ['Deck build', 960, 'Deck'], ['Railing install', 240], ['Gate install', 180], ['Fence repair', 120, 'Repair']],
+  security: [['Site survey', 60, E], ['Camera install', 300], ['Alarm install', 240], ['Service call', 90]],
+  ev: [['Site check', 45, E], ['EV charger install', 240]],
+  closets: [['Design consult', 60, E], ['Closet install', 360]],
+  painting: [['Painting estimate', 60, E], ['Interior painting', 480], ['Exterior painting', 960], ['Cabinet painting', 480]],
+  drywall: [['Drywall', 360], ['Tile', 480], ['Trim', 240], ['Framing', 480], ['Drywall repair', 120]],
+  concrete: [['Driveway', 960], ['Patio', 480], ['Sidewalk', 360], ['Pavers', 960, 'Pavers'], ['Concrete repair', 180, 'Repair']],
+  remodel: [['Remodel estimate', 90, E], ['Kitchen remodel', 2400], ['Bathroom remodel', 1440]],
+  insulation: [['Attic insulation', 240], ['Wall insulation', 360], ['Crawlspace', 360], ['Basement waterproofing', 960]],
+  handyman: [['Handyman visit (hourly)', 60], ['Small repairs', 120], ['Assembly & mounting', 90]],
+  lawn: [['Mowing', 45], ['Fertilizing', 30], ['Weed control', 30], ['Aeration', 60], ['Mulching', 120], ['Leaf cleanup', 120]],
+  trees: [['Tree removal', 240], ['Tree trimming', 180], ['Stump grinding', 90, 'Stump grinding'], ['Storm cleanup', 240, 'Storm cleanup']],
+  pest: [['Pest treatment', 60], ['Quarterly service', 45], ['Termite inspection', 60]],
+  pool: [['Weekly pool service', 45], ['Green pool cleanup', 180], ['Equipment repair', 120]],
+  irrigation: [['Sprinkler repair', 90], ['Spring start-up', 60, 'Start-up'], ['Winterize', 45, 'Winterize'], ['System install', 480], ['Irrigation inspection', 45]],
+  snow: [['Snow plowing', 60], ['Shoveling & salting', 45]],
+  exterior: [['Window cleaning', 120], ['Pressure washing', 180], ['Gutter cleaning', 90], ['Roof wash', 180], ['Solar panel cleaning', 90], ['Holiday lights', 240]],
+  cleaning: [['Standard clean', 120], ['Deep clean', 240], ['Move-in / move-out clean', 300], ['Office clean', 180], ['Post-construction clean', 360]],
+  carpet: [['Carpet cleaning', 120], ['Upholstery cleaning', 90]],
+  restoration: [['Water damage', 480], ['Mold remediation', 480], ['Fire & smoke cleanup', 480]],
+  junk: [['Junk removal', 120, 'Junk removal'], ['Local move', 360], ['Long-distance move', 960], ['Packing', 240, 'Packing']],
+  auto: [['Interior detail', 120], ['Exterior detail', 120], ['Full detail', 240]],
+  towing: [['Tow', 60], ['Jump start', 30], ['Lockout', 30], ['Tire change', 30], ['Fuel delivery', 30], ['Winch-out', 60]],
+  courier: [['Same-day delivery', 60], ['Scheduled delivery', 60]],
+  pets: [['Grooming', 90], ['Pet visit', 30], ['Dog walk', 30]],
+  inspection: [['Home inspection', 180], ['Energy audit', 120], ['Radon test', 45], ['Mold inspection', 90], ['Chimney inspection', 60], ['Pre-listing inspection', 180]],
+};
+// A trade's services, each with the checklist it brings: { name, minutes, icon, checklist: { from, name, items } }.
+// Services sharing the trade's own checklist share one saved checklist ("HVAC job"), estimates one ("HVAC
+// estimate"); a kind's own steps are named after the service. `from` marks what a team already loaded, so loading again adds only what's new.
+export function tradeServices(k) {
+  const tr = TRADES[k], list = TRADE_SERVICES[k];
+  if (!tr || !list) return [];
+  const base = LIST_NAME[k] || tr.name;
+  return list.map(([name, minutes, steps]) => {
+    const kind = steps && steps !== E ? KIND_STEPS[k]?.[steps] : null;
+    const items = steps === E ? ESTIMATE : kind || tr.checklist;
+    const checklist = steps === E ? { from: `trade:${k}:estimate`, name: `${base} estimate`, items }
+      : kind ? { from: `trade:${k}:${steps}`, name, items }
+        : { from: `trade:${k}`, name: `${base} job`, items };
+    return { name, minutes, icon: tr.icon, from: `trade:${k}:${name}`, checklist };
+  });
+}
